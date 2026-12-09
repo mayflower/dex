@@ -20,6 +20,7 @@ import (
 	"github.com/dexidp/dex/storage/ent/db/devicetoken"
 	"github.com/dexidp/dex/storage/ent/db/keys"
 	"github.com/dexidp/dex/storage/ent/db/oauth2client"
+	"github.com/dexidp/dex/storage/ent/db/oauthresource"
 	"github.com/dexidp/dex/storage/ent/db/offlinesession"
 	"github.com/dexidp/dex/storage/ent/db/password"
 	"github.com/dexidp/dex/storage/ent/db/predicate"
@@ -46,6 +47,7 @@ const (
 	TypeDeviceToken    = "DeviceToken"
 	TypeKeys           = "Keys"
 	TypeOAuth2Client   = "OAuth2Client"
+	TypeOAuthResource  = "OAuthResource"
 	TypeOfflineSession = "OfflineSession"
 	TypePassword       = "Password"
 	TypeRefreshToken   = "RefreshToken"
@@ -8001,6 +8003,594 @@ func (m *OAuth2ClientMutation) ClearEdge(name string) error {
 // It returns an error if the edge is not defined in the schema.
 func (m *OAuth2ClientMutation) ResetEdge(name string) error {
 	return fmt.Errorf("unknown OAuth2Client edge %s", name)
+}
+
+// OAuthResourceMutation represents an operation that mutates the OAuthResource nodes in the graph.
+type OAuthResourceMutation struct {
+	config
+	op                       Op
+	typ                      string
+	id                       *string
+	name                     *string
+	scopes                   *[]string
+	appendscopes             []string
+	access_token_lifetime    *int64
+	addaccess_token_lifetime *int64
+	grants                   *[]byte
+	clearedFields            map[string]struct{}
+	done                     bool
+	oldValue                 func(context.Context) (*OAuthResource, error)
+	predicates               []predicate.OAuthResource
+}
+
+var _ ent.Mutation = (*OAuthResourceMutation)(nil)
+
+// oauthresourceOption allows management of the mutation configuration using functional options.
+type oauthresourceOption func(*OAuthResourceMutation)
+
+// newOAuthResourceMutation creates new mutation for the OAuthResource entity.
+func newOAuthResourceMutation(c config, op Op, opts ...oauthresourceOption) *OAuthResourceMutation {
+	m := &OAuthResourceMutation{
+		config:        c,
+		op:            op,
+		typ:           TypeOAuthResource,
+		clearedFields: make(map[string]struct{}),
+	}
+	for _, opt := range opts {
+		opt(m)
+	}
+	return m
+}
+
+// withOAuthResourceID sets the ID field of the mutation.
+func withOAuthResourceID(id string) oauthresourceOption {
+	return func(m *OAuthResourceMutation) {
+		var (
+			err   error
+			once  sync.Once
+			value *OAuthResource
+		)
+		m.oldValue = func(ctx context.Context) (*OAuthResource, error) {
+			once.Do(func() {
+				if m.done {
+					err = errors.New("querying old values post mutation is not allowed")
+				} else {
+					value, err = m.Client().OAuthResource.Get(ctx, id)
+				}
+			})
+			return value, err
+		}
+		m.id = &id
+	}
+}
+
+// withOAuthResource sets the old OAuthResource of the mutation.
+func withOAuthResource(node *OAuthResource) oauthresourceOption {
+	return func(m *OAuthResourceMutation) {
+		m.oldValue = func(context.Context) (*OAuthResource, error) {
+			return node, nil
+		}
+		m.id = &node.ID
+	}
+}
+
+// Client returns a new `ent.Client` from the mutation. If the mutation was
+// executed in a transaction (ent.Tx), a transactional client is returned.
+func (m OAuthResourceMutation) Client() *Client {
+	client := &Client{config: m.config}
+	client.init()
+	return client
+}
+
+// Tx returns an `ent.Tx` for mutations that were executed in transactions;
+// it returns an error otherwise.
+func (m OAuthResourceMutation) Tx() (*Tx, error) {
+	if _, ok := m.driver.(*txDriver); !ok {
+		return nil, errors.New("db: mutation is not running in a transaction")
+	}
+	tx := &Tx{config: m.config}
+	tx.init()
+	return tx, nil
+}
+
+// SetID sets the value of the id field. Note that this
+// operation is only accepted on creation of OAuthResource entities.
+func (m *OAuthResourceMutation) SetID(id string) {
+	m.id = &id
+}
+
+// ID returns the ID value in the mutation. Note that the ID is only available
+// if it was provided to the builder or after it was returned from the database.
+func (m *OAuthResourceMutation) ID() (id string, exists bool) {
+	if m.id == nil {
+		return
+	}
+	return *m.id, true
+}
+
+// IDs queries the database and returns the entity ids that match the mutation's predicate.
+// That means, if the mutation is applied within a transaction with an isolation level such
+// as sql.LevelSerializable, the returned ids match the ids of the rows that will be updated
+// or updated by the mutation.
+func (m *OAuthResourceMutation) IDs(ctx context.Context) ([]string, error) {
+	switch {
+	case m.op.Is(OpUpdateOne | OpDeleteOne):
+		id, exists := m.ID()
+		if exists {
+			return []string{id}, nil
+		}
+		fallthrough
+	case m.op.Is(OpUpdate | OpDelete):
+		return m.Client().OAuthResource.Query().Where(m.predicates...).IDs(ctx)
+	default:
+		return nil, fmt.Errorf("IDs is not allowed on %s operations", m.op)
+	}
+}
+
+// SetName sets the "name" field.
+func (m *OAuthResourceMutation) SetName(s string) {
+	m.name = &s
+}
+
+// Name returns the value of the "name" field in the mutation.
+func (m *OAuthResourceMutation) Name() (r string, exists bool) {
+	v := m.name
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldName returns the old "name" field's value of the OAuthResource entity.
+// If the OAuthResource object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *OAuthResourceMutation) OldName(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldName is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldName requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldName: %w", err)
+	}
+	return oldValue.Name, nil
+}
+
+// ResetName resets all changes to the "name" field.
+func (m *OAuthResourceMutation) ResetName() {
+	m.name = nil
+}
+
+// SetScopes sets the "scopes" field.
+func (m *OAuthResourceMutation) SetScopes(s []string) {
+	m.scopes = &s
+	m.appendscopes = nil
+}
+
+// Scopes returns the value of the "scopes" field in the mutation.
+func (m *OAuthResourceMutation) Scopes() (r []string, exists bool) {
+	v := m.scopes
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldScopes returns the old "scopes" field's value of the OAuthResource entity.
+// If the OAuthResource object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *OAuthResourceMutation) OldScopes(ctx context.Context) (v []string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldScopes is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldScopes requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldScopes: %w", err)
+	}
+	return oldValue.Scopes, nil
+}
+
+// AppendScopes adds s to the "scopes" field.
+func (m *OAuthResourceMutation) AppendScopes(s []string) {
+	m.appendscopes = append(m.appendscopes, s...)
+}
+
+// AppendedScopes returns the list of values that were appended to the "scopes" field in this mutation.
+func (m *OAuthResourceMutation) AppendedScopes() ([]string, bool) {
+	if len(m.appendscopes) == 0 {
+		return nil, false
+	}
+	return m.appendscopes, true
+}
+
+// ClearScopes clears the value of the "scopes" field.
+func (m *OAuthResourceMutation) ClearScopes() {
+	m.scopes = nil
+	m.appendscopes = nil
+	m.clearedFields[oauthresource.FieldScopes] = struct{}{}
+}
+
+// ScopesCleared returns if the "scopes" field was cleared in this mutation.
+func (m *OAuthResourceMutation) ScopesCleared() bool {
+	_, ok := m.clearedFields[oauthresource.FieldScopes]
+	return ok
+}
+
+// ResetScopes resets all changes to the "scopes" field.
+func (m *OAuthResourceMutation) ResetScopes() {
+	m.scopes = nil
+	m.appendscopes = nil
+	delete(m.clearedFields, oauthresource.FieldScopes)
+}
+
+// SetAccessTokenLifetime sets the "access_token_lifetime" field.
+func (m *OAuthResourceMutation) SetAccessTokenLifetime(i int64) {
+	m.access_token_lifetime = &i
+	m.addaccess_token_lifetime = nil
+}
+
+// AccessTokenLifetime returns the value of the "access_token_lifetime" field in the mutation.
+func (m *OAuthResourceMutation) AccessTokenLifetime() (r int64, exists bool) {
+	v := m.access_token_lifetime
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAccessTokenLifetime returns the old "access_token_lifetime" field's value of the OAuthResource entity.
+// If the OAuthResource object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *OAuthResourceMutation) OldAccessTokenLifetime(ctx context.Context) (v int64, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAccessTokenLifetime is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAccessTokenLifetime requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAccessTokenLifetime: %w", err)
+	}
+	return oldValue.AccessTokenLifetime, nil
+}
+
+// AddAccessTokenLifetime adds i to the "access_token_lifetime" field.
+func (m *OAuthResourceMutation) AddAccessTokenLifetime(i int64) {
+	if m.addaccess_token_lifetime != nil {
+		*m.addaccess_token_lifetime += i
+	} else {
+		m.addaccess_token_lifetime = &i
+	}
+}
+
+// AddedAccessTokenLifetime returns the value that was added to the "access_token_lifetime" field in this mutation.
+func (m *OAuthResourceMutation) AddedAccessTokenLifetime() (r int64, exists bool) {
+	v := m.addaccess_token_lifetime
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// ResetAccessTokenLifetime resets all changes to the "access_token_lifetime" field.
+func (m *OAuthResourceMutation) ResetAccessTokenLifetime() {
+	m.access_token_lifetime = nil
+	m.addaccess_token_lifetime = nil
+}
+
+// SetGrants sets the "grants" field.
+func (m *OAuthResourceMutation) SetGrants(b []byte) {
+	m.grants = &b
+}
+
+// Grants returns the value of the "grants" field in the mutation.
+func (m *OAuthResourceMutation) Grants() (r []byte, exists bool) {
+	v := m.grants
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldGrants returns the old "grants" field's value of the OAuthResource entity.
+// If the OAuthResource object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *OAuthResourceMutation) OldGrants(ctx context.Context) (v []byte, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldGrants is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldGrants requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldGrants: %w", err)
+	}
+	return oldValue.Grants, nil
+}
+
+// ClearGrants clears the value of the "grants" field.
+func (m *OAuthResourceMutation) ClearGrants() {
+	m.grants = nil
+	m.clearedFields[oauthresource.FieldGrants] = struct{}{}
+}
+
+// GrantsCleared returns if the "grants" field was cleared in this mutation.
+func (m *OAuthResourceMutation) GrantsCleared() bool {
+	_, ok := m.clearedFields[oauthresource.FieldGrants]
+	return ok
+}
+
+// ResetGrants resets all changes to the "grants" field.
+func (m *OAuthResourceMutation) ResetGrants() {
+	m.grants = nil
+	delete(m.clearedFields, oauthresource.FieldGrants)
+}
+
+// Where appends a list predicates to the OAuthResourceMutation builder.
+func (m *OAuthResourceMutation) Where(ps ...predicate.OAuthResource) {
+	m.predicates = append(m.predicates, ps...)
+}
+
+// WhereP appends storage-level predicates to the OAuthResourceMutation builder. Using this method,
+// users can use type-assertion to append predicates that do not depend on any generated package.
+func (m *OAuthResourceMutation) WhereP(ps ...func(*sql.Selector)) {
+	p := make([]predicate.OAuthResource, len(ps))
+	for i := range ps {
+		p[i] = ps[i]
+	}
+	m.Where(p...)
+}
+
+// Op returns the operation name.
+func (m *OAuthResourceMutation) Op() Op {
+	return m.op
+}
+
+// SetOp allows setting the mutation operation.
+func (m *OAuthResourceMutation) SetOp(op Op) {
+	m.op = op
+}
+
+// Type returns the node type of this mutation (OAuthResource).
+func (m *OAuthResourceMutation) Type() string {
+	return m.typ
+}
+
+// Fields returns all fields that were changed during this mutation. Note that in
+// order to get all numeric fields that were incremented/decremented, call
+// AddedFields().
+func (m *OAuthResourceMutation) Fields() []string {
+	fields := make([]string, 0, 4)
+	if m.name != nil {
+		fields = append(fields, oauthresource.FieldName)
+	}
+	if m.scopes != nil {
+		fields = append(fields, oauthresource.FieldScopes)
+	}
+	if m.access_token_lifetime != nil {
+		fields = append(fields, oauthresource.FieldAccessTokenLifetime)
+	}
+	if m.grants != nil {
+		fields = append(fields, oauthresource.FieldGrants)
+	}
+	return fields
+}
+
+// Field returns the value of a field with the given name. The second boolean
+// return value indicates that this field was not set, or was not defined in the
+// schema.
+func (m *OAuthResourceMutation) Field(name string) (ent.Value, bool) {
+	switch name {
+	case oauthresource.FieldName:
+		return m.Name()
+	case oauthresource.FieldScopes:
+		return m.Scopes()
+	case oauthresource.FieldAccessTokenLifetime:
+		return m.AccessTokenLifetime()
+	case oauthresource.FieldGrants:
+		return m.Grants()
+	}
+	return nil, false
+}
+
+// OldField returns the old value of the field from the database. An error is
+// returned if the mutation operation is not UpdateOne, or the query to the
+// database failed.
+func (m *OAuthResourceMutation) OldField(ctx context.Context, name string) (ent.Value, error) {
+	switch name {
+	case oauthresource.FieldName:
+		return m.OldName(ctx)
+	case oauthresource.FieldScopes:
+		return m.OldScopes(ctx)
+	case oauthresource.FieldAccessTokenLifetime:
+		return m.OldAccessTokenLifetime(ctx)
+	case oauthresource.FieldGrants:
+		return m.OldGrants(ctx)
+	}
+	return nil, fmt.Errorf("unknown OAuthResource field %s", name)
+}
+
+// SetField sets the value of a field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *OAuthResourceMutation) SetField(name string, value ent.Value) error {
+	switch name {
+	case oauthresource.FieldName:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetName(v)
+		return nil
+	case oauthresource.FieldScopes:
+		v, ok := value.([]string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetScopes(v)
+		return nil
+	case oauthresource.FieldAccessTokenLifetime:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAccessTokenLifetime(v)
+		return nil
+	case oauthresource.FieldGrants:
+		v, ok := value.([]byte)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetGrants(v)
+		return nil
+	}
+	return fmt.Errorf("unknown OAuthResource field %s", name)
+}
+
+// AddedFields returns all numeric fields that were incremented/decremented during
+// this mutation.
+func (m *OAuthResourceMutation) AddedFields() []string {
+	var fields []string
+	if m.addaccess_token_lifetime != nil {
+		fields = append(fields, oauthresource.FieldAccessTokenLifetime)
+	}
+	return fields
+}
+
+// AddedField returns the numeric value that was incremented/decremented on a field
+// with the given name. The second boolean return value indicates that this field
+// was not set, or was not defined in the schema.
+func (m *OAuthResourceMutation) AddedField(name string) (ent.Value, bool) {
+	switch name {
+	case oauthresource.FieldAccessTokenLifetime:
+		return m.AddedAccessTokenLifetime()
+	}
+	return nil, false
+}
+
+// AddField adds the value to the field with the given name. It returns an error if
+// the field is not defined in the schema, or if the type mismatched the field
+// type.
+func (m *OAuthResourceMutation) AddField(name string, value ent.Value) error {
+	switch name {
+	case oauthresource.FieldAccessTokenLifetime:
+		v, ok := value.(int64)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.AddAccessTokenLifetime(v)
+		return nil
+	}
+	return fmt.Errorf("unknown OAuthResource numeric field %s", name)
+}
+
+// ClearedFields returns all nullable fields that were cleared during this
+// mutation.
+func (m *OAuthResourceMutation) ClearedFields() []string {
+	var fields []string
+	if m.FieldCleared(oauthresource.FieldScopes) {
+		fields = append(fields, oauthresource.FieldScopes)
+	}
+	if m.FieldCleared(oauthresource.FieldGrants) {
+		fields = append(fields, oauthresource.FieldGrants)
+	}
+	return fields
+}
+
+// FieldCleared returns a boolean indicating if a field with the given name was
+// cleared in this mutation.
+func (m *OAuthResourceMutation) FieldCleared(name string) bool {
+	_, ok := m.clearedFields[name]
+	return ok
+}
+
+// ClearField clears the value of the field with the given name. It returns an
+// error if the field is not defined in the schema.
+func (m *OAuthResourceMutation) ClearField(name string) error {
+	switch name {
+	case oauthresource.FieldScopes:
+		m.ClearScopes()
+		return nil
+	case oauthresource.FieldGrants:
+		m.ClearGrants()
+		return nil
+	}
+	return fmt.Errorf("unknown OAuthResource nullable field %s", name)
+}
+
+// ResetField resets all changes in the mutation for the field with the given name.
+// It returns an error if the field is not defined in the schema.
+func (m *OAuthResourceMutation) ResetField(name string) error {
+	switch name {
+	case oauthresource.FieldName:
+		m.ResetName()
+		return nil
+	case oauthresource.FieldScopes:
+		m.ResetScopes()
+		return nil
+	case oauthresource.FieldAccessTokenLifetime:
+		m.ResetAccessTokenLifetime()
+		return nil
+	case oauthresource.FieldGrants:
+		m.ResetGrants()
+		return nil
+	}
+	return fmt.Errorf("unknown OAuthResource field %s", name)
+}
+
+// AddedEdges returns all edge names that were set/added in this mutation.
+func (m *OAuthResourceMutation) AddedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// AddedIDs returns all IDs (to other nodes) that were added for the given edge
+// name in this mutation.
+func (m *OAuthResourceMutation) AddedIDs(name string) []ent.Value {
+	return nil
+}
+
+// RemovedEdges returns all edge names that were removed in this mutation.
+func (m *OAuthResourceMutation) RemovedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// RemovedIDs returns all IDs (to other nodes) that were removed for the edge with
+// the given name in this mutation.
+func (m *OAuthResourceMutation) RemovedIDs(name string) []ent.Value {
+	return nil
+}
+
+// ClearedEdges returns all edge names that were cleared in this mutation.
+func (m *OAuthResourceMutation) ClearedEdges() []string {
+	edges := make([]string, 0, 0)
+	return edges
+}
+
+// EdgeCleared returns a boolean which indicates if the edge with the given name
+// was cleared in this mutation.
+func (m *OAuthResourceMutation) EdgeCleared(name string) bool {
+	return false
+}
+
+// ClearEdge clears the value of the edge with the given name. It returns an error
+// if that edge is not defined in the schema.
+func (m *OAuthResourceMutation) ClearEdge(name string) error {
+	return fmt.Errorf("unknown OAuthResource unique edge %s", name)
+}
+
+// ResetEdge resets all changes to the edge with the given name in this mutation.
+// It returns an error if the edge is not defined in the schema.
+func (m *OAuthResourceMutation) ResetEdge(name string) error {
+	return fmt.Errorf("unknown OAuthResource edge %s", name)
 }
 
 // OfflineSessionMutation represents an operation that mutates the OfflineSession nodes in the graph.

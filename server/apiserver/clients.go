@@ -198,9 +198,10 @@ func toAPIAuthorization(a *storage.ClientAuthorization) *api.ClientAuthorization
 	out := &api.ClientAuthorization{}
 	if p := a.Introspection; p != nil {
 		out.Introspection = &api.IntrospectionPolicy{
-			Enabled:             p.Enabled,
-			AccessTokenClients:  p.AccessTokenClients,
-			RefreshTokenClients: p.RefreshTokenClients,
+			Enabled:              p.Enabled,
+			AccessTokenClients:   p.AccessTokenClients,
+			RefreshTokenClients:  p.RefreshTokenClients,
+			AccessTokenResources: p.AccessTokenResources,
 		}
 	}
 	return out
@@ -213,9 +214,10 @@ func fromAPIAuthorization(a *api.ClientAuthorization) *storage.ClientAuthorizati
 	out := &storage.ClientAuthorization{}
 	if p := a.Introspection; p != nil {
 		out.Introspection = &storage.IntrospectionPolicy{
-			Enabled:             p.Enabled,
-			AccessTokenClients:  p.AccessTokenClients,
-			RefreshTokenClients: p.RefreshTokenClients,
+			Enabled:              p.Enabled,
+			AccessTokenClients:   p.AccessTokenClients,
+			RefreshTokenClients:  p.RefreshTokenClients,
+			AccessTokenResources: p.AccessTokenResources,
 		}
 	}
 	return out

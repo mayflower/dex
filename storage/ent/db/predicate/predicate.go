@@ -30,6 +30,9 @@ type Keys func(*sql.Selector)
 // OAuth2Client is the predicate function for oauth2client builders.
 type OAuth2Client func(*sql.Selector)
 
+// OAuthResource is the predicate function for oauthresource builders.
+type OAuthResource func(*sql.Selector)
+
 // OfflineSession is the predicate function for offlinesession builders.
 type OfflineSession func(*sql.Selector)
 

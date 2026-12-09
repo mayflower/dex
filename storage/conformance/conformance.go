@@ -3,6 +3,7 @@ package conformance
 
 import (
 	"crypto/ecdsa"
+	"errors"
 	"reflect"
 	"sort"
 	"testing"
@@ -63,6 +64,7 @@ func RunTests(t *testing.T, newStorage func(t *testing.T) storage.Storage) {
 		{"UnsetAuthTime", testUnsetAuthTime},
 		{"UnsetBlockedUntil", testUnsetBlockedUntil},
 		{"ReplayEntry", testReplayEntry},
+		{"ResourceCRUD", testResourceCRUD},
 	})
 }
 
@@ -1830,4 +1832,71 @@ func testReplayEntry(t *testing.T, s storage.Storage) {
 	require.GreaterOrEqual(t, result.ReplayEntries, int64(2))
 	require.NoError(t, s.CreateReplayEntry(ctx, first))
 	require.NoError(t, s.CreateReplayEntry(ctx, other))
+}
+
+func testResourceCRUD(t *testing.T, s storage.Storage) {
+	ctx := t.Context()
+	id := "https://api.example.com/" + storage.NewID()
+	r := storage.Resource{
+		ID:                  id,
+		Name:                "Orders API",
+		Scopes:              []string{"orders.read", "orders.write"},
+		AccessTokenLifetime: 5 * time.Minute,
+		Grants: []storage.ResourceGrant{
+			{ClientID: "svc-a", GrantTypes: []string{"client_credentials"}, Scopes: []string{"orders.read"}},
+			{ClientID: "svc-b", GrantTypes: []string{"client_credentials"}, Scopes: []string{"orders.read", "orders.write"}},
+		},
+	}
+	require.NoError(t, r.Validate())
+	require.NoError(t, s.CreateResource(ctx, r))
+	require.ErrorIs(t, s.CreateResource(ctx, r), storage.ErrAlreadyExists)
+
+	got, err := s.GetResource(ctx, id)
+	require.NoError(t, err)
+	require.Equal(t, r, got, "every field survives the round trip")
+
+	all, err := s.ListResources(ctx)
+	require.NoError(t, err)
+	require.Contains(t, all, r)
+
+	require.NoError(t, s.UpdateResource(ctx, id, func(old storage.Resource) (storage.Resource, error) {
+		old.Name = "Orders"
+		old.AccessTokenLifetime = 0
+		old.Grants = old.Grants[:1]
+		old.Grants[0].Scopes = []string{"orders.read"}
+		return old, nil
+	}))
+	got, err = s.GetResource(ctx, id)
+	require.NoError(t, err)
+	require.Equal(t, "Orders", got.Name)
+	require.Zero(t, got.AccessTokenLifetime)
+	require.Equal(t, []storage.ResourceGrant{{ClientID: "svc-a", GrantTypes: []string{"client_credentials"}, Scopes: []string{"orders.read"}}}, got.Grants)
+
+	// A failing updater changes nothing.
+	require.Error(t, s.UpdateResource(ctx, id, func(old storage.Resource) (storage.Resource, error) {
+		old.Name = "changed"
+		return old, errors.New("abort")
+	}))
+	got, err = s.GetResource(ctx, id)
+	require.NoError(t, err)
+	require.Equal(t, "Orders", got.Name)
+
+	// A resource without grants round-trips and still denies everybody.
+	bare := storage.Resource{ID: id + "/bare", Scopes: []string{"x"}}
+	require.NoError(t, s.CreateResource(ctx, bare))
+	got, err = s.GetResource(ctx, bare.ID)
+	require.NoError(t, err)
+	require.Empty(t, got.Grants)
+	_, ok := got.Grant("svc-a", "client_credentials")
+	require.False(t, ok)
+
+	require.ErrorIs(t, s.UpdateResource(ctx, id+"/missing", func(old storage.Resource) (storage.Resource, error) { return old, nil }), storage.ErrNotFound)
+	_, err = s.GetResource(ctx, id+"/missing")
+	require.ErrorIs(t, err, storage.ErrNotFound)
+
+	require.NoError(t, s.DeleteResource(ctx, id))
+	require.NoError(t, s.DeleteResource(ctx, bare.ID))
+	_, err = s.GetResource(ctx, id)
+	require.ErrorIs(t, err, storage.ErrNotFound)
+	require.ErrorIs(t, s.DeleteResource(ctx, id), storage.ErrNotFound)
 }

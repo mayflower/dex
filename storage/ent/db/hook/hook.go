@@ -105,6 +105,18 @@ func (f OAuth2ClientFunc) Mutate(ctx context.Context, m db.Mutation) (db.Value, 
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *db.OAuth2ClientMutation", m)
 }
 
+// The OAuthResourceFunc type is an adapter to allow the use of ordinary
+// function as OAuthResource mutator.
+type OAuthResourceFunc func(context.Context, *db.OAuthResourceMutation) (db.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f OAuthResourceFunc) Mutate(ctx context.Context, m db.Mutation) (db.Value, error) {
+	if mv, ok := m.(*db.OAuthResourceMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *db.OAuthResourceMutation", m)
+}
+
 // The OfflineSessionFunc type is an adapter to allow the use of ordinary
 // function as OfflineSession mutator.
 type OfflineSessionFunc func(context.Context, *db.OfflineSessionMutation) (db.Value, error)

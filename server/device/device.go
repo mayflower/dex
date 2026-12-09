@@ -152,6 +152,17 @@ func (h *Handler) parseDeviceCodeRequest(r *http.Request) (deviceCodeRequest, *d
 		}
 	}
 
+	// Resource indicators (RFC 8707) are not supported for the device flow
+	// yet; ignoring one would issue a token without the requested audience
+	// restriction.
+	if r.Form.Has("resource") {
+		return deviceCodeRequest{}, &deviceFlowError{
+			status:  http.StatusBadRequest,
+			code:    oauth2.InvalidTarget,
+			message: "Resource indicators are not supported for this flow.",
+		}
+	}
+
 	scopes := strings.Fields(r.Form.Get("scope"))
 	if len(scopes) == 0 {
 		// per RFC 8628 §3.1 scope is optional, but dex requires at least 'openid'.

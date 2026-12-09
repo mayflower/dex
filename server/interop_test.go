@@ -31,6 +31,7 @@ import (
 	"golang.org/x/oauth2/clientcredentials"
 
 	"github.com/dexidp/dex/server/signer"
+	"github.com/dexidp/dex/server/tokens"
 	"github.com/dexidp/dex/storage"
 	"github.com/dexidp/dex/storage/etcd"
 	"github.com/dexidp/dex/storage/memory"
@@ -194,6 +195,42 @@ func TestInteropClientCredentials(t *testing.T) {
 	conf.ClientSecret = "wrong"
 	_, err = conf.Token(e.ctx)
 	require.Equal(t, "invalid_client", retrieveErrorCode(t, err))
+}
+
+// TestInteropResourceClientCredentials requests a resource-bound access token
+// (RFC 8707) with x/oauth2/clientcredentials and validates it as a resource
+// server would (RFC 9068 §4) against the JWKS discovered by go-oidc.
+func TestInteropResourceClientCredentials(t *testing.T) {
+	e := newInteropEnv(t, nil)
+	ctx := t.Context()
+	const resource = "https://orders.example.com/api"
+	require.NoError(t, e.server.storage.CreateClient(ctx, storage.Client{ID: "svc", Secret: "svc-secret"}))
+	require.NoError(t, e.server.storage.CreateResource(ctx, storage.Resource{
+		ID: resource, Scopes: []string{"orders.read"},
+		Grants: []storage.ResourceGrant{{ClientID: "svc", GrantTypes: []string{"client_credentials"}, Scopes: []string{"orders.read"}}},
+	}))
+	conf := clientcredentials.Config{
+		ClientID: "svc", ClientSecret: "svc-secret", TokenURL: e.provider.Endpoint().TokenURL,
+		Scopes: []string{"orders.read"}, EndpointParams: url.Values{"resource": {resource}},
+	}
+	tok, err := conf.Token(e.ctx)
+	require.NoError(t, err)
+	require.Equal(t, "orders.read", tok.Extra("scope"))
+
+	var meta struct {
+		JWKSURI string `json:"jwks_uri"`
+	}
+	require.NoError(t, e.provider.Claims(&meta))
+	v := &tokens.APIAccessTokenValidator{Issuer: e.issuer, Keys: oidc.NewRemoteKeySet(e.ctx, meta.JWKSURI)}
+	claims, err := v.Validate(e.ctx, tok.AccessToken, resource)
+	require.NoError(t, err)
+	require.Equal(t, "svc", claims.ClientID)
+	_, err = v.Validate(e.ctx, tok.AccessToken, "https://billing.example.com/api")
+	require.Error(t, err, "another resource rejects the token")
+
+	conf.EndpointParams = url.Values{"resource": {"https://unknown.example.com/"}}
+	_, err = conf.Token(e.ctx)
+	require.Equal(t, "invalid_target", retrieveErrorCode(t, err))
 }
 
 // TestInteropIntrospection is a fixture-level check (no maintained Go RFC 7662

@@ -113,6 +113,9 @@ type Event struct {
 	// apart.
 	RequestedScopes []string
 	GrantedScopes   []string
+	// Resource is the RFC 8707 resource indicator the decision concerns. It is
+	// recorded only once it is a syntactically valid resource identifier.
+	Resource string
 
 	// Started is when the decision began. It is used for the duration metric
 	// and is optional.
@@ -228,6 +231,9 @@ func (e *Emitter) attrs(ctx context.Context, ev Event, op, action, outcome, reas
 	}
 	if ev.GrantedScopes != nil {
 		attrs = append(attrs, slog.Any("granted_scopes", cleanList(ev.GrantedScopes)))
+	}
+	if ev.Resource != "" {
+		attrs = append(attrs, slog.String("resource", Clean(ev.Resource)))
 	}
 	if !ev.Started.IsZero() {
 		attrs = append(attrs, slog.Int64("duration_ms", e.now().Sub(ev.Started).Milliseconds()))

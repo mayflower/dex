@@ -68,6 +68,10 @@ type Request struct {
 	// Clientless marks a request that the selected assertion profile serves
 	// without an OAuth client (ClientAuthClientless).
 	Clientless bool
+	// Target is the authorized resource of a request with an RFC 8707
+	// resource indicator, set by the shared resource phase for grants that
+	// issue resource-bound tokens (ResourceIssued).
+	Target *ResourceTarget
 }
 
 // parseRequest reads the whole token request form once. Client credentials come
@@ -331,9 +335,14 @@ func (h *Handler) dispatch(w http.ResponseWriter, r *http.Request, grantType str
 		return fail(&oauth2.Error{Type: oauth2.ServerError, Status: http.StatusInternalServerError})
 	}
 
-	// 2. Validate the requested scopes.
-	if oerr := h.validateScopes(ctx, client, req, grant.ScopePolicy()); oerr != nil {
+	// 2. Authorize the requested resource (RFC 8707) and its scopes, or
+	// validate the ordinary scopes.
+	if handled, oerr := h.authorizeResource(ctx, grant, req, client, ev); oerr != nil {
 		return fail(oerr)
+	} else if !handled {
+		if oerr := h.validateScopes(ctx, client, req, grant.ScopePolicy()); oerr != nil {
+			return fail(oerr)
+		}
 	}
 
 	// 3. Resolve the grant's connector and enforce the connector-authorization

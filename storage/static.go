@@ -230,3 +230,70 @@ func (s staticConnectorsStorage) UpdateConnector(ctx context.Context, id string,
 	}
 	return s.Storage.UpdateConnector(ctx, id, updater)
 }
+
+// staticResourcesStorage represents a storage with a read-only set of resources.
+type staticResourcesStorage struct {
+	Storage
+
+	resources     []Resource
+	resourcesByID map[string]Resource
+}
+
+// WithStaticResources returns a storage with a read-only set of resources.
+// Write actions on them fail; a static resource shadows a stored resource with
+// the same ID.
+func WithStaticResources(s Storage, staticResources []Resource) Storage {
+	byID := make(map[string]Resource, len(staticResources))
+	for _, r := range staticResources {
+		byID[r.ID] = r
+	}
+	return staticResourcesStorage{s, staticResources, byID}
+}
+
+func (s staticResourcesStorage) isStatic(id string) bool {
+	_, ok := s.resourcesByID[id]
+	return ok
+}
+
+func (s staticResourcesStorage) GetResource(ctx context.Context, id string) (Resource, error) {
+	if r, ok := s.resourcesByID[id]; ok {
+		return r, nil
+	}
+	return s.Storage.GetResource(ctx, id)
+}
+
+func (s staticResourcesStorage) ListResources(ctx context.Context) ([]Resource, error) {
+	resources, err := s.Storage.ListResources(ctx)
+	if err != nil {
+		return nil, err
+	}
+	n := 0
+	for _, r := range resources {
+		if !s.isStatic(r.ID) {
+			resources[n] = r
+			n++
+		}
+	}
+	return append(resources[:n], s.resources...), nil
+}
+
+func (s staticResourcesStorage) CreateResource(ctx context.Context, r Resource) error {
+	if s.isStatic(r.ID) {
+		return errors.New("static resources: read-only cannot create resource")
+	}
+	return s.Storage.CreateResource(ctx, r)
+}
+
+func (s staticResourcesStorage) DeleteResource(ctx context.Context, id string) error {
+	if s.isStatic(id) {
+		return errors.New("static resources: read-only cannot delete resource")
+	}
+	return s.Storage.DeleteResource(ctx, id)
+}
+
+func (s staticResourcesStorage) UpdateResource(ctx context.Context, id string, updater func(old Resource) (Resource, error)) error {
+	if s.isStatic(id) {
+		return errors.New("static resources: read-only cannot update resource")
+	}
+	return s.Storage.UpdateResource(ctx, id, updater)
+}

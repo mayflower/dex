@@ -304,6 +304,17 @@ func runServe(options serveOptions) error {
 
 	s = storage.WithStaticConnectors(s, storageConnectors)
 
+	if len(c.Resources) > 0 {
+		resources, err := c.storageResources()
+		if err != nil {
+			return fmt.Errorf("invalid config: %v", err)
+		}
+		for _, r := range resources {
+			logger.Info("config resource", "resource", r.ID)
+		}
+		s = storage.WithStaticResources(s, resources)
+	}
+
 	if len(c.OAuth2.ResponseTypes) > 0 {
 		logger.Info("config response types accepted", "response_types", c.OAuth2.ResponseTypes)
 	}

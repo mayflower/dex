@@ -6,6 +6,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ghodss/yaml"
 	"github.com/go-jose/go-jose/v4"
@@ -848,4 +849,64 @@ func TestInvalidClientAuthorization(t *testing.T) {
 	err := configuration.Validate()
 	require.Error(t, err)
 	require.Contains(t, err.Error(), `client "orders-api"`)
+}
+
+func TestUnmarshalConfigResources(t *testing.T) {
+	rawConfig := []byte(`
+resources:
+- id: https://orders.example.com/api
+  name: Orders API
+  scopes: [orders.read, orders.write]
+  accessTokenLifetime: 5m
+  grants:
+  - clientID: billing-service
+    grantTypes: [client_credentials]
+    scopes: [orders.read]
+staticClients:
+- id: orders-api
+  secret: orders-secret
+  name: 'Orders API'
+  authorization:
+    introspection:
+      enabled: true
+      accessTokenResources: [https://orders.example.com/api]
+`)
+	var c Config
+	require.NoError(t, yaml.Unmarshal(rawConfig, &c))
+	resources, err := c.storageResources()
+	require.NoError(t, err)
+	require.Equal(t, []storage.Resource{{
+		ID: "https://orders.example.com/api", Name: "Orders API", Scopes: []string{"orders.read", "orders.write"},
+		AccessTokenLifetime: 5 * time.Minute,
+		Grants:              []storage.ResourceGrant{{ClientID: "billing-service", GrantTypes: []string{"client_credentials"}, Scopes: []string{"orders.read"}}},
+	}}, resources)
+	require.Equal(t, []string{"https://orders.example.com/api"}, c.StaticClients[0].Authorization.Introspection.AccessTokenResources)
+}
+
+func TestInvalidResources(t *testing.T) {
+	base := func(resources ...staticResource) Config {
+		return Config{
+			Issuer:    "http://127.0.0.1:5556/dex",
+			Storage:   Storage{Type: "sqlite3", Config: &sql.SQLite3{File: "examples/dex.db"}},
+			Web:       Web{HTTP: "127.0.0.1:5556"},
+			Resources: resources,
+		}
+	}
+	ok := staticResource{ID: "https://a.example", Scopes: []string{"x"}}
+	require.NoError(t, base(ok).Validate())
+	for name, tc := range map[string]struct {
+		cfg  Config
+		want string
+	}{
+		"duplicate":        {base(ok, ok), "duplicate resource"},
+		"bad lifetime":     {base(staticResource{ID: "https://a.example", AccessTokenLifetime: "soon"}), "invalid accessTokenLifetime"},
+		"negative":         {base(staticResource{ID: "https://a.example", AccessTokenLifetime: "-5m"}), "must be positive"},
+		"fragment":         {base(staticResource{ID: "https://a.example#x"}), "absolute URI without a fragment"},
+		"unsupported type": {base(staticResource{ID: "https://a.example", Scopes: []string{"x"}, Grants: []storage.ResourceGrant{{ClientID: "c", GrantTypes: []string{"password"}, Scopes: []string{"x"}}}}), "cannot issue resource-bound tokens"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			err := tc.cfg.Validate()
+			require.ErrorContains(t, err, tc.want)
+		})
+	}
 }

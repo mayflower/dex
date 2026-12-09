@@ -13,6 +13,7 @@ import (
 	"github.com/dexidp/dex/storage/ent/db/devicetoken"
 	"github.com/dexidp/dex/storage/ent/db/keys"
 	"github.com/dexidp/dex/storage/ent/db/oauth2client"
+	"github.com/dexidp/dex/storage/ent/db/oauthresource"
 	"github.com/dexidp/dex/storage/ent/db/offlinesession"
 	"github.com/dexidp/dex/storage/ent/db/password"
 	"github.com/dexidp/dex/storage/ent/db/refreshtoken"
@@ -213,6 +214,20 @@ func init() {
 			return nil
 		}
 	}()
+	oauthresourceFields := schema.OAuthResource{}.Fields()
+	_ = oauthresourceFields
+	// oauthresourceDescName is the schema descriptor for name field.
+	oauthresourceDescName := oauthresourceFields[1].Descriptor()
+	// oauthresource.DefaultName holds the default value on creation for the name field.
+	oauthresource.DefaultName = oauthresourceDescName.Default.(string)
+	// oauthresourceDescAccessTokenLifetime is the schema descriptor for access_token_lifetime field.
+	oauthresourceDescAccessTokenLifetime := oauthresourceFields[3].Descriptor()
+	// oauthresource.DefaultAccessTokenLifetime holds the default value on creation for the access_token_lifetime field.
+	oauthresource.DefaultAccessTokenLifetime = oauthresourceDescAccessTokenLifetime.Default.(int64)
+	// oauthresourceDescID is the schema descriptor for id field.
+	oauthresourceDescID := oauthresourceFields[0].Descriptor()
+	// oauthresource.IDValidator is a validator for the "id" field. It is called by the builders before save.
+	oauthresource.IDValidator = oauthresourceDescID.Validators[0].(func(string) error)
 	offlinesessionFields := schema.OfflineSession{}.Fields()
 	_ = offlinesessionFields
 	// offlinesessionDescUserID is the schema descriptor for user_id field.

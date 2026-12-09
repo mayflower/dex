@@ -148,6 +148,19 @@ web:
 #       - urn:ietf:params:oauth:token-type:id_token
 #       - urn:ietf:params:oauth:token-type:id-jag
 
+# Protected resources (APIs) Dex issues resource-bound access tokens for
+# (RFC 8707 resource indicators, RFC 9068 tokens). Only the listed grants give
+# access; registering a resource grants nothing by itself.
+# resources:
+#   - id: https://orders.example.com/api
+#     name: Orders API
+#     scopes: [orders.read, orders.write]
+#     accessTokenLifetime: 5m
+#     grants:
+#       - clientID: billing-service
+#         grantTypes: [client_credentials]
+#         scopes: [orders.read]
+
 # Static clients registered in Dex by default.
 #
 # Alternatively, clients may be added through the gRPC API.
@@ -166,6 +179,15 @@ web:
 #       introspection:
 #         enabled: true
 #         accessTokenClients: [example-app]
+#
+#   # A resource server for a resource-bound API (see resources below). It sees
+#   # only tokens issued for the resources it lists.
+#   - id: orders-gateway
+#     secret: b3JkZXJzLWdhdGV3YXktc2VjcmV0
+#     authorization:
+#       introspection:
+#         enabled: true
+#         accessTokenResources: [https://orders.example.com/api]
 #
 #   # Example using environment variables
 #   # These fields are mutually exclusive with id and secret respectively.

@@ -251,6 +251,13 @@ func (h *Handler) parseAuthorizationRequest(r *http.Request) (*storage.AuthReque
 		return nil, "", newredirectedAuthErr(oauth2.RequestNotSupported, "Server does not support request parameter.")
 	}
 
+	// Resource indicators (RFC 8707) are not supported for interactive flows
+	// yet. Ignoring one would issue a token without the audience restriction
+	// the client asked for.
+	if q.Has("resource") {
+		return nil, "", newredirectedAuthErr(oauth2.InvalidTarget, "Resource indicators are not supported for this flow.")
+	}
+
 	if codeChallenge != "" && !slices.Contains(h.PKCE.CodeChallengeMethodsSupported, codeChallengeMethod) {
 		return nil, "", newredirectedAuthErr(oauth2.InvalidRequest, "Unsupported PKCE challenge method (%q).", codeChallengeMethod)
 	}

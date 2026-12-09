@@ -89,6 +89,11 @@ type Introspection struct {
 
 	// Extra is arbitrary data set from the token claims.
 	Extra IntrospectionExtra `json:"ext,omitempty"`
+
+	// resource is the governed resource of a resource-bound access token,
+	// empty for other tokens. Visibility reads it; it is not serialized
+	// separately because the audience already carries it.
+	resource string
 }
 
 type IntrospectionExtra struct {
@@ -319,7 +324,53 @@ func (h *Handler) sessionAlive(ctx context.Context, client storage.Client, subje
 	return h.Sessions.Alive(ctx, sessionID)
 }
 
+// introspectAPIAccessToken handles a resource-bound RFC 9068 access token. It
+// returns ok=false for any other token, which takes the legacy path. The
+// client is read from client_id, never inferred from the resource audience.
+func (h *Handler) introspectAPIAccessToken(ctx context.Context, token string) (*Introspection, bool, error) {
+	v := &tokens.APIAccessTokenValidator{Issuer: h.Issuer, Keys: &signer.KeySet{Signer: h.Signer, AcceptAccessTokens: true}}
+	claims, err := v.Validate(ctx, token, "")
+	if errors.Is(err, tokens.ErrNotAPIAccessToken) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, true, newIntrospectInactiveTokenError()
+	}
+	// The resource and the client must still exist: deleting either retires
+	// its tokens at the introspection endpoint.
+	for _, lookup := range []func() error{
+		func() error { _, err := h.Storage.GetResource(ctx, claims.Audience); return err },
+		func() error { _, err := h.Storage.GetClient(ctx, claims.ClientID); return err },
+	} {
+		if err := lookup(); err != nil {
+			if errors.Is(err, storage.ErrNotFound) {
+				return nil, true, newIntrospectInactiveTokenError()
+			}
+			h.Logger.ErrorContext(ctx, "introspection: storage lookup failed", "err", err)
+			return nil, true, newIntrospectInternalServerError()
+		}
+	}
+	return &Introspection{
+		Active:     true,
+		Scope:      claims.Scope,
+		ClientID:   claims.ClientID,
+		Subject:    claims.Subject,
+		Expiry:     claims.Expiry,
+		IssuedAt:   claims.IssuedAt,
+		NotBefore:  claims.IssuedAt,
+		Audience:   tokens.Audience{claims.Audience},
+		Issuer:     h.Issuer,
+		JwtTokenID: claims.JWTID,
+		TokenType:  "Bearer",
+		TokenUse:   "access_token",
+		resource:   claims.Audience,
+	}, true, nil
+}
+
 func (h *Handler) introspectAccessToken(ctx context.Context, token string) (*Introspection, error) {
+	if api, ok, err := h.introspectAPIAccessToken(ctx, token); ok {
+		return api, err
+	}
 	verifier := oidc.NewVerifier(h.Issuer, &signer.KeySet{Signer: h.Signer, AcceptAccessTokens: true}, &oidc.Config{SkipClientIDCheck: true})
 	idToken, err := verifier.Verify(ctx, token)
 	if err != nil {
@@ -497,19 +548,33 @@ func (h *Handler) authenticateCaller(r *http.Request) (clientauth.Result, *oauth
 type VerifiedToken struct {
 	// Class is the token's class: access or refresh token.
 	Class TokenTypeEnum
-	// ClientID is the client the token was issued to.
+	// ClientID is the client the token was issued to. It is never inferred
+	// from a resource audience.
 	ClientID string
+	// Resource is the governed resource of a resource-bound access token, or
+	// empty.
+	Resource string
 }
 
 func (i *Introspection) verifiedToken(class TokenTypeEnum) VerifiedToken {
-	return VerifiedToken{Class: class, ClientID: i.ClientID}
+	return VerifiedToken{Class: class, ClientID: i.ClientID, Resource: i.resource}
 }
 
 // Visible reports whether a caller with policy p may see token t. Visibility
-// is default-deny: the token's originating client must be listed for the
-// token's class, and refresh tokens need their own permission.
+// is default-deny: a resource-bound access token's resource must be listed in
+// accessTokenResources; for other tokens the originating client must be listed
+// for the token's class, and refresh tokens need their own permission.
 func Visible(p *storage.IntrospectionPolicy, t VerifiedToken) bool {
-	if p == nil || !p.Enabled || t.ClientID == "" {
+	if p == nil || !p.Enabled {
+		return false
+	}
+	switch {
+	case t.Class == AccessToken && t.Resource != "":
+		// A resource-bound token is visible to the callers that govern its
+		// resource, and only to them: listing the originating client does not
+		// reveal tokens for resources the caller does not govern.
+		return slices.Contains(p.AccessTokenResources, t.Resource)
+	case t.ClientID == "":
 		return false
 	}
 	switch t.Class {

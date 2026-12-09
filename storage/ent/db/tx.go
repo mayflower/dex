@@ -28,6 +28,8 @@ type Tx struct {
 	Keys *KeysClient
 	// OAuth2Client is the client for interacting with the OAuth2Client builders.
 	OAuth2Client *OAuth2ClientClient
+	// OAuthResource is the client for interacting with the OAuthResource builders.
+	OAuthResource *OAuthResourceClient
 	// OfflineSession is the client for interacting with the OfflineSession builders.
 	OfflineSession *OfflineSessionClient
 	// Password is the client for interacting with the Password builders.
@@ -177,6 +179,7 @@ func (tx *Tx) init() {
 	tx.DeviceToken = NewDeviceTokenClient(tx.config)
 	tx.Keys = NewKeysClient(tx.config)
 	tx.OAuth2Client = NewOAuth2ClientClient(tx.config)
+	tx.OAuthResource = NewOAuthResourceClient(tx.config)
 	tx.OfflineSession = NewOfflineSessionClient(tx.config)
 	tx.Password = NewPasswordClient(tx.config)
 	tx.RefreshToken = NewRefreshTokenClient(tx.config)

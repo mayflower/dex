@@ -20,6 +20,7 @@ import (
 	"github.com/dexidp/dex/storage/ent/db/devicetoken"
 	"github.com/dexidp/dex/storage/ent/db/keys"
 	"github.com/dexidp/dex/storage/ent/db/oauth2client"
+	"github.com/dexidp/dex/storage/ent/db/oauthresource"
 	"github.com/dexidp/dex/storage/ent/db/offlinesession"
 	"github.com/dexidp/dex/storage/ent/db/password"
 	"github.com/dexidp/dex/storage/ent/db/refreshtoken"
@@ -93,6 +94,7 @@ func checkColumn(t, c string) error {
 			devicetoken.Table:    devicetoken.ValidColumn,
 			keys.Table:           keys.ValidColumn,
 			oauth2client.Table:   oauth2client.ValidColumn,
+			oauthresource.Table:  oauthresource.ValidColumn,
 			offlinesession.Table: offlinesession.ValidColumn,
 			password.Table:       password.ValidColumn,
 			refreshtoken.Table:   refreshtoken.ValidColumn,

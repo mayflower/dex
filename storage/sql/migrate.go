@@ -527,4 +527,16 @@ var migrations = []migration{
 			`create index replay_entry_expiry_idx on replay_entry (expiry);`,
 		},
 	},
+	{
+		stmts: []string{
+			`
+			create table oauth_resource (
+				id text not null primary key,
+				name text not null,
+				scopes bytea not null, -- JSON array of strings
+				access_token_lifetime bigint not null, -- nanoseconds; 0 uses the server default
+				grants bytea not null -- JSON array of grants
+			);`,
+		},
+	},
 }

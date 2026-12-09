@@ -27,6 +27,9 @@ Tracking: [mayflower/dex#1](https://github.com/mayflower/dex/issues/1) · Implem
    - access tokens: `accessTokenClients`
    - refresh tokens: `refreshTokenClients` (a separate permission; access-token
      visibility never implies it)
+   - resource-bound access tokens ([resources.md](resources.md)): the token's
+     resource must be listed in `accessTokenResources`. Listing the originating
+     client does not reveal them.
 
    A caller is **not** implicitly allowed to see its own tokens; list its own
    client ID if it needs that.
@@ -72,7 +75,8 @@ staticClients:
 ```
 
 Validation rejects empty client IDs, duplicates, the wildcard `*` (list client
-IDs explicitly) and visibility lists on a policy that is not enabled.
+IDs explicitly), resource identifiers that are not absolute URIs without a
+fragment, and visibility lists on a policy that is not enabled.
 
 With the gRPC API, set `Client.authorization` on `CreateClient`, or
 `UpdateClientReq.authorization` to replace the policy;

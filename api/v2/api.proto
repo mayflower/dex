@@ -47,6 +47,10 @@ message IntrospectionPolicy {
   repeated string access_token_clients = 2;
   // Clients whose refresh tokens the caller may introspect.
   repeated string refresh_token_clients = 3;
+  // Resources (exact identifiers) whose resource-bound access tokens the
+  // caller may introspect. Resource-bound tokens are visible only through
+  // this list.
+  repeated string access_token_resources = 4;
 }
 
 // ClientInfo represents an OAuth2 client without sensitive information.
@@ -560,6 +564,78 @@ message RevokeConsentResp {
   bool not_found = 1;
 }
 
+// Resource is a protected resource (an API) that Dex issues resource-bound
+// access tokens (RFC 8707, RFC 9068) for. Managing a resource grants nobody
+// access to it; only its grants do.
+message Resource {
+  // Exact resource identifier: an absolute URI without a fragment.
+  string id = 1;
+  string name = 2;
+  // API scopes the resource defines.
+  repeated string scopes = 3;
+  // Access-token lifetime in seconds; 0 uses the server default.
+  int64 access_token_lifetime_seconds = 4;
+  // Explicit permissions to obtain tokens for the resource.
+  repeated ResourceGrant grants = 5;
+}
+
+// ResourceGrant permits one client to obtain tokens for a resource through
+// the listed grant types, with at most the listed scopes.
+message ResourceGrant {
+  string client_id = 1;
+  repeated string grant_types = 2;
+  repeated string scopes = 3;
+}
+
+// CreateResourceReq is a request to register a resource.
+message CreateResourceReq {
+  Resource resource = 1;
+}
+
+// CreateResourceResp returns the response from registering a resource.
+message CreateResourceResp {
+  bool already_exists = 1;
+}
+
+// GetResourceReq is a request to retrieve a resource.
+message GetResourceReq {
+  string id = 1;
+}
+
+// GetResourceResp returns a resource.
+message GetResourceResp {
+  Resource resource = 1;
+  bool not_found = 2;
+}
+
+// UpdateResourceReq replaces an existing resource, including its grants.
+message UpdateResourceReq {
+  Resource resource = 1;
+}
+
+// UpdateResourceResp returns the response from replacing a resource.
+message UpdateResourceResp {
+  bool not_found = 1;
+}
+
+// DeleteResourceReq is a request to delete a resource.
+message DeleteResourceReq {
+  string id = 1;
+}
+
+// DeleteResourceResp returns the response from deleting a resource.
+message DeleteResourceResp {
+  bool not_found = 1;
+}
+
+// ListResourceReq is a request to enumerate resources.
+message ListResourceReq {}
+
+// ListResourceResp returns a list of resources.
+message ListResourceResp {
+  repeated Resource resources = 1;
+}
+
 // Dex represents the dex gRPC service.
 service Dex {
   // GetClient gets a client.
@@ -627,4 +703,14 @@ service Dex {
   rpc DeleteMFASecret(DeleteMFASecretReq) returns (DeleteMFASecretResp) {};
   // RevokeConsent revokes consent for a specific client.
   rpc RevokeConsent(RevokeConsentReq) returns (RevokeConsentResp) {};
+  // CreateResource registers a protected resource.
+  rpc CreateResource(CreateResourceReq) returns (CreateResourceResp) {};
+  // GetResource returns a protected resource.
+  rpc GetResource(GetResourceReq) returns (GetResourceResp) {};
+  // UpdateResource replaces a protected resource, including its grants.
+  rpc UpdateResource(UpdateResourceReq) returns (UpdateResourceResp) {};
+  // DeleteResource deletes a protected resource.
+  rpc DeleteResource(DeleteResourceReq) returns (DeleteResourceResp) {};
+  // ListResources lists all protected resources.
+  rpc ListResources(ListResourceReq) returns (ListResourceResp) {};
 }
