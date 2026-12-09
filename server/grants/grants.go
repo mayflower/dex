@@ -15,6 +15,7 @@ import (
 	"github.com/dexidp/dex/server/connectors"
 	"github.com/dexidp/dex/server/internal"
 	"github.com/dexidp/dex/server/oauth2"
+	"github.com/dexidp/dex/server/replay"
 	"github.com/dexidp/dex/server/router"
 	"github.com/dexidp/dex/server/session"
 	"github.com/dexidp/dex/server/tokens"
@@ -178,6 +179,10 @@ type Handler struct {
 	SupportedGrantTypes []string
 	IDJAG               *IDJAGConfig
 	IDJAGMetrics        *IDJAGMetrics
+	// Replay is the replica-safe replay guard. Grants that consume single-use
+	// assertions call Consume on it after all validation and authorization
+	// succeeded and before issuing tokens.
+	Replay *replay.Guard
 
 	grants map[string]Grant
 }

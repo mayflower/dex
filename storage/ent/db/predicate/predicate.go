@@ -39,5 +39,8 @@ type Password func(*sql.Selector)
 // RefreshToken is the predicate function for refreshtoken builders.
 type RefreshToken func(*sql.Selector)
 
+// ReplayEntry is the predicate function for replayentry builders.
+type ReplayEntry func(*sql.Selector)
+
 // UserIdentity is the predicate function for useridentity builders.
 type UserIdentity func(*sql.Selector)

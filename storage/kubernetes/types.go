@@ -260,6 +260,23 @@ func customResourceDefinitions(apiVersion string) []k8sapi.CustomResourceDefinit
 				},
 			},
 		},
+		{
+			ObjectMeta: k8sapi.ObjectMeta{
+				Name: "replayentries.dex.coreos.com",
+			},
+			TypeMeta: crdMeta,
+			Spec: k8sapi.CustomResourceDefinitionSpec{
+				Group:    apiGroup,
+				Version:  version,
+				Versions: versions,
+				Scope:    scope,
+				Names: k8sapi.CustomResourceDefinitionNames{
+					Plural:   "replayentries",
+					Singular: "replayentry",
+					Kind:     "ReplayEntry",
+				},
+			},
+		},
 	}
 }
 
@@ -1094,4 +1111,34 @@ func toStorageAuthSession(s AuthSession) storage.AuthSession {
 		result.ClientStates = make(map[string]*storage.ClientAuthState)
 	}
 	return result
+}
+
+// ReplayEntry is a mirrored struct from storage with JSON struct tags and
+// Kubernetes type metadata. Its object name is the entry's digest ID.
+type ReplayEntry struct {
+	k8sapi.TypeMeta   `json:",inline"`
+	k8sapi.ObjectMeta `json:"metadata,omitempty"`
+
+	Expiry time.Time `json:"expiry"`
+}
+
+// ReplayEntryList is a list of ReplayEntries.
+type ReplayEntryList struct {
+	k8sapi.TypeMeta `json:",inline"`
+	k8sapi.ListMeta `json:"metadata,omitempty"`
+	ReplayEntries   []ReplayEntry `json:"items"`
+}
+
+func (cli *client) fromStorageReplayEntry(e storage.ReplayEntry) ReplayEntry {
+	return ReplayEntry{
+		TypeMeta: k8sapi.TypeMeta{
+			Kind:       kindReplayEntry,
+			APIVersion: cli.apiVersion,
+		},
+		ObjectMeta: k8sapi.ObjectMeta{
+			Name:      e.ID,
+			Namespace: cli.namespace,
+		},
+		Expiry: e.Expiry,
+	}
 }

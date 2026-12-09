@@ -22,7 +22,7 @@ func TestGarbageCollectConcurrentDelete(t *testing.T) {
 	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	resources := []string{
 		resourceAuthRequest, resourceAuthCode, resourceDeviceRequest,
-		resourceDeviceToken, resourceAuthSession,
+		resourceDeviceToken, resourceAuthSession, resourceReplayEntry,
 	}
 
 	for _, resource := range resources {
@@ -74,6 +74,9 @@ func TestGarbageCollectConcurrentDelete(t *testing.T) {
 					if resource == resourceAuthSession {
 						want.AuthSessions = 0
 					}
+					if resource == resourceReplayEntry {
+						want.ReplayEntries = 0
+					}
 				}
 				require.Equal(t, want, result)
 			})
@@ -104,7 +107,7 @@ func TestGarbageCollectAuthSessionIdleExpiry(t *testing.T) {
 func TestGarbageCollectListErrors(t *testing.T) {
 	for _, resource := range []string{
 		resourceAuthRequest, resourceAuthCode, resourceDeviceRequest,
-		resourceDeviceToken, resourceAuthSession,
+		resourceDeviceToken, resourceAuthSession, resourceReplayEntry,
 	} {
 		t.Run(resource, func(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -150,6 +153,8 @@ func gcTestResult(resource string) storage.GCResult {
 		return storage.GCResult{DeviceTokens: 1}
 	case resourceAuthSession:
 		return storage.GCResult{AuthSessions: 1}
+	case resourceReplayEntry:
+		return storage.GCResult{ReplayEntries: 1}
 	default:
 		panic("unexpected garbage collection resource")
 	}

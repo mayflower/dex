@@ -517,4 +517,14 @@ var migrations = []migration{
 			`alter table client add column client_authorization bytea;`,
 		},
 	},
+	{
+		stmts: []string{
+			`
+			create table replay_entry (
+				id text not null primary key,
+				expiry timestamptz not null
+			);`,
+			`create index replay_entry_expiry_idx on replay_entry (expiry);`,
+		},
+	},
 }

@@ -23,6 +23,7 @@ import (
 	"github.com/dexidp/dex/storage/ent/db/offlinesession"
 	"github.com/dexidp/dex/storage/ent/db/password"
 	"github.com/dexidp/dex/storage/ent/db/refreshtoken"
+	"github.com/dexidp/dex/storage/ent/db/replayentry"
 	"github.com/dexidp/dex/storage/ent/db/useridentity"
 )
 
@@ -95,6 +96,7 @@ func checkColumn(t, c string) error {
 			offlinesession.Table: offlinesession.ValidColumn,
 			password.Table:       password.ValidColumn,
 			refreshtoken.Table:   refreshtoken.ValidColumn,
+			replayentry.Table:    replayentry.ValidColumn,
 			useridentity.Table:   useridentity.ValidColumn,
 		})
 	})

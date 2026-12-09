@@ -455,3 +455,9 @@ func toStorageDeviceToken(t DeviceToken) storage.DeviceToken {
 		},
 	}
 }
+
+// ReplayEntry is a mirrored struct from storage with JSON struct tags.
+type ReplayEntry struct {
+	ID     string    `json:"id"`
+	Expiry time.Time `json:"expiry"`
+}

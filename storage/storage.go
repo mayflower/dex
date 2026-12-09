@@ -62,6 +62,7 @@ type GCResult struct {
 	DeviceRequests int64
 	DeviceTokens   int64
 	AuthSessions   int64
+	ReplayEntries  int64
 }
 
 // IsEmpty returns whether the garbage collection result is empty or not.
@@ -70,7 +71,8 @@ func (g *GCResult) IsEmpty() bool {
 		g.AuthCodes == 0 &&
 		g.DeviceRequests == 0 &&
 		g.DeviceTokens == 0 &&
-		g.AuthSessions == 0
+		g.AuthSessions == 0 &&
+		g.ReplayEntries == 0
 }
 
 // Storage is the storage interface used by the server. Implementations are
@@ -91,6 +93,10 @@ type Storage interface {
 	CreateConnector(ctx context.Context, c Connector) error
 	CreateDeviceRequest(ctx context.Context, d DeviceRequest) error
 	CreateDeviceToken(ctx context.Context, d DeviceToken) error
+	// CreateReplayEntry records a single-use input atomically. It returns
+	// ErrAlreadyExists when an entry with the same ID exists, whether or not it
+	// has expired, so concurrent callers on any replica see exactly one success.
+	CreateReplayEntry(ctx context.Context, e ReplayEntry) error
 
 	// TODO(ericchiang): return (T, bool, error) so we can indicate not found
 	// requests that way instead of using ErrNotFound.
@@ -151,7 +157,7 @@ type Storage interface {
 	UpdateDeviceToken(ctx context.Context, deviceCode string, updater func(t DeviceToken) (DeviceToken, error)) error
 
 	// GarbageCollect deletes all expired AuthCodes,
-	// AuthRequests, DeviceRequests, and DeviceTokens.
+	// AuthRequests, DeviceRequests, DeviceTokens, AuthSessions and ReplayEntries.
 	GarbageCollect(ctx context.Context, now time.Time) (GCResult, error)
 }
 
@@ -325,6 +331,15 @@ func (c Client) RefreshBoundToSession() bool {
 // Client struct focused on application-level concerns.
 type ClientCredentialsClaims struct {
 	Groups []string `json:"groups,omitempty"`
+}
+
+// ReplayEntry records that a single-use input, such as an assertion or proof
+// identifier, has been accepted. ID is a fixed-length keyed digest of the
+// input's validated replay key; raw assertions, tokens or proofs are never
+// stored. The entry is kept until Expiry and then garbage collected.
+type ReplayEntry struct {
+	ID     string
+	Expiry time.Time
 }
 
 // Claims represents the ID Token claims supported by the server.

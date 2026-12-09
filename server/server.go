@@ -26,6 +26,7 @@ import (
 	"github.com/dexidp/dex/server/logout"
 	"github.com/dexidp/dex/server/mfa"
 	"github.com/dexidp/dex/server/oauth2"
+	"github.com/dexidp/dex/server/replay"
 	"github.com/dexidp/dex/server/router"
 	"github.com/dexidp/dex/server/session"
 	"github.com/dexidp/dex/server/templates"
@@ -63,6 +64,10 @@ type Server struct {
 	// backchannel notifies relying parties that a session ended. Shared with the
 	// gRPC API, which ends sessions too.
 	backchannel *backchannel.Notifier
+
+	// replay is the replica-safe replay guard shared by the assertion and
+	// proof profiles. It is backed by the configured storage.
+	replay *replay.Guard
 }
 
 // Connectors is the server's connector cache. The gRPC API needs it to
@@ -78,6 +83,9 @@ func (s *Server) Discovery() *discovery.Handler { return s.discovery }
 // API terminates sessions as well, and an RP cannot tell — and has no reason to
 // care — whether a session ended by logout or by an operator's hand.
 func (s *Server) Backchannel() *backchannel.Notifier { return s.backchannel }
+
+// Replay is the server's replay guard.
+func (s *Server) Replay() *replay.Guard { return s.replay }
 
 // NewServer constructs a server from the provided config.
 func NewServer(ctx context.Context, c Config) (*Server, error) {
@@ -113,6 +121,7 @@ func newServer(ctx context.Context, c Config) (*Server, error) {
 			s.issuer.TypedAccessTokenClients[clientID] = true
 		}
 	}
+	s.replay = replay.New(s.storage, s.logger, registerer(c.PrometheusRegistry), rc.now)
 	s.connectors = connectors.NewCache(s.storage, connectors.Resolver(s.storage, s.logger, ConnectorsConfig))
 	s.backchannel = &backchannel.Notifier{
 		Storage:   s.storage,
@@ -245,6 +254,14 @@ func instrumentHandler(registry *prometheus.Registry) func(string, http.Handler)
 	}
 }
 
+// registerer avoids passing a typed nil registry as a non-nil interface.
+func registerer(r *prometheus.Registry) prometheus.Registerer {
+	if r == nil {
+		return nil
+	}
+	return r
+}
+
 // idJAGMetrics registers the ID-JAG counters only when ID-JAG is enabled, so a
 // server without it exports no metrics that never move.
 func idJAGMetrics(c Config) *grants.IDJAGMetrics {
@@ -280,6 +297,7 @@ func (s *Server) mount(routes router.Mux, c Config, rc resolvedConfig) {
 			SupportedGrantTypes: rc.grantTypes,
 			IDJAG:               c.IDJAG,
 			IDJAGMetrics:        idJAGMetrics(c),
+			Replay:              s.replay,
 		},
 		&userinfo.Handler{
 			Issuer: s.issuerURL.String(),
@@ -425,7 +443,7 @@ func (s *Server) startGarbageCollection(ctx context.Context, frequency time.Dura
 					s.logger.InfoContext(ctx, "garbage collection run, delete auth",
 						"requests", r.AuthRequests, "auth_codes", r.AuthCodes,
 						"device_requests", r.DeviceRequests, "device_tokens", r.DeviceTokens,
-						"auth_sessions", r.AuthSessions)
+						"auth_sessions", r.AuthSessions, "replay_entries", r.ReplayEntries)
 				}
 			}
 		}

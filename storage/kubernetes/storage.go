@@ -27,6 +27,7 @@ const (
 	kindDeviceToken     = "DeviceToken"
 	kindUserIdentity    = "UserIdentity"
 	kindAuthSession     = "AuthSession"
+	kindReplayEntry     = "ReplayEntry"
 )
 
 const (
@@ -42,6 +43,7 @@ const (
 	resourceDeviceToken     = "devicetokens"
 	resourceUserIdentity    = "useridentities"
 	resourceAuthSession     = "authsessions"
+	resourceReplayEntry     = "replayentries"
 )
 
 const (
@@ -720,10 +722,32 @@ func (cli *client) GarbageCollect(ctx context.Context, now time.Time) (result st
 		}
 	}
 
+	var replayEntries ReplayEntryList
+	if err := cli.listN(resourceReplayEntry, &replayEntries, gcResultLimit); err != nil {
+		return result, fmt.Errorf("failed to list replay entries: %v", err)
+	}
+
+	for _, e := range replayEntries.ReplayEntries {
+		if now.After(e.Expiry) {
+			if err := cli.delete(resourceReplayEntry, e.ObjectMeta.Name); err != nil && !errors.Is(err, storage.ErrNotFound) {
+				cli.logger.Error("failed to delete replay entry", "err", err)
+				delErr = fmt.Errorf("failed to delete replay entry: %v", err)
+			} else {
+				result.ReplayEntries++
+			}
+		}
+	}
+
 	if delErr != nil {
 		return result, delErr
 	}
 	return result, delErr
+}
+
+// CreateReplayEntry relies on the API server rejecting a second object with
+// the same name (409 Conflict), so exactly one concurrent creator succeeds.
+func (cli *client) CreateReplayEntry(ctx context.Context, e storage.ReplayEntry) error {
+	return cli.post(resourceReplayEntry, cli.fromStorageReplayEntry(e))
 }
 
 func (cli *client) CreateDeviceRequest(ctx context.Context, d storage.DeviceRequest) error {

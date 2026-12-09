@@ -26,6 +26,7 @@ const (
 	deviceTokenPrefix    = "device_token/"
 	userIdentityPrefix   = "user_identity/"
 	authSessionPrefix    = "auth_session/"
+	replayEntryPrefix    = "replay_entry/"
 
 	// defaultStorageTimeout will be applied to all storage's operations.
 	defaultStorageTimeout = 5 * time.Second
@@ -125,7 +126,45 @@ func (c *conn) GarbageCollect(ctx context.Context, now time.Time) (result storag
 		}
 	}
 
+	replayEntries, err := c.listReplayEntries(ctx)
+	if err != nil {
+		return result, err
+	}
+	for _, e := range replayEntries {
+		if now.After(e.Expiry) {
+			if err := c.deleteKey(ctx, keyID(replayEntryPrefix, e.ID)); err != nil {
+				c.logger.Error("failed to delete replay entry", "err", err)
+				delErr = fmt.Errorf("failed to delete replay entry: %v", err)
+			} else {
+				result.ReplayEntries++
+			}
+		}
+	}
+
 	return result, delErr
+}
+
+// CreateReplayEntry relies on txnCreate's compare-on-create-revision, so
+// exactly one of several concurrent callers across replicas succeeds.
+func (c *conn) CreateReplayEntry(ctx context.Context, e storage.ReplayEntry) error {
+	ctx, cancel := context.WithTimeout(ctx, defaultStorageTimeout)
+	defer cancel()
+	return c.txnCreate(ctx, keyID(replayEntryPrefix, e.ID), ReplayEntry{ID: e.ID, Expiry: e.Expiry})
+}
+
+func (c *conn) listReplayEntries(ctx context.Context) (entries []ReplayEntry, err error) {
+	res, err := c.db.Get(ctx, replayEntryPrefix, clientv3.WithPrefix())
+	if err != nil {
+		return entries, err
+	}
+	for _, v := range res.Kvs {
+		var e ReplayEntry
+		if err = json.Unmarshal(v.Value, &e); err != nil {
+			return entries, err
+		}
+		entries = append(entries, e)
+	}
+	return entries, nil
 }
 
 func (c *conn) CreateAuthRequest(ctx context.Context, a storage.AuthRequest) error {

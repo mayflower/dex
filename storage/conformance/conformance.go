@@ -62,6 +62,7 @@ func RunTests(t *testing.T, newStorage func(t *testing.T) storage.Storage) {
 		{"AuthSessionLogoutState", testAuthSessionLogoutState},
 		{"UnsetAuthTime", testUnsetAuthTime},
 		{"UnsetBlockedUntil", testUnsetBlockedUntil},
+		{"ReplayEntry", testReplayEntry},
 	})
 }
 
@@ -1802,4 +1803,31 @@ func testAuthSessionLogoutState(t *testing.T, s storage.Storage) {
 	if got.LogoutState != nil {
 		t.Errorf("expected nil LogoutState after clear, got %+v", got.LogoutState)
 	}
+}
+
+func testReplayEntry(t *testing.T, s storage.Storage) {
+	ctx := t.Context()
+	expiry := time.Now().UTC().Add(time.Hour).Round(time.Millisecond)
+	first := storage.ReplayEntry{ID: storage.NewID() + "4a5f0b5bd4e1e0b8a7d5b2f6c1e9a3d7", Expiry: expiry}
+	other := storage.ReplayEntry{ID: storage.NewID() + "0f1e2d3c4b5a69788796a5b4c3d2e1f0", Expiry: expiry}
+
+	require.NoError(t, s.CreateReplayEntry(ctx, first))
+	require.ErrorIs(t, s.CreateReplayEntry(ctx, first), storage.ErrAlreadyExists, "a recorded input must not be accepted twice")
+	require.ErrorIs(t, s.CreateReplayEntry(ctx, storage.ReplayEntry{ID: first.ID, Expiry: expiry.Add(time.Hour)}), storage.ErrAlreadyExists, "a different expiry does not make a duplicate new")
+	require.NoError(t, s.CreateReplayEntry(ctx, other), "distinct IDs do not collide")
+
+	// Collection before expiry keeps the entries: an input inside its validity
+	// window stays rejected. Counts are not asserted exactly, because a shared
+	// test backend may hold other tests' entries.
+	_, err := s.GarbageCollect(ctx, expiry.Add(-time.Second))
+	require.NoError(t, err)
+	require.ErrorIs(t, s.CreateReplayEntry(ctx, first), storage.ErrAlreadyExists)
+	require.ErrorIs(t, s.CreateReplayEntry(ctx, other), storage.ErrAlreadyExists)
+
+	// After expiry the entries are collected.
+	result, err := s.GarbageCollect(ctx, expiry.Add(time.Second))
+	require.NoError(t, err)
+	require.GreaterOrEqual(t, result.ReplayEntries, int64(2))
+	require.NoError(t, s.CreateReplayEntry(ctx, first))
+	require.NoError(t, s.CreateReplayEntry(ctx, other))
 }
