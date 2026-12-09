@@ -33,7 +33,9 @@ type DeviceToken struct {
 	CodeChallenge string `json:"code_challenge,omitempty"`
 	// CodeChallengeMethod holds the value of the "code_challenge_method" field.
 	CodeChallengeMethod string `json:"code_challenge_method,omitempty"`
-	selectValues        sql.SelectValues
+	// Binding holds the value of the "binding" field.
+	Binding      *[]byte `json:"binding,omitempty"`
+	selectValues sql.SelectValues
 }
 
 // scanValues returns the types for scanning values from sql.Rows.
@@ -41,7 +43,7 @@ func (*DeviceToken) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case devicetoken.FieldToken:
+		case devicetoken.FieldToken, devicetoken.FieldBinding:
 			values[i] = new([]byte)
 		case devicetoken.FieldID, devicetoken.FieldPollInterval:
 			values[i] = new(sql.NullInt64)
@@ -118,6 +120,12 @@ func (_m *DeviceToken) assignValues(columns []string, values []any) error {
 			} else if value.Valid {
 				_m.CodeChallengeMethod = value.String
 			}
+		case devicetoken.FieldBinding:
+			if value, ok := values[i].(*[]byte); !ok {
+				return fmt.Errorf("unexpected type %T for field binding", values[i])
+			} else if value != nil {
+				_m.Binding = value
+			}
 		default:
 			_m.selectValues.Set(columns[i], values[i])
 		}
@@ -179,6 +187,11 @@ func (_m *DeviceToken) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("code_challenge_method=")
 	builder.WriteString(_m.CodeChallengeMethod)
+	builder.WriteString(", ")
+	if v := _m.Binding; v != nil {
+		builder.WriteString("binding=")
+		builder.WriteString(fmt.Sprintf("%v", *v))
+	}
 	builder.WriteByte(')')
 	return builder.String()
 }

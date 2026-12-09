@@ -74,6 +74,11 @@ func ClientSecret(v string) predicate.DeviceRequest {
 	return predicate.DeviceRequest(sql.FieldEQ(FieldClientSecret, v))
 }
 
+// Resource applies equality check predicate on the "resource" field. It's identical to ResourceEQ.
+func Resource(v string) predicate.DeviceRequest {
+	return predicate.DeviceRequest(sql.FieldEQ(FieldResource, v))
+}
+
 // Expiry applies equality check predicate on the "expiry" field. It's identical to ExpiryEQ.
 func Expiry(v time.Time) predicate.DeviceRequest {
 	return predicate.DeviceRequest(sql.FieldEQ(FieldExpiry, v))
@@ -347,6 +352,71 @@ func ScopesIsNil() predicate.DeviceRequest {
 // ScopesNotNil applies the NotNil predicate on the "scopes" field.
 func ScopesNotNil() predicate.DeviceRequest {
 	return predicate.DeviceRequest(sql.FieldNotNull(FieldScopes))
+}
+
+// ResourceEQ applies the EQ predicate on the "resource" field.
+func ResourceEQ(v string) predicate.DeviceRequest {
+	return predicate.DeviceRequest(sql.FieldEQ(FieldResource, v))
+}
+
+// ResourceNEQ applies the NEQ predicate on the "resource" field.
+func ResourceNEQ(v string) predicate.DeviceRequest {
+	return predicate.DeviceRequest(sql.FieldNEQ(FieldResource, v))
+}
+
+// ResourceIn applies the In predicate on the "resource" field.
+func ResourceIn(vs ...string) predicate.DeviceRequest {
+	return predicate.DeviceRequest(sql.FieldIn(FieldResource, vs...))
+}
+
+// ResourceNotIn applies the NotIn predicate on the "resource" field.
+func ResourceNotIn(vs ...string) predicate.DeviceRequest {
+	return predicate.DeviceRequest(sql.FieldNotIn(FieldResource, vs...))
+}
+
+// ResourceGT applies the GT predicate on the "resource" field.
+func ResourceGT(v string) predicate.DeviceRequest {
+	return predicate.DeviceRequest(sql.FieldGT(FieldResource, v))
+}
+
+// ResourceGTE applies the GTE predicate on the "resource" field.
+func ResourceGTE(v string) predicate.DeviceRequest {
+	return predicate.DeviceRequest(sql.FieldGTE(FieldResource, v))
+}
+
+// ResourceLT applies the LT predicate on the "resource" field.
+func ResourceLT(v string) predicate.DeviceRequest {
+	return predicate.DeviceRequest(sql.FieldLT(FieldResource, v))
+}
+
+// ResourceLTE applies the LTE predicate on the "resource" field.
+func ResourceLTE(v string) predicate.DeviceRequest {
+	return predicate.DeviceRequest(sql.FieldLTE(FieldResource, v))
+}
+
+// ResourceContains applies the Contains predicate on the "resource" field.
+func ResourceContains(v string) predicate.DeviceRequest {
+	return predicate.DeviceRequest(sql.FieldContains(FieldResource, v))
+}
+
+// ResourceHasPrefix applies the HasPrefix predicate on the "resource" field.
+func ResourceHasPrefix(v string) predicate.DeviceRequest {
+	return predicate.DeviceRequest(sql.FieldHasPrefix(FieldResource, v))
+}
+
+// ResourceHasSuffix applies the HasSuffix predicate on the "resource" field.
+func ResourceHasSuffix(v string) predicate.DeviceRequest {
+	return predicate.DeviceRequest(sql.FieldHasSuffix(FieldResource, v))
+}
+
+// ResourceEqualFold applies the EqualFold predicate on the "resource" field.
+func ResourceEqualFold(v string) predicate.DeviceRequest {
+	return predicate.DeviceRequest(sql.FieldEqualFold(FieldResource, v))
+}
+
+// ResourceContainsFold applies the ContainsFold predicate on the "resource" field.
+func ResourceContainsFold(v string) predicate.DeviceRequest {
+	return predicate.DeviceRequest(sql.FieldContainsFold(FieldResource, v))
 }
 
 // ExpiryEQ applies the EQ predicate on the "expiry" field.

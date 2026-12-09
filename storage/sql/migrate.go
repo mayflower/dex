@@ -575,4 +575,14 @@ var migrations = []migration{
 			`alter table refresh_token add column client_source text not null default '';`,
 		},
 	},
+	{
+		stmts: []string{
+			`alter table device_request add column resource text not null default '';`,
+			// JSON storage.DeviceBinding; null for records written before
+			// it. Not text: MySQL's text columns here are varchar(384).
+			`alter table device_token add column binding bytea;`,
+			// Empty: approved through the authorization code flow.
+			`alter table refresh_token add column resource_grant_type text not null default '';`,
+		},
+	},
 }

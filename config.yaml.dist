@@ -177,6 +177,11 @@ web:
 #       - clientID: orders-web
 #         grantTypes: [authorization_code]
 #         scopes: [orders.read, orders.write]
+#       # A device (TV, CLI) the user approves in a browser; it polls with
+#       # its own client authentication (docs/agent-identity/device-flow.md).
+#       - clientID: orders-tv
+#         grantTypes: ["urn:ietf:params:oauth:grant-type:device_code"]
+#         scopes: [orders.read]
 
 # Static clients registered in Dex by default.
 #

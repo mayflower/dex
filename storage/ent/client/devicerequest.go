@@ -11,8 +11,8 @@ import (
 func (d *Database) CreateDeviceRequest(ctx context.Context, request storage.DeviceRequest) error {
 	_, err := d.client.DeviceRequest.Create().
 		SetClientID(request.ClientID).
-		SetClientSecret(request.ClientSecret).
 		SetScopes(request.Scopes).
+		SetResource(request.Resource).
 		SetUserCode(request.UserCode).
 		SetDeviceCode(request.DeviceCode).
 		// Save utc time into database because ent doesn't support comparing dates with different timezones

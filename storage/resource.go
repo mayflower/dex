@@ -46,9 +46,9 @@ type ResourceGrant struct {
 }
 
 // ResourceGrantTypes are the grant types that can issue resource-bound access
-// tokens. Later slices (refresh, device, token exchange) add theirs when they
-// implement the contract.
-var ResourceGrantTypes = []string{"client_credentials", "authorization_code"}
+// tokens. Refresh tokens follow the grant that approved them; token exchange
+// adds its grant type when it implements the contract.
+var ResourceGrantTypes = []string{"client_credentials", "authorization_code", "urn:ietf:params:oauth:grant-type:device_code"}
 
 // Resource limits.
 const (

@@ -44,9 +44,31 @@ func (_c *DeviceRequestCreate) SetClientSecret(v string) *DeviceRequestCreate {
 	return _c
 }
 
+// SetNillableClientSecret sets the "client_secret" field if the given value is not nil.
+func (_c *DeviceRequestCreate) SetNillableClientSecret(v *string) *DeviceRequestCreate {
+	if v != nil {
+		_c.SetClientSecret(*v)
+	}
+	return _c
+}
+
 // SetScopes sets the "scopes" field.
 func (_c *DeviceRequestCreate) SetScopes(v []string) *DeviceRequestCreate {
 	_c.mutation.SetScopes(v)
+	return _c
+}
+
+// SetResource sets the "resource" field.
+func (_c *DeviceRequestCreate) SetResource(v string) *DeviceRequestCreate {
+	_c.mutation.SetResource(v)
+	return _c
+}
+
+// SetNillableResource sets the "resource" field if the given value is not nil.
+func (_c *DeviceRequestCreate) SetNillableResource(v *string) *DeviceRequestCreate {
+	if v != nil {
+		_c.SetResource(*v)
+	}
 	return _c
 }
 
@@ -63,6 +85,7 @@ func (_c *DeviceRequestCreate) Mutation() *DeviceRequestMutation {
 
 // Save creates the DeviceRequest in the database.
 func (_c *DeviceRequestCreate) Save(ctx context.Context) (*DeviceRequest, error) {
+	_c.defaults()
 	return withHooks(ctx, _c.sqlSave, _c.mutation, _c.hooks)
 }
 
@@ -85,6 +108,18 @@ func (_c *DeviceRequestCreate) Exec(ctx context.Context) error {
 func (_c *DeviceRequestCreate) ExecX(ctx context.Context) {
 	if err := _c.Exec(ctx); err != nil {
 		panic(err)
+	}
+}
+
+// defaults sets the default values of the builder before save.
+func (_c *DeviceRequestCreate) defaults() {
+	if _, ok := _c.mutation.ClientSecret(); !ok {
+		v := devicerequest.DefaultClientSecret
+		_c.mutation.SetClientSecret(v)
+	}
+	if _, ok := _c.mutation.Resource(); !ok {
+		v := devicerequest.DefaultResource
+		_c.mutation.SetResource(v)
 	}
 }
 
@@ -116,6 +151,9 @@ func (_c *DeviceRequestCreate) check() error {
 	}
 	if _, ok := _c.mutation.ClientSecret(); !ok {
 		return &ValidationError{Name: "client_secret", err: errors.New(`db: missing required field "DeviceRequest.client_secret"`)}
+	}
+	if _, ok := _c.mutation.Resource(); !ok {
+		return &ValidationError{Name: "resource", err: errors.New(`db: missing required field "DeviceRequest.resource"`)}
 	}
 	if _, ok := _c.mutation.Expiry(); !ok {
 		return &ValidationError{Name: "expiry", err: errors.New(`db: missing required field "DeviceRequest.expiry"`)}
@@ -166,6 +204,10 @@ func (_c *DeviceRequestCreate) createSpec() (*DeviceRequest, *sqlgraph.CreateSpe
 		_spec.SetField(devicerequest.FieldScopes, field.TypeJSON, value)
 		_node.Scopes = value
 	}
+	if value, ok := _c.mutation.Resource(); ok {
+		_spec.SetField(devicerequest.FieldResource, field.TypeString, value)
+		_node.Resource = value
+	}
 	if value, ok := _c.mutation.Expiry(); ok {
 		_spec.SetField(devicerequest.FieldExpiry, field.TypeTime, value)
 		_node.Expiry = value
@@ -191,6 +233,7 @@ func (_c *DeviceRequestCreateBulk) Save(ctx context.Context) ([]*DeviceRequest, 
 	for i := range _c.builders {
 		func(i int, root context.Context) {
 			builder := _c.builders[i]
+			builder.defaults()
 			var mut Mutator = MutateFunc(func(ctx context.Context, m Mutation) (Value, error) {
 				mutation, ok := m.(*DeviceRequestMutation)
 				if !ok {

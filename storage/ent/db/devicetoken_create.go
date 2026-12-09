@@ -84,6 +84,12 @@ func (_c *DeviceTokenCreate) SetNillableCodeChallengeMethod(v *string) *DeviceTo
 	return _c
 }
 
+// SetBinding sets the "binding" field.
+func (_c *DeviceTokenCreate) SetBinding(v []byte) *DeviceTokenCreate {
+	_c.mutation.SetBinding(v)
+	return _c
+}
+
 // Mutation returns the DeviceTokenMutation object of the builder.
 func (_c *DeviceTokenCreate) Mutation() *DeviceTokenMutation {
 	return _c.mutation
@@ -219,6 +225,10 @@ func (_c *DeviceTokenCreate) createSpec() (*DeviceToken, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.CodeChallengeMethod(); ok {
 		_spec.SetField(devicetoken.FieldCodeChallengeMethod, field.TypeString, value)
 		_node.CodeChallengeMethod = value
+	}
+	if value, ok := _c.mutation.Binding(); ok {
+		_spec.SetField(devicetoken.FieldBinding, field.TypeBytes, value)
+		_node.Binding = &value
 	}
 	return _node, _spec
 }

@@ -196,16 +196,6 @@ func AttemptedClientID(r *http.Request, form url.Values) string {
 	return ""
 }
 
-// FromStored rebuilds credentials that an earlier request presented and an
-// endpoint stored, for an endpoint that completes the request later (the
-// device callback).
-func FromStored(clientID, secret string) Credentials {
-	if secret == "" {
-		return Credentials{ClientID: clientID, Method: MethodNone}
-	}
-	return Credentials{ClientID: clientID, Secret: secret, Method: MethodSecretPost}
-}
-
 func hasScheme(header, scheme string) bool {
 	return len(header) > len(scheme) && strings.EqualFold(header[:len(scheme)], scheme) && header[len(scheme)] == ' '
 }
@@ -332,33 +322,6 @@ func (a *Authenticator) authenticate(ctx context.Context, resolved clientlookup.
 	default:
 		return Result{}, invalidClient()
 	}
-}
-
-// AuthenticateStored re-checks a client whose credentials an earlier request
-// presented and an endpoint stored, for an endpoint that completes that
-// request later (the device callback). A stored secret is verified again.
-// Without one, a confidential client passes only if it may use
-// private_key_jwt: its assertion was verified and consumed when the request
-// was accepted and is never presented again. Removing the method since then
-// fails the request. The stored request does not record the method it was
-// accepted with: a request a client made as a public client, before an
-// administrator reconfigured it as a private_key_jwt client, passes here
-// within the request's lifetime (five minutes by default).
-func (a *Authenticator) AuthenticateStored(ctx context.Context, clientID, secret string, req Requirement) (Result, *oauth2.Error) {
-	if secret != "" {
-		return a.Authenticate(ctx, FromStored(clientID, secret), req)
-	}
-	resolved, oerr := a.lookup(ctx, clientID)
-	if oerr != nil {
-		return Result{}, oerr
-	}
-	if client := resolved.Client; !client.Public && client.AcceptsAuthMethod(storage.AuthMethodPrivateKeyJWT) {
-		return Result{
-			Client: client, Method: MethodPrivateKeyJWT, Authenticated: true,
-			Provenance: resolved.Provenance, Restrictions: resolved.Restrictions,
-		}, nil
-	}
-	return a.Authenticate(ctx, FromStored(clientID, ""), req)
 }
 
 func (a *Authenticator) identifyPublic(ctx context.Context, client storage.Client, method Method, req Requirement) (Result, *oauth2.Error) {

@@ -12,11 +12,13 @@ receives an [RFC 9068](https://www.rfc-editor.org/rfc/rfc9068.html) JWT access
 token whose audience is that resource. The resource validates the token
 locally against Dex's JWKS, or through protected introspection.
 
-Two grants issue resource-bound tokens: `client_credentials` for a service
-acting as itself, and `authorization_code` for a user delegating API access
-to a client ([Interactive authorization](#interactive-authorization)), with
-resource-bound refresh tokens ([Refresh tokens](#refresh-tokens)). Device and
-exchange slices reuse the same contract later.
+Three grants issue resource-bound tokens: `client_credentials` for a service
+acting as itself, and `authorization_code` and the device authorization grant
+for a user delegating API access to a client
+([Interactive authorization](#interactive-authorization),
+[device-flow.md](device-flow.md#api-resources)), with resource-bound refresh
+tokens ([Refresh tokens](#refresh-tokens)). Exchange slices reuse the same
+contract later.
 
 ## Registering a resource
 
@@ -33,7 +35,7 @@ resources:
     accessTokenLifetime: 5m                  # 1m … 24h; default 10m; independent of expiry.idTokens
     grants:
       - clientID: billing-service            # exactly one client; no wildcards
-        grantTypes: [client_credentials]     # client_credentials and/or authorization_code
+        grantTypes: [client_credentials]     # client_credentials, authorization_code, urn:ietf:params:oauth:grant-type:device_code
         scopes: [orders.read]                # subset of the resource's scopes
       - clientID: orders-web                 # a user-facing client, through the code flow
         grantTypes: [authorization_code]
@@ -82,8 +84,8 @@ authentication:
 | Unknown resource, or no grant for this client and grant type | `invalid_target` (indistinguishable, so resources cannot be enumerated) |
 | No scope, a scope outside the client's grant, or an identity scope | `invalid_scope` |
 | Public client, missing or wrong credentials | `401 invalid_client` |
-| `resource` with a grant that cannot issue resource-bound tokens yet (device, password, token exchange for Dex tokens) | `invalid_target` |
-| `resource` at `/device/code` | `invalid_target` |
+| `resource` with a grant that cannot issue resource-bound tokens yet (password, token exchange for Dex tokens) | `invalid_target` |
+| `resource` at `/device/code` without a device-flow grant for the client | `invalid_target` |
 
 Ignoring a resource indicator would issue a token without the audience
 restriction the client asked for, so Dex rejects it instead. Token exchange for an
@@ -188,14 +190,15 @@ grant_type=refresh_token&refresh_token=…
 | `resource` with a refresh token issued without one (an OIDC or legacy refresh token) | `invalid_target`: a refresh token never becomes a resource grant, even when its client has since been granted the resource |
 
 **The current policy applies at every refresh.** Dex intersects the requested
-resource scopes with the client's current `authorization_code` grant for the
-resource:
+resource scopes with the client's current grant for the resource through the
+flow that approved the token (`authorization_code`, or the device code grant
+for a token from the device flow):
 
 - **Permission removed:** the refresh succeeds with the remaining scopes and
   reports them in `scope`. The access token carries only those.
 - **No scope remains:** the refresh fails with `invalid_grant`, and the token
   is not rotated. The same applies when the resource is deleted or the client
-  loses its `authorization_code` grant.
+  loses that grant.
 - **Permission restored:** later refreshes regain it, but never beyond the
   stored approval. A scope the user never approved needs a new authorization.
 

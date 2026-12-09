@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"path"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -25,6 +26,15 @@ func TestDeviceCallback(t *testing.T) {
 		error string
 	}
 
+	// The device token's approval verifier and the challenge of the
+	// authorization request Dex starts for it.
+	const verifier = "device-approval-verifier-0123456789-abcdefghij"
+	challenge, err := oauth2.CalculateCodeChallenge(verifier, oauth2.PKCEMethodS256)
+	if err != nil {
+		t.Fatal(err)
+	}
+	approvalPKCE := storage.PKCE{CodeChallenge: challenge, CodeChallengeMethod: oauth2.PKCEMethodS256}
+
 	// Base "Control" test values
 	baseFormValues := formValues{
 		state: "XXXX-XXXX",
@@ -40,14 +50,21 @@ func TestDeviceCallback(t *testing.T) {
 		ConnectorData: nil,
 		Claims:        storage.Claims{},
 		Expiry:        now().Add(5 * time.Minute),
+		PKCE:          approvalPKCE,
 	}
 	baseDeviceRequest := storage.DeviceRequest{
-		UserCode:     "XXXX-XXXX",
-		DeviceCode:   "devicecode",
-		ClientID:     "testclient",
-		ClientSecret: "",
-		Scopes:       []string{"openid", "profile", "email"},
-		Expiry:       now().Add(5 * time.Minute),
+		UserCode:   "XXXX-XXXX",
+		DeviceCode: "devicecode",
+		ClientID:   "testclient",
+		Scopes:     []string{"openid", "profile", "email"},
+		Expiry:     now().Add(5 * time.Minute),
+	}
+	binding := func() *storage.DeviceBinding {
+		return &storage.DeviceBinding{
+			ClientID:         "testclient",
+			Scopes:           []string{"openid", "profile", "email"},
+			ApprovalVerifier: verifier,
+		}
 	}
 	baseDeviceToken := storage.DeviceToken{
 		DeviceCode:          "devicecode",
@@ -56,6 +73,13 @@ func TestDeviceCallback(t *testing.T) {
 		Expiry:              now().Add(5 * time.Minute),
 		LastRequestTime:     time.Time{},
 		PollIntervalSeconds: 0,
+		Binding:             binding(),
+	}
+	withCode := func(mutate func(*storage.AuthCode)) storage.AuthCode {
+		c := baseAuthCode
+		c.Scopes = slices.Clone(c.Scopes)
+		mutate(&c)
+		return c
 	}
 
 	tests := []struct {
@@ -203,18 +227,43 @@ func TestDeviceCallback(t *testing.T) {
 			expectedResponseCode: http.StatusBadRequest,
 		},
 		{
-			testName:     "Bad Device Request Secret",
-			values:       baseFormValues,
-			testAuthCode: baseAuthCode,
-			testDeviceRequest: storage.DeviceRequest{
-				UserCode:     "XXXX-XXXX",
-				DeviceCode:   "devicecode",
-				ClientID:     "testclient",
-				ClientSecret: "foobar",
-				Scopes:       []string{"openid", "profile", "email"},
-				Expiry:       now().Add(5 * time.Minute),
+			// A code from an authorization request not started for this
+			// device code (another PKCE challenge, or none).
+			testName:             "Auth code of another authorization request",
+			values:               baseFormValues,
+			testAuthCode:         withCode(func(c *storage.AuthCode) { c.PKCE = storage.PKCE{} }),
+			testDeviceRequest:    baseDeviceRequest,
+			testDeviceToken:      baseDeviceToken,
+			expectedResponseCode: http.StatusBadRequest,
+		},
+		{
+			testName:             "Auth code with other scopes",
+			values:               baseFormValues,
+			testAuthCode:         withCode(func(c *storage.AuthCode) { c.Scopes = append(c.Scopes, "groups") }),
+			testDeviceRequest:    baseDeviceRequest,
+			testDeviceToken:      baseDeviceToken,
+			expectedResponseCode: http.StatusBadRequest,
+		},
+		{
+			testName:             "Auth code for a resource the device did not request",
+			values:               baseFormValues,
+			testAuthCode:         withCode(func(c *storage.AuthCode) { c.Resource = "https://api.example.com" }),
+			testDeviceRequest:    baseDeviceRequest,
+			testDeviceToken:      baseDeviceToken,
+			expectedResponseCode: http.StatusBadRequest,
+		},
+		{
+			// Written before device codes were bound to their client.
+			testName:          "Legacy device token without a binding",
+			values:            baseFormValues,
+			testAuthCode:      baseAuthCode,
+			testDeviceRequest: baseDeviceRequest,
+			testDeviceToken: storage.DeviceToken{
+				DeviceCode: "devicecode",
+				Status:     oauth2.DeviceTokenPending,
+				Expiry:     now().Add(5 * time.Minute),
 			},
-			expectedResponseCode: http.StatusUnauthorized,
+			expectedResponseCode: http.StatusBadRequest,
 		},
 		{
 			testName:          "Expired Device Token",
@@ -228,6 +277,7 @@ func TestDeviceCallback(t *testing.T) {
 				Expiry:              now().Add(-5 * time.Minute),
 				LastRequestTime:     time.Time{},
 				PollIntervalSeconds: 0,
+				Binding:             binding(),
 			},
 			expectedResponseCode: http.StatusBadRequest,
 		},
@@ -243,11 +293,13 @@ func TestDeviceCallback(t *testing.T) {
 				Expiry:              now().Add(5 * time.Minute),
 				LastRequestTime:     time.Time{},
 				PollIntervalSeconds: 0,
+				Binding:             binding(),
 			},
 			expectedResponseCode: http.StatusBadRequest,
 		},
 		{
-			testName:             "Successful Exchange",
+			// The approval is recorded; nothing is redeemed or minted.
+			testName:             "Successful Approval",
 			values:               baseFormValues,
 			testAuthCode:         baseAuthCode,
 			testDeviceRequest:    baseDeviceRequest,
@@ -317,6 +369,26 @@ func TestDeviceCallback(t *testing.T) {
 			s.ServeHTTP(rr, req)
 			if rr.Code != tc.expectedResponseCode {
 				t.Errorf("%s: Unexpected Response Type.  Expected %v got %v", tc.testName, tc.expectedResponseCode, rr.Code)
+			}
+			if tc.testName == "Successful Approval" {
+				got, err := s.storage.GetDeviceToken(ctx, "devicecode")
+				if err != nil {
+					t.Fatal(err)
+				}
+				if got.Status != oauth2.DeviceTokenApproved || got.Binding.ApprovalCode != "somecode" || got.Token != "" {
+					t.Errorf("approval not recorded as expected: %+v %+v", got, got.Binding)
+				}
+				if _, err := s.storage.GetAuthCode(ctx, "somecode"); err != nil {
+					t.Errorf("the callback must not redeem the code: %v", err)
+				}
+				// A reload of the same callback shows success again.
+				rr := httptest.NewRecorder()
+				s.ServeHTTP(rr, req)
+				if rr.Code != http.StatusOK {
+					t.Errorf("reload: expected 200, got %d", rr.Code)
+				}
+			} else if rr.Code == http.StatusOK {
+				t.Errorf("%s: unexpected success", tc.testName)
 			}
 
 			if len(tc.expectedServerResponse) > 0 {

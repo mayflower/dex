@@ -346,6 +346,7 @@ func (s *Server) mount(routes router.Mux, c Config, rc resolvedConfig) {
 	for _, h := range []router.Handler{
 		s.discovery,
 		&grants.Handler{
+			DeviceCallback:      s.issuerURL.AbsPath(oauth2.DeviceCallbackURI),
 			Lifecycle:           lc,
 			ClientAuth:          clientAuth,
 			Audit:               s.audit,
@@ -382,7 +383,9 @@ func (s *Server) mount(routes router.Mux, c Config, rc resolvedConfig) {
 			Lifecycle:     lc,
 		},
 		&device.Handler{
-			Lifecycle:        lc,
+			SessionsEnabled:  sessions.Enabled(),
+			SkipApproval:     c.SkipApprovalScreen,
+			Clients:          clients,
 			ClientAuth:       clientAuth,
 			IssuerURL:        s.issuerURL,
 			Storage:          s.storage,
@@ -390,8 +393,6 @@ func (s *Server) mount(routes router.Mux, c Config, rc resolvedConfig) {
 			Now:              rc.now,
 			RequestsValidFor: rc.deviceRequestsValidFor,
 			Logger:           s.logger,
-			Issuer:           s.issuer,
-			Connectors:       s.connectors,
 		},
 		&home.Handler{
 			IssuerURL: s.issuerURL,

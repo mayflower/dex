@@ -349,9 +349,10 @@ func (c *conn) CreateRefresh(ctx context.Context, r storage.RefreshToken) error 
 			claims_user_id, claims_username, claims_preferred_username,
 			claims_email, claims_email_verified, claims_groups,
 			connector_id, connector_data,
-			token, obsolete_token, created_at, last_used, resource, client_source
+			token, obsolete_token, created_at, last_used, resource, client_source,
+			resource_grant_type
 		)
-		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18);
+		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19);
 	`,
 		r.ID, r.ClientID, encoder(r.Scopes), r.Nonce,
 		r.Claims.UserID, r.Claims.Username, r.Claims.PreferredUsername,
@@ -359,6 +360,7 @@ func (c *conn) CreateRefresh(ctx context.Context, r storage.RefreshToken) error 
 		encoder(r.Claims.Groups),
 		r.ConnectorID, r.ConnectorData,
 		r.Token, r.ObsoleteToken, r.CreatedAt, r.LastUsed, r.Resource, r.ClientSource,
+		r.ResourceGrantType,
 	)
 	if err != nil {
 		if c.alreadyExistsCheck(err) {
@@ -397,16 +399,17 @@ func (c *conn) UpdateRefreshToken(ctx context.Context, id string, updater func(o
 				created_at = $14,
 				last_used = $15,
 				resource = $16,
-				client_source = $17
+				client_source = $17,
+				resource_grant_type = $18
 			where
-				id = $18
+				id = $19
 		`,
 			r.ClientID, encoder(r.Scopes), r.Nonce,
 			r.Claims.UserID, r.Claims.Username, r.Claims.PreferredUsername,
 			r.Claims.Email, r.Claims.EmailVerified,
 			encoder(r.Claims.Groups),
 			r.ConnectorID, r.ConnectorData,
-			r.Token, r.ObsoleteToken, r.CreatedAt, r.LastUsed, r.Resource, r.ClientSource, id,
+			r.Token, r.ObsoleteToken, r.CreatedAt, r.LastUsed, r.Resource, r.ClientSource, r.ResourceGrantType, id,
 		)
 		if err != nil {
 			return fmt.Errorf("update refresh token: %v", err)
@@ -427,7 +430,8 @@ func getRefresh(ctx context.Context, q querier, id string) (storage.RefreshToken
 			claims_email, claims_email_verified,
 			claims_groups,
 			connector_id, connector_data,
-			token, obsolete_token, created_at, last_used, resource, client_source
+			token, obsolete_token, created_at, last_used, resource, client_source,
+			resource_grant_type
 		from refresh_token where id = $1;
 	`, id))
 }
@@ -439,7 +443,8 @@ func (c *conn) ListRefreshTokens(ctx context.Context) ([]storage.RefreshToken, e
 			claims_user_id, claims_username, claims_preferred_username,
 			claims_email, claims_email_verified, claims_groups,
 			connector_id, connector_data,
-			token, obsolete_token, created_at, last_used, resource, client_source
+			token, obsolete_token, created_at, last_used, resource, client_source,
+			resource_grant_type
 		from refresh_token;
 	`)
 	if err != nil {
@@ -469,6 +474,7 @@ func scanRefresh(s scanner) (r storage.RefreshToken, err error) {
 		decoder(&r.Claims.Groups),
 		&r.ConnectorID, &r.ConnectorData,
 		&r.Token, &r.ObsoleteToken, &r.CreatedAt, &r.LastUsed, &r.Resource, &r.ClientSource,
+		&r.ResourceGrantType,
 	)
 	if err != nil {
 		if err == sql.ErrNoRows {
@@ -1379,12 +1385,12 @@ func (c *conn) delete(table, field, id string) error {
 func (c *conn) CreateDeviceRequest(ctx context.Context, d storage.DeviceRequest) error {
 	_, err := c.Exec(`
 		insert into device_request (
-			user_code, device_code, client_id, client_secret, scopes, expiry
+			user_code, device_code, client_id, client_secret, scopes, expiry, resource
 		)
 		values (
-			$1, $2, $3, $4, $5, $6
+			$1, $2, $3, '', $4, $5, $6
 		);`,
-		d.UserCode, d.DeviceCode, d.ClientID, d.ClientSecret, encoder(d.Scopes), d.Expiry,
+		d.UserCode, d.DeviceCode, d.ClientID, encoder(d.Scopes), d.Expiry, d.Resource,
 	)
 	if err != nil {
 		if c.alreadyExistsCheck(err) {
@@ -1396,14 +1402,18 @@ func (c *conn) CreateDeviceRequest(ctx context.Context, d storage.DeviceRequest)
 }
 
 func (c *conn) CreateDeviceToken(ctx context.Context, t storage.DeviceToken) error {
-	_, err := c.Exec(`
+	binding, err := encodeDeviceBinding(t.Binding)
+	if err != nil {
+		return fmt.Errorf("encode device binding: %v", err)
+	}
+	_, err = c.Exec(`
 		insert into device_token (
-			device_code, status, token, expiry, last_request, poll_interval, code_challenge, code_challenge_method
+			device_code, status, token, expiry, last_request, poll_interval, code_challenge, code_challenge_method, binding
 		)
 		values (
-			$1, $2, $3, $4, $5, $6, $7, $8
+			$1, $2, $3, $4, $5, $6, $7, $8, $9
 		);`,
-		t.DeviceCode, t.Status, t.Token, t.Expiry, t.LastRequestTime, t.PollIntervalSeconds, t.PKCE.CodeChallenge, t.PKCE.CodeChallengeMethod,
+		t.DeviceCode, t.Status, t.Token, t.Expiry, t.LastRequestTime, t.PollIntervalSeconds, t.PKCE.CodeChallenge, t.PKCE.CodeChallengeMethod, binding,
 	)
 	if err != nil {
 		if c.alreadyExistsCheck(err) {
@@ -1414,6 +1424,16 @@ func (c *conn) CreateDeviceToken(ctx context.Context, t storage.DeviceToken) err
 	return nil
 }
 
+// encodeDeviceBinding is the binding column's value: JSON, or null without a
+// binding.
+func encodeDeviceBinding(b *storage.DeviceBinding) ([]byte, error) {
+	s, err := storage.EncodeDeviceBinding(b)
+	if err != nil || s == "" {
+		return nil, err
+	}
+	return []byte(s), nil
+}
+
 func (c *conn) GetDeviceRequest(ctx context.Context, userCode string) (storage.DeviceRequest, error) {
 	return getDeviceRequest(ctx, c, userCode)
 }
@@ -1421,10 +1441,10 @@ func (c *conn) GetDeviceRequest(ctx context.Context, userCode string) (storage.D
 func getDeviceRequest(ctx context.Context, q querier, userCode string) (d storage.DeviceRequest, err error) {
 	err = q.QueryRow(`
 		select
-            device_code, client_id, client_secret, scopes, expiry
+            device_code, client_id, scopes, expiry, resource
 		from device_request where user_code = $1;
 	`, userCode).Scan(
-		&d.DeviceCode, &d.ClientID, &d.ClientSecret, decoder(&d.Scopes), &d.Expiry,
+		&d.DeviceCode, &d.ClientID, decoder(&d.Scopes), &d.Expiry, &d.Resource,
 	)
 	if err != nil {
 		if err == sql.ErrNoRows {
@@ -1441,18 +1461,22 @@ func (c *conn) GetDeviceToken(ctx context.Context, deviceCode string) (storage.D
 }
 
 func getDeviceToken(ctx context.Context, q querier, deviceCode string) (a storage.DeviceToken, err error) {
+	var binding []byte
 	err = q.QueryRow(`
 		select
-            status, token, expiry, last_request, poll_interval, code_challenge, code_challenge_method
+            status, token, expiry, last_request, poll_interval, code_challenge, code_challenge_method, binding
 		from device_token where device_code = $1;
 	`, deviceCode).Scan(
-		&a.Status, &a.Token, &a.Expiry, &a.LastRequestTime, &a.PollIntervalSeconds, &a.PKCE.CodeChallenge, &a.PKCE.CodeChallengeMethod,
+		&a.Status, &a.Token, &a.Expiry, &a.LastRequestTime, &a.PollIntervalSeconds, &a.PKCE.CodeChallenge, &a.PKCE.CodeChallengeMethod, &binding,
 	)
 	if err != nil {
 		if err == sql.ErrNoRows {
 			return a, storage.ErrNotFound
 		}
 		return a, fmt.Errorf("select device token: %v", err)
+	}
+	if a.Binding, err = storage.DecodeDeviceBinding(string(binding)); err != nil {
+		return a, fmt.Errorf("decode device binding: %v", err)
 	}
 	a.DeviceCode = deviceCode
 	return a, nil
@@ -1467,6 +1491,10 @@ func (c *conn) UpdateDeviceToken(ctx context.Context, deviceCode string, updater
 		if r, err = updater(r); err != nil {
 			return err
 		}
+		binding, err := encodeDeviceBinding(r.Binding)
+		if err != nil {
+			return fmt.Errorf("encode device binding: %v", err)
+		}
 		_, err = tx.Exec(`
 			update device_token
 			set
@@ -1475,11 +1503,12 @@ func (c *conn) UpdateDeviceToken(ctx context.Context, deviceCode string, updater
 				last_request = $3,
 				poll_interval = $4,
 				code_challenge = $5,
-				code_challenge_method = $6
+				code_challenge_method = $6,
+				binding = $7
 			where
-				device_code = $7
+				device_code = $8
 		`,
-			r.Status, r.Token, r.LastRequestTime, r.PollIntervalSeconds, r.PKCE.CodeChallenge, r.PKCE.CodeChallengeMethod, r.DeviceCode,
+			r.Status, r.Token, r.LastRequestTime, r.PollIntervalSeconds, r.PKCE.CodeChallenge, r.PKCE.CodeChallengeMethod, binding, r.DeviceCode,
 		)
 		if err != nil {
 			return fmt.Errorf("update device token: %v", err)

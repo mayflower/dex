@@ -207,8 +207,3 @@ func TestAuthenticate(t *testing.T) {
 		require.NotContains(t, oerr.Description, "secret")
 	})
 }
-
-func TestFromStored(t *testing.T) {
-	require.Equal(t, Credentials{ClientID: "a", Method: MethodNone}, FromStored("a", ""))
-	require.Equal(t, Credentials{ClientID: "a", Secret: "s", Method: MethodSecretPost}, FromStored("a", "s"))
-}

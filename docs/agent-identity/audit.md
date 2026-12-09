@@ -62,7 +62,7 @@ with the `text` log format.
 | Connector login (password, SPNEGO, callback/SAML) | `login` success with principal; failure with `invalid_credentials`, `connector_error`, `not_in_required_groups` or `server_error` (for example a locked account) |
 | Consent screen | `consent` `approve` (granted scopes) or `deny` (`access_denied`, requested scopes) |
 | Authorization response | `authorize`, recorded once the code and/or tokens have been issued |
-| Token endpoint (all grants) | One `token` event per request, written after the response is final. Success means the token response was written; failures carry the OAuth error code. Device polling retries appear as `authorization_pending`/`slow_down`. |
+| Token endpoint (all grants) | One `token` event per request, written after the response is final. Success means the token response was written; failures carry the OAuth error code. Device polling retries appear as `authorization_pending`/`slow_down`; every poll carries the polling client, a release the device code's resource ([device-flow.md](device-flow.md#audit)). |
 | Introspection | `introspect` with `active`/`inactive`, `invalid_client` or `unauthorized_client` |
 | RP-initiated logout | `logout` `session_terminate` |
 | gRPC API | `admin` for every state-changing method (client, connector, password, identity and MFA changes, refresh and consent revocation, session termination). `Get*`, `List*` and `VerifyPassword` are not recorded. |

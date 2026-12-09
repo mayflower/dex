@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/dexidp/dex/server/device"
+	"github.com/dexidp/dex/server/oauth2"
 	"github.com/dexidp/dex/storage"
 )
 
@@ -138,6 +139,8 @@ func TestVerifyCodeResponse(t *testing.T) {
 		expectedResponseCode int
 		expectedAuthPath     string
 		shouldRedirectToAuth bool
+		// testDeviceToken replaces the pending, bound token of the request.
+		testDeviceToken *storage.DeviceToken
 	}{
 		{
 			testName: "Unknown user code",
@@ -203,6 +206,38 @@ func TestVerifyCodeResponse(t *testing.T) {
 			expectedAuthPath:     "/auth",
 			shouldRedirectToAuth: true,
 		},
+		{
+			// Written before device codes were bound to their client.
+			testName: "Legacy device code without a binding",
+			testDeviceRequest: storage.DeviceRequest{
+				UserCode:   "ABCD-WXYZ",
+				DeviceCode: "f00bar",
+				ClientID:   "testclient",
+				Scopes:     []string{"openid"},
+				Expiry:     now().Add(5 * time.Minute),
+			},
+			testDeviceToken: &storage.DeviceToken{
+				DeviceCode: "f00bar", Status: oauth2.DeviceTokenPending, Expiry: now().Add(5 * time.Minute),
+			},
+			userCode:             "ABCD-WXYZ",
+			expectedResponseCode: http.StatusBadRequest,
+		},
+		{
+			testName: "Device code already approved",
+			testDeviceRequest: storage.DeviceRequest{
+				UserCode:   "ABCD-WXYZ",
+				DeviceCode: "f00bar",
+				ClientID:   "testclient",
+				Scopes:     []string{"openid"},
+				Expiry:     now().Add(5 * time.Minute),
+			},
+			testDeviceToken: &storage.DeviceToken{
+				DeviceCode: "f00bar", Status: oauth2.DeviceTokenApproved, Expiry: now().Add(5 * time.Minute),
+				Binding: &storage.DeviceBinding{ClientID: "testclient", Scopes: []string{"openid"}, ApprovalVerifier: "v", ApprovalCode: "c"},
+			},
+			userCode:             "ABCD-WXYZ",
+			expectedResponseCode: http.StatusBadRequest,
+		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.testName, func(t *testing.T) {
@@ -217,6 +252,22 @@ func TestVerifyCodeResponse(t *testing.T) {
 
 			if err := s.storage.CreateDeviceRequest(ctx, tc.testDeviceRequest); err != nil {
 				t.Fatalf("Failed to store device token %v", err)
+			}
+			deviceToken := storage.DeviceToken{
+				DeviceCode: tc.testDeviceRequest.DeviceCode,
+				Status:     oauth2.DeviceTokenPending,
+				Expiry:     tc.testDeviceRequest.Expiry,
+				Binding: &storage.DeviceBinding{
+					ClientID:         tc.testDeviceRequest.ClientID,
+					Scopes:           tc.testDeviceRequest.Scopes,
+					ApprovalVerifier: "device-approval-verifier-0123456789-abcdefghij",
+				},
+			}
+			if tc.testDeviceToken != nil {
+				deviceToken = *tc.testDeviceToken
+			}
+			if err := s.storage.CreateDeviceToken(ctx, deviceToken); err != nil {
+				t.Fatal(err)
 			}
 
 			u, err := url.Parse(s.issuerURL.String())
@@ -253,6 +304,17 @@ func TestVerifyCodeResponse(t *testing.T) {
 				// Check that redirect_uri parameter contains /device/callback
 				if !strings.Contains(location, "redirect_uri=%2Fnon-root-path%2Fdevice%2Fcallback") {
 					t.Errorf("Invalid redirect_uri parameter. Expected to contain /device/callback (URL encoded), got %v", location)
+				}
+
+				// The request carries the S256 challenge of the device
+				// code's approval verifier and no client credential.
+				q := redirectURL.Query()
+				want, _ := oauth2.CalculateCodeChallenge(deviceToken.Binding.ApprovalVerifier, oauth2.PKCEMethodS256)
+				if q.Get("code_challenge") != want || q.Get("code_challenge_method") != oauth2.PKCEMethodS256 {
+					t.Errorf("expected the approval challenge, got %v", location)
+				}
+				if q.Has("client_secret") {
+					t.Errorf("client_secret leaked into the browser redirect: %v", location)
 				}
 			}
 		})

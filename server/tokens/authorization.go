@@ -37,6 +37,10 @@ type Authorization struct {
 	// registered client); a refresh token created from this authorization
 	// keeps it, and only a client of the same source may redeem it.
 	ClientSource string
+
+	// ResourceGrantType is the grant type that approved Resource (empty:
+	// authorization_code); its resource grant governs later refreshes.
+	ResourceGrantType string
 }
 
 // TokenSet is what the /token endpoint returns for an Authorization.

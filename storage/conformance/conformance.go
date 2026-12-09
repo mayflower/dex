@@ -5,8 +5,10 @@ import (
 	"crypto/ecdsa"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"reflect"
 	"sort"
+	"strings"
 	"testing"
 	"time"
 
@@ -1072,12 +1074,11 @@ func testGC(t *testing.T, s storage.Storage) {
 	}
 
 	d := storage.DeviceRequest{
-		UserCode:     storage.NewUserCode(),
-		DeviceCode:   storage.NewID(),
-		ClientID:     "client1",
-		ClientSecret: "secret1",
-		Scopes:       []string{"openid", "email"},
-		Expiry:       expiry,
+		UserCode:   storage.NewUserCode(),
+		DeviceCode: storage.NewID(),
+		ClientID:   "client1",
+		Scopes:     []string{"openid", "email"},
+		Expiry:     expiry,
 	}
 
 	if err := s.CreateDeviceRequest(ctx, d); err != nil {
@@ -1296,12 +1297,12 @@ func testTimezones(t *testing.T, s storage.Storage) {
 func testDeviceRequestCRUD(t *testing.T, s storage.Storage) {
 	ctx := t.Context()
 	d1 := storage.DeviceRequest{
-		UserCode:     storage.NewUserCode(),
-		DeviceCode:   storage.NewID(),
-		ClientID:     "client1",
-		ClientSecret: "secret1",
-		Scopes:       []string{"openid", "email"},
-		Expiry:       neverExpire.Round(time.Second),
+		UserCode:   storage.NewUserCode(),
+		DeviceCode: storage.NewID(),
+		ClientID:   "client1",
+		Scopes:     []string{"openid", "email"},
+		Resource:   "https://api.example.com",
+		Expiry:     neverExpire.Round(time.Second),
 	}
 
 	if err := s.CreateDeviceRequest(ctx, d1); err != nil {
@@ -1382,6 +1383,55 @@ func testDeviceTokenCRUD(t *testing.T, s storage.Storage) {
 	if !reflect.DeepEqual(got.PKCE, codeChallenge) {
 		t.Fatalf("storage does not support PKCE, wanted challenge=%#v got %#v", codeChallenge, got.PKCE)
 	}
+	if got.Binding != nil {
+		t.Fatalf("a token created without a binding read back with %#v", got.Binding)
+	}
+
+	// The binding is created with the token and updated on approval.
+	// Larger than a varchar(384): the binding must not be truncated.
+	scopes := make([]string, 0, 31)
+	scopes = append(scopes, "offline_access")
+	for i := range 30 {
+		scopes = append(scopes, fmt.Sprintf("orders.scope-%02d", i))
+	}
+	binding := &storage.DeviceBinding{
+		ClientID:         "https://client.example.com/" + strings.Repeat("c", 200),
+		ClientSource:     "metadata_document:confidential",
+		Resource:         "https://api.example.com/" + strings.Repeat("r", 300),
+		Scopes:           scopes,
+		ApprovalVerifier: strings.Repeat("v", 43),
+	}
+	d2 := storage.DeviceToken{
+		DeviceCode:      storage.NewID(),
+		Status:          "pending",
+		Expiry:          neverExpire,
+		LastRequestTime: time.Now(),
+		Binding:         binding,
+	}
+	if err := s.CreateDeviceToken(ctx, d2); err != nil {
+		t.Fatalf("failed creating bound device token: %v", err)
+	}
+	got, err = s.GetDeviceToken(ctx, d2.DeviceCode)
+	if err != nil {
+		t.Fatalf("failed to get device token: %v", err)
+	}
+	require.Equal(t, binding, got.Binding)
+	if err := s.UpdateDeviceToken(ctx, d2.DeviceCode, func(old storage.DeviceToken) (storage.DeviceToken, error) {
+		old.Status = "approved"
+		old.Binding.ApprovalCode = "code1"
+		old.Binding.ConsentRecorded = true
+		return old, nil
+	}); err != nil {
+		t.Fatalf("failed to update device token: %v", err)
+	}
+	got, err = s.GetDeviceToken(ctx, d2.DeviceCode)
+	if err != nil {
+		t.Fatalf("failed to get device token: %v", err)
+	}
+	want := *binding
+	want.ApprovalCode, want.ConsentRecorded = "code1", true
+	require.Equal(t, &want, got.Binding)
+	require.Equal(t, "approved", got.Status)
 }
 
 func testUserIdentityCRUD(t *testing.T, s storage.Storage) {
@@ -1974,6 +2024,7 @@ func testResourceAuthorizationContext(t *testing.T, s storage.Storage) {
 		ID: storage.NewID(), Token: "t1", ClientID: "client1", ConnectorID: "conn1",
 		Scopes: []string{"openid", "offline_access", "crm.read"}, Claims: storage.Claims{UserID: userID},
 		ConnectorData: []byte(`{}`), CreatedAt: now, LastUsed: now, Resource: resource, ClientSource: "metadata_document",
+		ResourceGrantType: "urn:ietf:params:oauth:grant-type:device_code",
 	}
 	legacy := storage.RefreshToken{
 		ID: storage.NewID(), Token: "t2", ClientID: "client2", ConnectorID: "conn1",
@@ -1991,6 +2042,7 @@ func testResourceAuthorizationContext(t *testing.T, s storage.Storage) {
 	require.NoError(t, err)
 	require.Equal(t, resource, gotRefresh.Resource, "rotation keeps the resource")
 	require.Equal(t, "metadata_document", gotRefresh.ClientSource, "rotation keeps the client source")
+	require.Equal(t, refresh.ResourceGrantType, gotRefresh.ResourceGrantType, "rotation keeps the approving grant")
 	require.Equal(t, refresh.Scopes, gotRefresh.Scopes)
 	gotLegacy, err := s.GetRefresh(ctx, legacy.ID)
 	require.NoError(t, err)

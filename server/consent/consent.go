@@ -98,20 +98,41 @@ func Satisfied(ctx context.Context, store storage.Storage, skipApproval bool, au
 	if err != nil {
 		return false
 	}
+	return covered(ui, client, authReq.Resource, authReq.Scopes)
+}
+
+// Held reports whether the user's consent to client for resource ("" for
+// none) is still recorded, or was never needed (only openid, which needs no
+// consent, from a registered client). The device flow checks it when it
+// releases an approval that rested on recorded consent: RevokeConsent
+// removes the record, so withdrawing the consent in between is enforced.
+// It checks that a decision is recorded, not its scopes: approving the same
+// client again replaces the recorded scopes, which is no withdrawal.
+func Held(ui storage.UserIdentity, client clientlookup.Client, resource string, scopes []string) bool {
+	if client.Provenance.StoredSource() == "" && resource == "" && !slices.ContainsFunc(scopes, func(s string) bool { return s != tokens.ScopeOpenID }) {
+		return true
+	}
+	return consentRecorded(ui, Key(client), resource)
+}
+
+// covered reports whether the user's recorded consent covers scopes of
+// client for resource ("" for none), as the approval page requires: every
+// scope that needs consent (all but openid) was approved.
+func covered(ui storage.UserIdentity, client clientlookup.Client, resource string, scopes []string) bool {
 	key := Key(client)
-	if metadata && !consentRecorded(ui, key, authReq.Resource) {
+	if client.Provenance.StoredSource() != "" && !consentRecorded(ui, key, resource) {
 		// openid alone needs no recorded scope, but a metadata client needs
 		// a recorded decision for this document version.
 		return false
 	}
-	if authReq.Resource == "" {
-		return scopesCoveredByConsent(ui.Consents[key], authReq.Scopes)
+	if resource == "" {
+		return scopesCoveredByConsent(ui.Consents[key], scopes)
 	}
 	// API consent is per client and resource: an identically named scope of
 	// another resource is not covered.
-	identity, resourceScopes := resources.ConsentScopes(authReq.Scopes)
+	identity, resourceScopes := resources.ConsentScopes(scopes)
 	return scopesCoveredByConsent(ui.Consents[key], identity) &&
-		scopesCoveredByConsent(ui.ResourceConsents[key][authReq.Resource], resourceScopes)
+		scopesCoveredByConsent(ui.ResourceConsents[key][resource], resourceScopes)
 }
 
 // consentRecorded reports whether the user approved this client key (for

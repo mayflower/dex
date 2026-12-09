@@ -85,6 +85,11 @@ func (RefreshToken) Fields() []ent.Field {
 		field.Text("client_source").
 			SchemaType(textSchema).
 			Default(""),
+		// The grant type that approved the resource; empty for
+		// authorization_code.
+		field.Text("resource_grant_type").
+			SchemaType(textSchema).
+			Default(""),
 
 		field.Time("created_at").
 			SchemaType(timeSchema).

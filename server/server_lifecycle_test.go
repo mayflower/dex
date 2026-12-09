@@ -270,9 +270,9 @@ func TestDeletedClientDoesNotResurrect(t *testing.T) {
 	require.NoError(t, err)
 }
 
-// TestAuthorizationControlDeviceRelease: tokens the device flow minted at
-// approval are not released to a poll after the user was disabled, nor after
-// re-enabling.
+// TestAuthorizationControlDeviceRelease: a device approval is not released to
+// a poll after the user was disabled, nor after re-enabling: the approval's
+// code was issued before the change.
 func TestAuthorizationControlDeviceRelease(t *testing.T) {
 	httpServer, s := newTestServer(t, func(c *Config) { c.Now = time.Now })
 	defer httpServer.Close()
@@ -321,8 +321,8 @@ func TestAuthorizationControlDeviceRelease(t *testing.T) {
 	status, body = poll(approve(t))
 	require.Equal(t, http.StatusOK, status, body)
 
-	// Disabled before approval: the callback refuses, and polling ends with
-	// access_denied instead of authorization_pending.
+	// Disabled before approval: the authorization response refuses, and
+	// polling ends with access_denied instead of authorization_pending.
 	ctl = controlAPI(t, s, &api.AuthorizationTarget{Scope: storage.ControlUserClient, ConnectorId: "mock", Subject: mockUserID, ClientId: "tv"}, disable)
 	require.True(t, ctl.Disabled)
 	code, resp := start(t)

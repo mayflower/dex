@@ -24,7 +24,7 @@ An **authorization control** is a stored record for one **target**:
 A control has two effects:
 
 - **`disabled`** stops new authority. While it is set, Dex redeems no code,
-  issues and refreshes no token, releases no device token and accepts no
+  issues and refreshes no token, releases no device authorization and accepts no
   assertion for anything the target covers.
 - **`revoked_before`** retires existing credentials. A credential issued
   before it is inactive, permanently. For a refresh token, "issued" means
@@ -120,13 +120,12 @@ One check, `server/lifecycle.Checker`, runs on every path:
 | Path | Check | Issue time used |
 | --- | --- | --- |
 | Authorization response (`/auth`, all response types), before the auth request is consumed | new authority; a refused device flow ends with `access_denied` | — |
-| Authorization code redemption (token endpoint and device callback) | existing credential, before the code is consumed; a refused device callback ends the device's polling with `access_denied` | code issue time |
+| Authorization code redemption (token endpoint, including the device poll that redeems the user's approval) | existing credential, before the code is consumed | code issue time |
 | Refresh | existing credential, before rotation | original grant time |
 | `client_credentials` | new authority; the client is the principal | — |
 | Password grant | new authority | — |
 | Token exchange (ordinary) | new authority | — |
 | Token exchange to ID-JAG | existing credential (the subject ID token) | ID token `iat` |
-| Device token release (tokens minted at approval, released at polling) | existing credential | access token `iat` |
 | Introspection: refresh tokens, access tokens, resource access tokens, workload (`client_credentials`) tokens | existing credential; a denied token is `{"active": false}` | `CreatedAt` / `iat` |
 | UserInfo | existing credential; a denied token is `401 invalid_token` | `iat` |
 

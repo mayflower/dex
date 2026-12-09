@@ -191,7 +191,7 @@ func TestResourceBoundRejections(t *testing.T) {
 		{"public client", url.Values{"grant_type": {"client_credentials"}, "scope": {"api.read"}, "resource": {resourceA}, "client_id": {"public-app"}}, "", "", 401, "invalid_client"},
 		{"unauthenticated", ccForm(resourceA, "api.read"), "", "", 401, "invalid_client"},
 		{"wrong secret", ccForm(resourceA, "api.read"), "svc", "wrong", 401, "invalid_client"},
-		{"not-yet-supported grant: device code", url.Values{"grant_type": {"urn:ietf:params:oauth:grant-type:device_code"}, "device_code": {"x"}, "resource": {resourceA}}, "svc", "svc-secret", 400, "invalid_target"},
+		{"device code that does not exist", url.Values{"grant_type": {"urn:ietf:params:oauth:grant-type:device_code"}, "device_code": {"x"}, "resource": {resourceA}}, "svc", "svc-secret", 400, "invalid_grant"},
 		{"refresh token that does not exist", url.Values{"grant_type": {"refresh_token"}, "refresh_token": {"x"}, "resource": {resourceA}}, "svc", "svc-secret", 400, "invalid_grant"},
 		{"authorization code that does not exist", url.Values{"grant_type": {"authorization_code"}, "code": {"x"}, "redirect_uri": {"https://web.example/cb"}, "resource": {resourceA}}, "svc", "svc-secret", 400, "invalid_grant"},
 		{"token exchange for a Dex token", url.Values{"grant_type": {"urn:ietf:params:oauth:grant-type:token-exchange"}, "subject_token": {"x"}, "subject_token_type": {"urn:ietf:params:oauth:token-type:id_token"}, "connector_id": {"mock"}, "resource": {resourceA}}, "svc", "svc-secret", 400, "invalid_target"},
@@ -210,7 +210,9 @@ func TestResourceBoundRejections(t *testing.T) {
 	require.NotEmpty(t, body["id_token"])
 }
 
-func TestResourceIndicatorRejectedForDeviceFlow(t *testing.T) {
+// TestDeviceResourceRequiresGrant: a device authorization request for a
+// resource that grants the client no device flow is refused at /device/code.
+func TestDeviceResourceRequiresGrant(t *testing.T) {
 	e := newResourceEnv(t)
 	require.NoError(t, e.server.storage.CreateClient(t.Context(), storage.Client{ID: "web", Secret: "web-secret", RedirectURIs: []string{"https://web.example/cb"}}))
 	form := url.Values{"client_id": {"web"}, "client_secret": {"web-secret"}, "scope": {"openid"}, "resource": {resourceA}}

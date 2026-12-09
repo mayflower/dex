@@ -309,18 +309,6 @@ func TestAuthenticateAssertion(t *testing.T) {
 		require.NotNil(t, oerr)
 		require.Equal(t, oauth2.InvalidClient, oerr.Type)
 	})
-
-	t.Run("stored authentication for the device callback", func(t *testing.T) {
-		res, oerr := e.auth.AuthenticateStored(t.Context(), "svc", "", PublicAllowed)
-		require.Nil(t, oerr)
-		require.True(t, res.Authenticated)
-		require.Equal(t, MethodPrivateKeyJWT, res.Method)
-		_, oerr = e.auth.AuthenticateStored(t.Context(), "secret-only", "", PublicAllowed)
-		require.NotNil(t, oerr, "a confidential client without a key method still needs its secret")
-		res, oerr = e.auth.AuthenticateStored(t.Context(), "secret-only", "s", PublicAllowed)
-		require.Nil(t, oerr)
-		require.Equal(t, MethodSecretPost, res.Method)
-	})
 }
 
 // jwksServer serves a key set that can be rotated and counts fetches.

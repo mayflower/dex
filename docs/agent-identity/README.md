@@ -18,3 +18,4 @@ and authorization server. The plan and its work packages are tracked in
 | `private_key_jwt` client authentication | [#6](https://github.com/mayflower/dex/issues/6) | [client-authentication.md](client-authentication.md#private_key_jwt) |
 | Client ID Metadata Documents: resolver and interactive flow | [#7](https://github.com/mayflower/dex/issues/7), [#21](https://github.com/mayflower/dex/issues/21) | [client-metadata.md](client-metadata.md) |
 | Authorization lifecycle: disablement and revocation | [#8](https://github.com/mayflower/dex/issues/8) | [lifecycle.md](lifecycle.md) |
+| Device authorization bound to the client and API resource | [#22](https://github.com/mayflower/dex/issues/22) | [device-flow.md](device-flow.md) |

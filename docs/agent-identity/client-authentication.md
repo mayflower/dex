@@ -31,8 +31,9 @@ Each grant declares what it requires:
 | `client_credentials` | Authenticated confidential client |
 | `authorization_code`, `refresh_token`, `password`, `token-exchange` | Authenticated confidential client, or an identified public client |
 | ID-JAG issuance (`token-exchange` with `requested_token_type=…id-jag`) | Authenticated confidential client |
-| `device_code` polling | None (the device code identifies the request); credentials the client does send (secret or assertion) are verified |
-| `/device/code`, device callback | Authenticated confidential client, or an identified public client |
+| `device_code` polling | Authenticated confidential client, or an identified public client; only the client the device code was issued to ([device-flow.md](device-flow.md)) |
+| `/device/code` | Authenticated confidential client, or an identified public client |
+| Device callback (browser) | No client credentials; the client authenticates when it polls |
 
 ## Behaviour changes
 
@@ -49,6 +50,8 @@ rejected.
 | `client_assertion` / `client_assertion_type` parameters alongside a secret | Ignored | `400 invalid_request` | Use one method |
 | `client_assertion` from a client that has no `private_key_jwt` registration | Ignored | `401 invalid_client` | Register the client's keys (below) or drop the assertion |
 | A public client that has a registered secret uses `client_credentials` with that secret | `400 unauthorized_client` from the grant | `401 invalid_client` from the shared authentication phase | Register a confidential client for service use |
+| A device polls `grant_type=…device_code` without `client_id`, or a confidential client polls without its credentials | Accepted: the device code identified the request | `401 invalid_client` | Send the client's authentication with every poll (RFC 8628 §3.4) |
+| A client polls a device code issued to another client | Accepted | `invalid_grant` | — |
 
 Error responses never echo credential values. Storage failures while resolving
 a client return `500 server_error` and never fall back to treating the client as
@@ -133,7 +136,8 @@ An assertion is single-use. Its `jti` is recorded in the shared replay store
 ([replay-protection.md](replay-protection.md), profile `client_assertion`) when
 the operation completes: after the grant has validated the request and before
 it changes state (code redemption, refresh rotation, token issuance), after the
-caller check on introspection, and when the device code is created. An
+caller check on introspection, when the device code is created and on every
+device poll (a `private_key_jwt` device signs a new assertion per poll). An
 assertion presented to a request that fails earlier is not consumed. Two
 concurrent presentations of one assertion, also on different replicas sharing
 storage, result in exactly one success. A replay store failure returns
@@ -163,19 +167,17 @@ URLs from client metadata documents are fetched with the restricted client of
 
 ### Device flow
 
-`/device/code` authenticates the client, including `private_key_jwt`. The
-browser-side device callback has no client credentials; it accepts a
-`private_key_jwt` client on the strength of the authentication at
-`/device/code`. That request does not record the method it was accepted with:
-a request a client made as a public client, before an administrator
-reconfigured it for `private_key_jwt`, passes the callback within the request's
-lifetime (five minutes by default).
-
-Polling the token endpoint with `device_code` does not require client
-authentication; the device code identifies the request (behaviour inherited
-from upstream Dex). An assertion or secret sent while polling is verified and,
-for an assertion, consumed; an invalid one fails with `invalid_client`. Device
-codes are not bound to the client at the token endpoint.
+`/device/code` authenticates the client, including `private_key_jwt`, and
+the device code is bound to that client and its source. The client
+authenticates again, with its own credentials, every time it polls the token
+endpoint (RFC 8628 §3.4); a confidential client without them gets
+`invalid_client`, and another client gets `invalid_grant`. The browser-side
+device callback carries no client credentials and no longer needs any: it
+only records the user's approval, and the tokens are issued to the polling
+client. Nothing the client presented is stored. Earlier versions stored the
+client secret with the device request, authenticated the client at the
+callback with it and released the tokens to any poll with the device code
+([device-flow.md](device-flow.md#upgrading)).
 
 ### Client metadata documents
 

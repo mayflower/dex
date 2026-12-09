@@ -2,6 +2,7 @@ package client
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 
 	"github.com/dexidp/dex/storage"
@@ -154,6 +155,8 @@ func toStorageRefreshToken(r *db.RefreshToken) storage.RefreshToken {
 		Nonce:         r.Nonce,
 		Resource:      r.Resource,
 		ClientSource:  r.ClientSource,
+
+		ResourceGrantType: r.ResourceGrantType,
 		Claims: storage.Claims{
 			UserID:            r.ClaimsUserID,
 			Username:          r.ClaimsUsername,
@@ -180,12 +183,12 @@ func toStoragePassword(p *db.Password) storage.Password {
 
 func toStorageDeviceRequest(r *db.DeviceRequest) storage.DeviceRequest {
 	return storage.DeviceRequest{
-		UserCode:     strings.ToUpper(r.UserCode),
-		DeviceCode:   r.DeviceCode,
-		ClientID:     r.ClientID,
-		ClientSecret: r.ClientSecret,
-		Scopes:       r.Scopes,
-		Expiry:       r.Expiry,
+		UserCode:   strings.ToUpper(r.UserCode),
+		DeviceCode: r.DeviceCode,
+		ClientID:   r.ClientID,
+		Scopes:     r.Scopes,
+		Resource:   r.Resource,
+		Expiry:     r.Expiry,
 	}
 }
 
@@ -285,8 +288,17 @@ func toStorageAuthSession(s *db.AuthSession) storage.AuthSession {
 	return result
 }
 
-func toStorageDeviceToken(t *db.DeviceToken) storage.DeviceToken {
+func toStorageDeviceToken(t *db.DeviceToken) (storage.DeviceToken, error) {
+	var raw []byte
+	if t.Binding != nil {
+		raw = *t.Binding
+	}
+	binding, err := storage.DecodeDeviceBinding(string(raw))
+	if err != nil {
+		return storage.DeviceToken{}, fmt.Errorf("decode device binding: %w", err)
+	}
 	return storage.DeviceToken{
+		Binding:             binding,
 		DeviceCode:          t.DeviceCode,
 		Status:              t.Status,
 		Token:               string(*t.Token),
@@ -297,5 +309,5 @@ func toStorageDeviceToken(t *db.DeviceToken) storage.DeviceToken {
 			CodeChallenge:       t.CodeChallenge,
 			CodeChallengeMethod: t.CodeChallengeMethod,
 		},
-	}
+	}, nil
 }

@@ -2,7 +2,6 @@ package server
 
 import (
 	"bytes"
-	"encoding/base64"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -18,240 +17,203 @@ import (
 	"github.com/dexidp/dex/storage"
 )
 
+// TestDeviceTokenResponse covers polling (RFC 8628 §3.4/§3.5): the device code
+// is bound to the client it was issued to, the poll authenticates that client,
+// and the approval is redeemed only by it.
 func TestDeviceTokenResponse(t *testing.T) {
 	t0 := time.Now()
 
 	now := func() time.Time { return t0 }
 
-	// Base PKCE values
-	// base64-urlencoded, sha256 digest of code_verifier
+	// The device's own PKCE (base64url sha256 of codeVerifier).
 	codeChallenge := "L7ZqsT_zNwvrH8E7J0CqPHx1wgBaFiaE-fAZcKUUAbc"
 	codeChallengeMethod := "S256"
-	// "random" string between 43 & 128 ASCII characters
 	codeVerifier := "66114650f56cc45dee7ee03c49f048ddf9aa53cbf5b09985832fa4f790ff2604"
 
-	baseDeviceRequest := storage.DeviceRequest{
-		UserCode:   "ABCD-WXYZ",
-		DeviceCode: "foo",
-		ClientID:   "testclient",
-		Scopes:     []string{"openid", "profile", "offline_access"},
-		Expiry:     now().Add(5 * time.Minute),
+	// The verifier of the authorization request Dex starts for the device
+	// code, and the code the user's approval produced.
+	const approvalVerifier = "device-approval-verifier-0123456789-abcdefghij"
+	approvalChallenge, err := oauth2.CalculateCodeChallenge(approvalVerifier, oauth2.PKCEMethodS256)
+	if err != nil {
+		t.Fatal(err)
+	}
+	scopes := []string{"openid", "profile"}
+	approvalCode := storage.AuthCode{
+		ID:          "approvalcode",
+		ClientID:    "testclient",
+		RedirectURI: oauth2.DeviceCallbackURI,
+		Scopes:      scopes,
+		ConnectorID: "mock",
+		Claims:      storage.Claims{UserID: "user", Username: "user"},
+		Expiry:      now().Add(5 * time.Minute),
+		PKCE:        storage.PKCE{CodeChallenge: approvalChallenge, CodeChallengeMethod: oauth2.PKCEMethodS256},
 	}
 
-	// Older Dex versions stored the token response indented, and poll still has to decode it.
-	// The stored response holds the token minted at approval; its subject,
-	// client and iat are checked against authorization controls on release.
-	accessToken := deviceTestAccessToken(t, t0)
-	storedTokenResponse := "{\n  \"access_token\": \"" + accessToken + "\",\n  \"token_type\": \"bearer\",\n  \"expires_in\": 300,\n  \"id_token\": \"idtoken\"\n}"
+	token := func(status string, mutate ...func(*storage.DeviceToken)) storage.DeviceToken {
+		tok := storage.DeviceToken{
+			DeviceCode: "f00bar",
+			Status:     status,
+			Expiry:     now().Add(5 * time.Minute),
+			Binding: &storage.DeviceBinding{
+				ClientID:         "testclient",
+				Scopes:           scopes,
+				ApprovalVerifier: approvalVerifier,
+			},
+		}
+		if status == oauth2.DeviceTokenApproved {
+			tok.Binding.ApprovalCode = approvalCode.ID
+		}
+		for _, m := range mutate {
+			m(&tok)
+		}
+		return tok
+	}
+	withPKCE := func(challenge string) func(*storage.DeviceToken) {
+		return func(tok *storage.DeviceToken) {
+			tok.PKCE = storage.PKCE{CodeChallenge: challenge, CodeChallengeMethod: codeChallengeMethod}
+		}
+	}
 
 	tests := []struct {
-		testName               string
-		testDeviceRequest      storage.DeviceRequest
-		testDeviceToken        storage.DeviceToken
-		testDeviceCode         string
-		testCodeVerifier       string
-		expectedServerResponse string
-		expectedResponseCode   int
+		testName         string
+		testDeviceToken  storage.DeviceToken
+		testDeviceCode   string
+		testCodeVerifier string
+		// form overrides the poll's parameters; a nil value removes one.
+		form          map[string][]string
+		expectedError string
+		expectedCode  int
 	}{
 		{
-			testName:          "Valid but pending token",
-			testDeviceRequest: baseDeviceRequest,
-			testDeviceToken: storage.DeviceToken{
-				DeviceCode:          "f00bar",
-				Status:              oauth2.DeviceTokenPending,
-				Token:               "",
-				Expiry:              now().Add(5 * time.Minute),
-				LastRequestTime:     time.Time{},
-				PollIntervalSeconds: 0,
-			},
-			testDeviceCode:         "f00bar",
-			expectedServerResponse: oauth2.DeviceTokenPending,
-			expectedResponseCode:   http.StatusBadRequest,
+			testName:        "Valid but pending token",
+			testDeviceToken: token(oauth2.DeviceTokenPending),
+			expectedError:   oauth2.DeviceTokenPending,
+			expectedCode:    http.StatusBadRequest,
 		},
 		{
-			testName:          "Test Slow Down State",
-			testDeviceRequest: baseDeviceRequest,
-			testDeviceToken: storage.DeviceToken{
-				DeviceCode:          "f00bar",
-				Status:              oauth2.DeviceTokenPending,
-				Token:               "",
-				Expiry:              now().Add(5 * time.Minute),
-				LastRequestTime:     now(),
-				PollIntervalSeconds: 10,
-			},
-			testDeviceCode:         "f00bar",
-			expectedServerResponse: oauth2.DeviceTokenSlowDown,
-			expectedResponseCode:   http.StatusBadRequest,
+			testName: "Test Slow Down State",
+			testDeviceToken: token(oauth2.DeviceTokenPending, func(tok *storage.DeviceToken) {
+				tok.LastRequestTime = now()
+				tok.PollIntervalSeconds = 10
+			}),
+			expectedError: oauth2.DeviceTokenSlowDown,
+			expectedCode:  http.StatusBadRequest,
 		},
 		{
-			testName:          "Test Expired Device Token",
-			testDeviceRequest: baseDeviceRequest,
-			testDeviceToken: storage.DeviceToken{
-				DeviceCode:          "f00bar",
-				Status:              oauth2.DeviceTokenPending,
-				Token:               "",
-				Expiry:              now().Add(-5 * time.Minute),
-				LastRequestTime:     time.Time{},
-				PollIntervalSeconds: 0,
-			},
-			testDeviceCode:         "f00bar",
-			expectedServerResponse: oauth2.DeviceTokenExpired,
-			expectedResponseCode:   http.StatusBadRequest,
+			testName: "Test Expired Device Token",
+			testDeviceToken: token(oauth2.DeviceTokenPending, func(tok *storage.DeviceToken) {
+				tok.Expiry = now().Add(-5 * time.Minute)
+			}),
+			expectedError: oauth2.DeviceTokenExpired,
+			expectedCode:  http.StatusBadRequest,
 		},
 		{
-			testName:          "Test Nonexistent Device Code",
-			testDeviceRequest: baseDeviceRequest,
-			testDeviceToken: storage.DeviceToken{
-				DeviceCode:          "foo",
-				Status:              oauth2.DeviceTokenPending,
-				Token:               "",
-				Expiry:              now().Add(-5 * time.Minute),
-				LastRequestTime:     time.Time{},
-				PollIntervalSeconds: 0,
-			},
-			testDeviceCode:         "bar",
-			expectedServerResponse: oauth2.InvalidRequest,
-			expectedResponseCode:   http.StatusBadRequest,
+			testName:        "Test Nonexistent Device Code",
+			testDeviceToken: token(oauth2.DeviceTokenPending),
+			testDeviceCode:  "bar",
+			expectedError:   oauth2.InvalidGrant,
+			expectedCode:    http.StatusBadRequest,
 		},
 		{
-			testName:          "Empty Device Code in Request",
-			testDeviceRequest: baseDeviceRequest,
-			testDeviceToken: storage.DeviceToken{
-				DeviceCode:          "bar",
-				Status:              oauth2.DeviceTokenPending,
-				Token:               "",
-				Expiry:              now().Add(-5 * time.Minute),
-				LastRequestTime:     time.Time{},
-				PollIntervalSeconds: 0,
-			},
-			testDeviceCode:         "",
-			expectedServerResponse: oauth2.InvalidRequest,
-			expectedResponseCode:   http.StatusBadRequest,
+			testName:        "Empty Device Code in Request",
+			testDeviceToken: token(oauth2.DeviceTokenPending),
+			form:            map[string][]string{"device_code": nil},
+			expectedError:   oauth2.InvalidRequest,
+			expectedCode:    http.StatusBadRequest,
 		},
 		{
-			testName:          "Claim validated token from Device Code",
-			testDeviceRequest: baseDeviceRequest,
-			testDeviceToken: storage.DeviceToken{
-				DeviceCode:          "foo",
-				Status:              oauth2.DeviceTokenComplete,
-				Token:               storedTokenResponse,
-				Expiry:              now().Add(5 * time.Minute),
-				LastRequestTime:     time.Time{},
-				PollIntervalSeconds: 0,
-			},
-			testDeviceCode:         "foo",
-			expectedServerResponse: `{"access_token":"` + accessToken + `","token_type":"bearer","expires_in":300,"id_token":"idtoken"}`,
-			expectedResponseCode:   http.StatusOK,
+			// RFC 8628 §3.4: the client identifies itself when it polls.
+			testName:        "Poll without client_id",
+			testDeviceToken: token(oauth2.DeviceTokenPending),
+			form:            map[string][]string{"client_id": nil},
+			expectedError:   oauth2.InvalidClient,
+			expectedCode:    http.StatusUnauthorized,
 		},
 		{
-			testName: "Successful Exchange with PKCE",
-			testDeviceToken: storage.DeviceToken{
-				DeviceCode:          "foo",
-				Status:              oauth2.DeviceTokenComplete,
-				Token:               storedTokenResponse,
-				Expiry:              now().Add(5 * time.Minute),
-				LastRequestTime:     time.Time{},
-				PollIntervalSeconds: 0,
-				PKCE: storage.PKCE{
-					CodeChallenge:       codeChallenge,
-					CodeChallengeMethod: codeChallengeMethod,
-				},
-			},
-			testDeviceCode:         "foo",
-			testCodeVerifier:       codeVerifier,
-			testDeviceRequest:      baseDeviceRequest,
-			expectedServerResponse: `{"access_token":"` + accessToken + `","token_type":"bearer","expires_in":300,"id_token":"idtoken"}`,
-			expectedResponseCode:   http.StatusOK,
+			testName:        "Poll by another client",
+			testDeviceToken: token(oauth2.DeviceTokenApproved),
+			form:            map[string][]string{"client_id": {"otherclient"}},
+			expectedError:   oauth2.InvalidGrant,
+			expectedCode:    http.StatusBadRequest,
 		},
 		{
-			testName: "Test Exchange started with PKCE but without verifier provided",
-			testDeviceToken: storage.DeviceToken{
-				DeviceCode:          "foo",
-				Status:              oauth2.DeviceTokenComplete,
-				Token:               storedTokenResponse,
-				Expiry:              now().Add(5 * time.Minute),
-				LastRequestTime:     time.Time{},
-				PollIntervalSeconds: 0,
-				PKCE: storage.PKCE{
-					CodeChallenge:       codeChallenge,
-					CodeChallengeMethod: codeChallengeMethod,
-				},
-			},
-			testDeviceCode:         "foo",
-			testDeviceRequest:      baseDeviceRequest,
-			expectedServerResponse: oauth2.InvalidGrant,
-			expectedResponseCode:   http.StatusBadRequest,
+			testName:        "Poll changing the scope",
+			testDeviceToken: token(oauth2.DeviceTokenApproved),
+			form:            map[string][]string{"scope": {"openid profile groups"}},
+			expectedError:   oauth2.InvalidScope,
+			expectedCode:    http.StatusBadRequest,
 		},
 		{
-			testName: "Test Exchange not started with PKCE but verifier provided",
-			testDeviceToken: storage.DeviceToken{
-				DeviceCode:          "foo",
-				Status:              oauth2.DeviceTokenComplete,
-				Token:               storedTokenResponse,
-				Expiry:              now().Add(5 * time.Minute),
-				LastRequestTime:     time.Time{},
-				PollIntervalSeconds: 0,
-			},
-			testDeviceCode:         "foo",
-			testCodeVerifier:       codeVerifier,
-			testDeviceRequest:      baseDeviceRequest,
-			expectedServerResponse: oauth2.InvalidRequest,
-			expectedResponseCode:   http.StatusBadRequest,
+			testName:        "Poll naming a resource",
+			testDeviceToken: token(oauth2.DeviceTokenApproved),
+			form:            map[string][]string{"resource": {"https://api.example.com"}},
+			expectedError:   oauth2.InvalidTarget,
+			expectedCode:    http.StatusBadRequest,
 		},
 		{
-			testName: "Test with PKCE but incorrect verifier provided",
-			testDeviceToken: storage.DeviceToken{
-				DeviceCode:          "foo",
-				Status:              oauth2.DeviceTokenComplete,
-				Token:               storedTokenResponse,
-				Expiry:              now().Add(5 * time.Minute),
-				LastRequestTime:     time.Time{},
-				PollIntervalSeconds: 0,
-				PKCE: storage.PKCE{
-					CodeChallenge:       codeChallenge,
-					CodeChallengeMethod: codeChallengeMethod,
-				},
-			},
-			testDeviceCode:         "foo",
-			testCodeVerifier:       "invalid",
-			testDeviceRequest:      baseDeviceRequest,
-			expectedServerResponse: oauth2.InvalidGrant,
-			expectedResponseCode:   http.StatusBadRequest,
+			testName:        "Denied",
+			testDeviceToken: token(oauth2.DeviceTokenDenied),
+			expectedError:   oauth2.AccessDenied,
+			expectedCode:    http.StatusBadRequest,
 		},
 		{
-			testName: "Test with PKCE but incorrect challenge provided",
-			testDeviceToken: storage.DeviceToken{
-				DeviceCode:          "foo",
-				Status:              oauth2.DeviceTokenComplete,
-				Token:               storedTokenResponse,
-				Expiry:              now().Add(5 * time.Minute),
-				LastRequestTime:     time.Time{},
-				PollIntervalSeconds: 0,
-				PKCE: storage.PKCE{
-					CodeChallenge:       "invalid",
-					CodeChallengeMethod: codeChallengeMethod,
-				},
-			},
-			testDeviceCode:         "foo",
-			testCodeVerifier:       codeVerifier,
-			testDeviceRequest:      baseDeviceRequest,
-			expectedServerResponse: oauth2.InvalidGrant,
-			expectedResponseCode:   http.StatusBadRequest,
+			testName:        "Already redeemed",
+			testDeviceToken: token(oauth2.DeviceTokenComplete),
+			expectedError:   oauth2.InvalidGrant,
+			expectedCode:    http.StatusBadRequest,
 		},
 		{
-			testName:          "Test corrupt stored token response",
-			testDeviceRequest: baseDeviceRequest,
+			// Written before device codes were bound to their client: the
+			// stored tokens are never released.
+			testName: "Legacy completed token",
 			testDeviceToken: storage.DeviceToken{
-				DeviceCode:          "foo",
-				Status:              oauth2.DeviceTokenComplete,
-				Token:               "not json",
-				Expiry:              now().Add(5 * time.Minute),
-				LastRequestTime:     time.Time{},
-				PollIntervalSeconds: 0,
+				DeviceCode: "f00bar",
+				Status:     oauth2.DeviceTokenComplete,
+				Token:      `{"access_token":"legacy","token_type":"bearer"}`,
+				Expiry:     now().Add(5 * time.Minute),
 			},
-			testDeviceCode:         "foo",
-			expectedServerResponse: oauth2.ServerError,
-			expectedResponseCode:   http.StatusInternalServerError,
+			expectedError: oauth2.DeviceTokenExpired,
+			expectedCode:  http.StatusBadRequest,
+		},
+		{
+			testName:        "Approved",
+			testDeviceToken: token(oauth2.DeviceTokenApproved),
+			expectedCode:    http.StatusOK,
+		},
+		{
+			testName:         "Approved with PKCE",
+			testDeviceToken:  token(oauth2.DeviceTokenApproved, withPKCE(codeChallenge)),
+			testCodeVerifier: codeVerifier,
+			expectedCode:     http.StatusOK,
+		},
+		{
+			testName:        "Test Exchange started with PKCE but without verifier provided",
+			testDeviceToken: token(oauth2.DeviceTokenApproved, withPKCE(codeChallenge)),
+			expectedError:   oauth2.InvalidGrant,
+			expectedCode:    http.StatusBadRequest,
+		},
+		{
+			testName:         "Test Exchange not started with PKCE but verifier provided",
+			testDeviceToken:  token(oauth2.DeviceTokenApproved),
+			testCodeVerifier: codeVerifier,
+			expectedError:    oauth2.InvalidRequest,
+			expectedCode:     http.StatusBadRequest,
+		},
+		{
+			testName:         "Test with PKCE but incorrect verifier provided",
+			testDeviceToken:  token(oauth2.DeviceTokenApproved, withPKCE(codeChallenge)),
+			testCodeVerifier: "invalid-" + codeVerifier,
+			expectedError:    oauth2.InvalidGrant,
+			expectedCode:     http.StatusBadRequest,
+		},
+		{
+			// The recorded approval does not belong to this device code.
+			testName: "Approval code of another request",
+			testDeviceToken: token(oauth2.DeviceTokenApproved, func(tok *storage.DeviceToken) {
+				tok.Binding.ApprovalVerifier = "another-verifier-0123456789-0123456789-abcdef"
+			}),
+			expectedError: oauth2.InvalidGrant,
+			expectedCode:  http.StatusBadRequest,
 		},
 	}
 	for _, tc := range tests {
@@ -265,10 +227,14 @@ func TestDeviceTokenResponse(t *testing.T) {
 			})
 			defer httpServer.Close()
 
-			if err := s.storage.CreateDeviceRequest(ctx, tc.testDeviceRequest); err != nil {
-				t.Fatalf("Failed to store device token %v", err)
+			for _, id := range []string{"testclient", "otherclient"} {
+				if err := s.storage.CreateClient(ctx, storage.Client{ID: id, Public: true, RedirectURIs: []string{oauth2.DeviceCallbackURI}}); err != nil {
+					t.Fatal(err)
+				}
 			}
-
+			if err := s.storage.CreateAuthCode(ctx, approvalCode); err != nil {
+				t.Fatal(err)
+			}
 			if err := s.storage.CreateDeviceToken(ctx, tc.testDeviceToken); err != nil {
 				t.Fatalf("Failed to store device token %v", err)
 			}
@@ -279,43 +245,69 @@ func TestDeviceTokenResponse(t *testing.T) {
 			}
 			u.Path = path.Join(u.Path, "token")
 
+			deviceCode := tc.testDeviceCode
+			if deviceCode == "" {
+				deviceCode = "f00bar"
+			}
 			data := url.Values{}
 			data.Set("grant_type", oauth2.GrantTypeDeviceCode)
-			data.Set("device_code", tc.testDeviceCode)
+			data.Set("device_code", deviceCode)
+			data.Set("client_id", "testclient")
 			if tc.testCodeVerifier != "" {
 				data.Set("code_verifier", tc.testCodeVerifier)
+			}
+			for k, v := range tc.form {
+				if v == nil {
+					data.Del(k)
+				} else {
+					data[k] = v
+				}
 			}
 			req, _ := http.NewRequest("POST", u.String(), bytes.NewBufferString(data.Encode()))
 			req.Header.Set("Content-Type", "application/x-www-form-urlencoded; param=value")
 
 			rr := httptest.NewRecorder()
 			s.ServeHTTP(rr, req)
-			if rr.Code != tc.expectedResponseCode {
-				t.Errorf("Unexpected Response Type.  Expected %v got %v", tc.expectedResponseCode, rr.Code)
-			}
-
-			if tc.expectedResponseCode == http.StatusOK {
-				if rr.Header().Get("Cache-Control") != "no-store" {
-					t.Errorf("expected Cache-Control: no-store, got %q", rr.Header().Get("Cache-Control"))
-				}
-				if rr.Header().Get("Pragma") != "no-cache" {
-					t.Errorf("expected Pragma: no-cache, got %q", rr.Header().Get("Pragma"))
-				}
-				// written by tokens.Response.Write like every other grant
-				if got, want := rr.Header().Get("Content-Length"), strconv.Itoa(rr.Body.Len()); got != want {
-					t.Errorf("expected Content-Length %s, got %q", want, got)
-				}
+			if rr.Code != tc.expectedCode {
+				t.Errorf("Unexpected Response Type.  Expected %v got %v: %s", tc.expectedCode, rr.Code, rr.Body.String())
 			}
 
 			body, err := io.ReadAll(rr.Body)
 			if err != nil {
 				t.Errorf("Could read token response %v", err)
 			}
-			if tc.expectedResponseCode != http.StatusOK {
-				expectJSONErrorResponse(tc.testName, body, tc.expectedServerResponse, t)
-			} else if string(body) != tc.expectedServerResponse {
-				t.Errorf("Unexpected Server Response.  Expected %v got %v", tc.expectedServerResponse, string(body))
+			if tc.expectedCode != http.StatusOK {
+				expectJSONErrorResponse(tc.testName, body, tc.expectedError, t)
+				return
 			}
+			if rr.Header().Get("Cache-Control") != "no-store" {
+				t.Errorf("expected Cache-Control: no-store, got %q", rr.Header().Get("Cache-Control"))
+			}
+			if rr.Header().Get("Pragma") != "no-cache" {
+				t.Errorf("expected Pragma: no-cache, got %q", rr.Header().Get("Pragma"))
+			}
+			if got, want := rr.Header().Get("Content-Length"), strconv.Itoa(len(body)); got != want {
+				t.Errorf("expected Content-Length %s, got %q", want, got)
+			}
+			var resp tokens.Response
+			if err := json.Unmarshal(body, &resp); err != nil || resp.AccessToken == "" || resp.IDToken == "" {
+				t.Fatalf("expected tokens, got %s (%v)", body, err)
+			}
+
+			// Released once: the code is spent and the device code complete.
+			got, err := s.storage.GetDeviceToken(ctx, "f00bar")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.Status != oauth2.DeviceTokenComplete || got.Binding.ApprovalCode != "" {
+				t.Errorf("device token not completed: %+v %+v", got, got.Binding)
+			}
+			rr = httptest.NewRecorder()
+			req, _ = http.NewRequest("POST", u.String(), bytes.NewBufferString(data.Encode()))
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			s.ServeHTTP(rr, req)
+			body, _ = io.ReadAll(rr.Body)
+			expectJSONErrorResponse("second poll", body, oauth2.InvalidGrant, t)
 		})
 	}
 }
@@ -329,20 +321,4 @@ func expectJSONErrorResponse(testCase string, body []byte, expectedError string,
 	if jsonMap["error"] != expectedError {
 		t.Errorf("Test Case %s expected error %v, received %v", testCase, expectedError, jsonMap["error"])
 	}
-}
-
-// deviceTestAccessToken is an unsigned JWT with the claims Dex reads from a
-// stored device token on release.
-func deviceTestAccessToken(t *testing.T, iat time.Time) string {
-	t.Helper()
-	sub, err := tokens.GenSubject("user", "mock")
-	if err != nil {
-		t.Fatal(err)
-	}
-	payload, err := json.Marshal(map[string]any{"sub": sub, "aud": "test", "iat": iat.Unix()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	enc := base64.RawURLEncoding.EncodeToString
-	return enc([]byte(`{"alg":"none"}`)) + "." + enc(payload) + ".sig"
 }

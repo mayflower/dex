@@ -129,6 +129,11 @@ func ClientSource(v string) predicate.RefreshToken {
 	return predicate.RefreshToken(sql.FieldEQ(FieldClientSource, v))
 }
 
+// ResourceGrantType applies equality check predicate on the "resource_grant_type" field. It's identical to ResourceGrantTypeEQ.
+func ResourceGrantType(v string) predicate.RefreshToken {
+	return predicate.RefreshToken(sql.FieldEQ(FieldResourceGrantType, v))
+}
+
 // CreatedAt applies equality check predicate on the "created_at" field. It's identical to CreatedAtEQ.
 func CreatedAt(v time.Time) predicate.RefreshToken {
 	return predicate.RefreshToken(sql.FieldEQ(FieldCreatedAt, v))
@@ -932,6 +937,71 @@ func ClientSourceEqualFold(v string) predicate.RefreshToken {
 // ClientSourceContainsFold applies the ContainsFold predicate on the "client_source" field.
 func ClientSourceContainsFold(v string) predicate.RefreshToken {
 	return predicate.RefreshToken(sql.FieldContainsFold(FieldClientSource, v))
+}
+
+// ResourceGrantTypeEQ applies the EQ predicate on the "resource_grant_type" field.
+func ResourceGrantTypeEQ(v string) predicate.RefreshToken {
+	return predicate.RefreshToken(sql.FieldEQ(FieldResourceGrantType, v))
+}
+
+// ResourceGrantTypeNEQ applies the NEQ predicate on the "resource_grant_type" field.
+func ResourceGrantTypeNEQ(v string) predicate.RefreshToken {
+	return predicate.RefreshToken(sql.FieldNEQ(FieldResourceGrantType, v))
+}
+
+// ResourceGrantTypeIn applies the In predicate on the "resource_grant_type" field.
+func ResourceGrantTypeIn(vs ...string) predicate.RefreshToken {
+	return predicate.RefreshToken(sql.FieldIn(FieldResourceGrantType, vs...))
+}
+
+// ResourceGrantTypeNotIn applies the NotIn predicate on the "resource_grant_type" field.
+func ResourceGrantTypeNotIn(vs ...string) predicate.RefreshToken {
+	return predicate.RefreshToken(sql.FieldNotIn(FieldResourceGrantType, vs...))
+}
+
+// ResourceGrantTypeGT applies the GT predicate on the "resource_grant_type" field.
+func ResourceGrantTypeGT(v string) predicate.RefreshToken {
+	return predicate.RefreshToken(sql.FieldGT(FieldResourceGrantType, v))
+}
+
+// ResourceGrantTypeGTE applies the GTE predicate on the "resource_grant_type" field.
+func ResourceGrantTypeGTE(v string) predicate.RefreshToken {
+	return predicate.RefreshToken(sql.FieldGTE(FieldResourceGrantType, v))
+}
+
+// ResourceGrantTypeLT applies the LT predicate on the "resource_grant_type" field.
+func ResourceGrantTypeLT(v string) predicate.RefreshToken {
+	return predicate.RefreshToken(sql.FieldLT(FieldResourceGrantType, v))
+}
+
+// ResourceGrantTypeLTE applies the LTE predicate on the "resource_grant_type" field.
+func ResourceGrantTypeLTE(v string) predicate.RefreshToken {
+	return predicate.RefreshToken(sql.FieldLTE(FieldResourceGrantType, v))
+}
+
+// ResourceGrantTypeContains applies the Contains predicate on the "resource_grant_type" field.
+func ResourceGrantTypeContains(v string) predicate.RefreshToken {
+	return predicate.RefreshToken(sql.FieldContains(FieldResourceGrantType, v))
+}
+
+// ResourceGrantTypeHasPrefix applies the HasPrefix predicate on the "resource_grant_type" field.
+func ResourceGrantTypeHasPrefix(v string) predicate.RefreshToken {
+	return predicate.RefreshToken(sql.FieldHasPrefix(FieldResourceGrantType, v))
+}
+
+// ResourceGrantTypeHasSuffix applies the HasSuffix predicate on the "resource_grant_type" field.
+func ResourceGrantTypeHasSuffix(v string) predicate.RefreshToken {
+	return predicate.RefreshToken(sql.FieldHasSuffix(FieldResourceGrantType, v))
+}
+
+// ResourceGrantTypeEqualFold applies the EqualFold predicate on the "resource_grant_type" field.
+func ResourceGrantTypeEqualFold(v string) predicate.RefreshToken {
+	return predicate.RefreshToken(sql.FieldEqualFold(FieldResourceGrantType, v))
+}
+
+// ResourceGrantTypeContainsFold applies the ContainsFold predicate on the "resource_grant_type" field.
+func ResourceGrantTypeContainsFold(v string) predicate.RefreshToken {
+	return predicate.RefreshToken(sql.FieldContainsFold(FieldResourceGrantType, v))
 }
 
 // CreatedAtEQ applies the EQ predicate on the "created_at" field.

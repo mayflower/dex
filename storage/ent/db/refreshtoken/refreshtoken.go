@@ -43,6 +43,8 @@ const (
 	FieldResource = "resource"
 	// FieldClientSource holds the string denoting the client_source field in the database.
 	FieldClientSource = "client_source"
+	// FieldResourceGrantType holds the string denoting the resource_grant_type field in the database.
+	FieldResourceGrantType = "resource_grant_type"
 	// FieldCreatedAt holds the string denoting the created_at field in the database.
 	FieldCreatedAt = "created_at"
 	// FieldLastUsed holds the string denoting the last_used field in the database.
@@ -69,6 +71,7 @@ var Columns = []string{
 	FieldObsoleteToken,
 	FieldResource,
 	FieldClientSource,
+	FieldResourceGrantType,
 	FieldCreatedAt,
 	FieldLastUsed,
 }
@@ -100,6 +103,8 @@ var (
 	DefaultResource string
 	// DefaultClientSource holds the default value on creation for the "client_source" field.
 	DefaultClientSource string
+	// DefaultResourceGrantType holds the default value on creation for the "resource_grant_type" field.
+	DefaultResourceGrantType string
 	// DefaultCreatedAt holds the default value on creation for the "created_at" field.
 	DefaultCreatedAt func() time.Time
 	// DefaultLastUsed holds the default value on creation for the "last_used" field.
@@ -174,6 +179,11 @@ func ByResource(opts ...sql.OrderTermOption) OrderOption {
 // ByClientSource orders the results by the client_source field.
 func ByClientSource(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldClientSource, opts...).ToFunc()
+}
+
+// ByResourceGrantType orders the results by the resource_grant_type field.
+func ByResourceGrantType(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldResourceGrantType, opts...).ToFunc()
 }
 
 // ByCreatedAt orders the results by the created_at field.

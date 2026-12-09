@@ -304,7 +304,12 @@ func (h *Handler) parseAuthorizationRequest(r *http.Request) (*storage.AuthReque
 		}
 	}
 
-	if codeChallenge != "" && !slices.Contains(h.PKCE.CodeChallengeMethodsSupported, codeChallengeMethod) {
+	// The device flow's own authorization request carries an S256 challenge
+	// Dex generated (see the device package), whatever methods are offered
+	// to clients.
+	deviceCallback := redirectURI == h.IssuerURL.AbsPath(oauth2.DeviceCallbackURI)
+	internalChallenge := deviceCallback && codeChallengeMethod == oauth2.PKCEMethodS256
+	if codeChallenge != "" && !internalChallenge && !slices.Contains(h.PKCE.CodeChallengeMethodsSupported, codeChallengeMethod) {
 		return nil, "", newredirectedAuthErr(oauth2.InvalidRequest, "Unsupported PKCE challenge method (%q).", codeChallengeMethod)
 	}
 
@@ -401,7 +406,11 @@ func (h *Handler) parseAuthorizationRequest(r *http.Request) (*storage.AuthReque
 	}
 
 	if resource != "" {
-		if oerr := h.validateResourceRequest(ctx, client.ID, resource, scopes, responseTypes, codeChallenge, codeChallengeMethod); oerr != nil {
+		grantType := oauth2.GrantTypeAuthorizationCode
+		if deviceCallback {
+			grantType = oauth2.GrantTypeDeviceCode
+		}
+		if oerr := h.validateResourceRequest(ctx, client.ID, grantType, resource, scopes, responseTypes, codeChallenge, codeChallengeMethod); oerr != nil {
 			return nil, "", newredirectedAuthErr(oerr.Type, "%s", oerr.Description)
 		}
 	}
@@ -461,7 +470,7 @@ func (h *Handler) parseAuthorizationRequest(r *http.Request) (*storage.AuthReque
 // client the requested resource scopes through the code flow. A resource
 // request is a code-flow request with S256 PKCE. Identity scopes need openid;
 // offline_access does not, since it asks for a resource-bound refresh token.
-func (h *Handler) validateResourceRequest(ctx context.Context, clientID, resource string, scopes, responseTypes []string, codeChallenge, codeChallengeMethod string) *oauth2.Error {
+func (h *Handler) validateResourceRequest(ctx context.Context, clientID, grantType, resource string, scopes, responseTypes []string, codeChallenge, codeChallengeMethod string) *oauth2.Error {
 	invalid := func(typ, desc string) *oauth2.Error {
 		return &oauth2.Error{Type: typ, Description: desc, Status: http.StatusBadRequest}
 	}
@@ -476,7 +485,7 @@ func (h *Handler) validateResourceRequest(ctx context.Context, clientID, resourc
 	if len(identity) > 0 && !tokens.HasOpenID(identity) {
 		return invalid(oauth2.InvalidScope, "Identity scopes require the openid scope.")
 	}
-	_, oerr := resources.Authorize(ctx, h.Storage, h.Logger, resource, clientID, oauth2.GrantTypeAuthorizationCode, resourceScopes)
+	_, oerr := resources.Authorize(ctx, h.Storage, h.Logger, resource, clientID, grantType, resourceScopes)
 	return oerr
 }
 

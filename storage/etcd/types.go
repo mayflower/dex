@@ -191,6 +191,8 @@ type RefreshToken struct {
 
 	Resource     string `json:"resource,omitempty"`
 	ClientSource string `json:"client_source,omitempty"`
+
+	ResourceGrantType string `json:"resource_grant_type,omitempty"`
 }
 
 func toStorageRefreshToken(r RefreshToken) storage.RefreshToken {
@@ -208,6 +210,8 @@ func toStorageRefreshToken(r RefreshToken) storage.RefreshToken {
 		Resource:      r.Resource,
 		ClientSource:  r.ClientSource,
 		Claims:        toStorageClaims(r.Claims),
+
+		ResourceGrantType: r.ResourceGrantType,
 	}
 }
 
@@ -226,6 +230,8 @@ func fromStorageRefreshToken(r storage.RefreshToken) RefreshToken {
 		Resource:      r.Resource,
 		ClientSource:  r.ClientSource,
 		Claims:        fromStorageClaims(r.Claims),
+
+		ResourceGrantType: r.ResourceGrantType,
 	}
 }
 
@@ -408,33 +414,33 @@ func toStorageAuthSession(s AuthSession) storage.AuthSession {
 
 // DeviceRequest is a mirrored struct from storage with JSON struct tags
 type DeviceRequest struct {
-	UserCode     string    `json:"user_code"`
-	DeviceCode   string    `json:"device_code"`
-	ClientID     string    `json:"client_id"`
-	ClientSecret string    `json:"client_secret"`
-	Scopes       []string  `json:"scopes"`
-	Expiry       time.Time `json:"expiry"`
+	UserCode   string    `json:"user_code"`
+	DeviceCode string    `json:"device_code"`
+	ClientID   string    `json:"client_id"`
+	Scopes     []string  `json:"scopes"`
+	Resource   string    `json:"resource,omitempty"`
+	Expiry     time.Time `json:"expiry"`
 }
 
 func fromStorageDeviceRequest(d storage.DeviceRequest) DeviceRequest {
 	return DeviceRequest{
-		UserCode:     d.UserCode,
-		DeviceCode:   d.DeviceCode,
-		ClientID:     d.ClientID,
-		ClientSecret: d.ClientSecret,
-		Scopes:       d.Scopes,
-		Expiry:       d.Expiry,
+		UserCode:   d.UserCode,
+		DeviceCode: d.DeviceCode,
+		ClientID:   d.ClientID,
+		Scopes:     d.Scopes,
+		Resource:   d.Resource,
+		Expiry:     d.Expiry,
 	}
 }
 
 func toStorageDeviceRequest(d DeviceRequest) storage.DeviceRequest {
 	return storage.DeviceRequest{
-		UserCode:     d.UserCode,
-		DeviceCode:   d.DeviceCode,
-		ClientID:     d.ClientID,
-		ClientSecret: d.ClientSecret,
-		Scopes:       d.Scopes,
-		Expiry:       d.Expiry,
+		UserCode:   d.UserCode,
+		DeviceCode: d.DeviceCode,
+		ClientID:   d.ClientID,
+		Scopes:     d.Scopes,
+		Resource:   d.Resource,
+		Expiry:     d.Expiry,
 	}
 }
 
@@ -448,6 +454,8 @@ type DeviceToken struct {
 	PollIntervalSeconds int       `json:"poll_interval"`
 	CodeChallenge       string    `json:"code_challenge,omitempty"`
 	CodeChallengeMethod string    `json:"code_challenge_method,omitempty"`
+
+	Binding *storage.DeviceBinding `json:"binding,omitempty"`
 }
 
 func fromStorageDeviceToken(t storage.DeviceToken) DeviceToken {
@@ -460,6 +468,7 @@ func fromStorageDeviceToken(t storage.DeviceToken) DeviceToken {
 		PollIntervalSeconds: t.PollIntervalSeconds,
 		CodeChallenge:       t.PKCE.CodeChallenge,
 		CodeChallengeMethod: t.PKCE.CodeChallengeMethod,
+		Binding:             t.Binding,
 	}
 }
 
@@ -475,6 +484,7 @@ func toStorageDeviceToken(t DeviceToken) storage.DeviceToken {
 			CodeChallenge:       t.CodeChallenge,
 			CodeChallengeMethod: t.CodeChallengeMethod,
 		},
+		Binding: t.Binding,
 	}
 }
 

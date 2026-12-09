@@ -94,6 +94,11 @@ func CodeChallengeMethod(v string) predicate.DeviceToken {
 	return predicate.DeviceToken(sql.FieldEQ(FieldCodeChallengeMethod, v))
 }
 
+// Binding applies equality check predicate on the "binding" field. It's identical to BindingEQ.
+func Binding(v []byte) predicate.DeviceToken {
+	return predicate.DeviceToken(sql.FieldEQ(FieldBinding, v))
+}
+
 // DeviceCodeEQ applies the EQ predicate on the "device_code" field.
 func DeviceCodeEQ(v string) predicate.DeviceToken {
 	return predicate.DeviceToken(sql.FieldEQ(FieldDeviceCode, v))
@@ -522,6 +527,56 @@ func CodeChallengeMethodEqualFold(v string) predicate.DeviceToken {
 // CodeChallengeMethodContainsFold applies the ContainsFold predicate on the "code_challenge_method" field.
 func CodeChallengeMethodContainsFold(v string) predicate.DeviceToken {
 	return predicate.DeviceToken(sql.FieldContainsFold(FieldCodeChallengeMethod, v))
+}
+
+// BindingEQ applies the EQ predicate on the "binding" field.
+func BindingEQ(v []byte) predicate.DeviceToken {
+	return predicate.DeviceToken(sql.FieldEQ(FieldBinding, v))
+}
+
+// BindingNEQ applies the NEQ predicate on the "binding" field.
+func BindingNEQ(v []byte) predicate.DeviceToken {
+	return predicate.DeviceToken(sql.FieldNEQ(FieldBinding, v))
+}
+
+// BindingIn applies the In predicate on the "binding" field.
+func BindingIn(vs ...[]byte) predicate.DeviceToken {
+	return predicate.DeviceToken(sql.FieldIn(FieldBinding, vs...))
+}
+
+// BindingNotIn applies the NotIn predicate on the "binding" field.
+func BindingNotIn(vs ...[]byte) predicate.DeviceToken {
+	return predicate.DeviceToken(sql.FieldNotIn(FieldBinding, vs...))
+}
+
+// BindingGT applies the GT predicate on the "binding" field.
+func BindingGT(v []byte) predicate.DeviceToken {
+	return predicate.DeviceToken(sql.FieldGT(FieldBinding, v))
+}
+
+// BindingGTE applies the GTE predicate on the "binding" field.
+func BindingGTE(v []byte) predicate.DeviceToken {
+	return predicate.DeviceToken(sql.FieldGTE(FieldBinding, v))
+}
+
+// BindingLT applies the LT predicate on the "binding" field.
+func BindingLT(v []byte) predicate.DeviceToken {
+	return predicate.DeviceToken(sql.FieldLT(FieldBinding, v))
+}
+
+// BindingLTE applies the LTE predicate on the "binding" field.
+func BindingLTE(v []byte) predicate.DeviceToken {
+	return predicate.DeviceToken(sql.FieldLTE(FieldBinding, v))
+}
+
+// BindingIsNil applies the IsNil predicate on the "binding" field.
+func BindingIsNil() predicate.DeviceToken {
+	return predicate.DeviceToken(sql.FieldIsNull(FieldBinding))
+}
+
+// BindingNotNil applies the NotNil predicate on the "binding" field.
+func BindingNotNil() predicate.DeviceToken {
+	return predicate.DeviceToken(sql.FieldNotNull(FieldBinding))
 }
 
 // And groups predicates with the AND operator between them.

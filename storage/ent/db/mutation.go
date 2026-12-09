@@ -5331,6 +5331,7 @@ type DeviceRequestMutation struct {
 	client_secret *string
 	scopes        *[]string
 	appendscopes  []string
+	resource      *string
 	expiry        *time.Time
 	clearedFields map[string]struct{}
 	done          bool
@@ -5645,6 +5646,42 @@ func (m *DeviceRequestMutation) ResetScopes() {
 	delete(m.clearedFields, devicerequest.FieldScopes)
 }
 
+// SetResource sets the "resource" field.
+func (m *DeviceRequestMutation) SetResource(s string) {
+	m.resource = &s
+}
+
+// Resource returns the value of the "resource" field in the mutation.
+func (m *DeviceRequestMutation) Resource() (r string, exists bool) {
+	v := m.resource
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldResource returns the old "resource" field's value of the DeviceRequest entity.
+// If the DeviceRequest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *DeviceRequestMutation) OldResource(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldResource is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldResource requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldResource: %w", err)
+	}
+	return oldValue.Resource, nil
+}
+
+// ResetResource resets all changes to the "resource" field.
+func (m *DeviceRequestMutation) ResetResource() {
+	m.resource = nil
+}
+
 // SetExpiry sets the "expiry" field.
 func (m *DeviceRequestMutation) SetExpiry(t time.Time) {
 	m.expiry = &t
@@ -5715,7 +5752,7 @@ func (m *DeviceRequestMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *DeviceRequestMutation) Fields() []string {
-	fields := make([]string, 0, 6)
+	fields := make([]string, 0, 7)
 	if m.user_code != nil {
 		fields = append(fields, devicerequest.FieldUserCode)
 	}
@@ -5730,6 +5767,9 @@ func (m *DeviceRequestMutation) Fields() []string {
 	}
 	if m.scopes != nil {
 		fields = append(fields, devicerequest.FieldScopes)
+	}
+	if m.resource != nil {
+		fields = append(fields, devicerequest.FieldResource)
 	}
 	if m.expiry != nil {
 		fields = append(fields, devicerequest.FieldExpiry)
@@ -5752,6 +5792,8 @@ func (m *DeviceRequestMutation) Field(name string) (ent.Value, bool) {
 		return m.ClientSecret()
 	case devicerequest.FieldScopes:
 		return m.Scopes()
+	case devicerequest.FieldResource:
+		return m.Resource()
 	case devicerequest.FieldExpiry:
 		return m.Expiry()
 	}
@@ -5773,6 +5815,8 @@ func (m *DeviceRequestMutation) OldField(ctx context.Context, name string) (ent.
 		return m.OldClientSecret(ctx)
 	case devicerequest.FieldScopes:
 		return m.OldScopes(ctx)
+	case devicerequest.FieldResource:
+		return m.OldResource(ctx)
 	case devicerequest.FieldExpiry:
 		return m.OldExpiry(ctx)
 	}
@@ -5818,6 +5862,13 @@ func (m *DeviceRequestMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetScopes(v)
+		return nil
+	case devicerequest.FieldResource:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetResource(v)
 		return nil
 	case devicerequest.FieldExpiry:
 		v, ok := value.(time.Time)
@@ -5899,6 +5950,9 @@ func (m *DeviceRequestMutation) ResetField(name string) error {
 	case devicerequest.FieldScopes:
 		m.ResetScopes()
 		return nil
+	case devicerequest.FieldResource:
+		m.ResetResource()
+		return nil
 	case devicerequest.FieldExpiry:
 		m.ResetExpiry()
 		return nil
@@ -5969,6 +6023,7 @@ type DeviceTokenMutation struct {
 	addpoll_interval      *int
 	code_challenge        *string
 	code_challenge_method *string
+	binding               *[]byte
 	clearedFields         map[string]struct{}
 	done                  bool
 	oldValue              func(context.Context) (*DeviceToken, error)
@@ -6394,6 +6449,55 @@ func (m *DeviceTokenMutation) ResetCodeChallengeMethod() {
 	m.code_challenge_method = nil
 }
 
+// SetBinding sets the "binding" field.
+func (m *DeviceTokenMutation) SetBinding(b []byte) {
+	m.binding = &b
+}
+
+// Binding returns the value of the "binding" field in the mutation.
+func (m *DeviceTokenMutation) Binding() (r []byte, exists bool) {
+	v := m.binding
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldBinding returns the old "binding" field's value of the DeviceToken entity.
+// If the DeviceToken object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *DeviceTokenMutation) OldBinding(ctx context.Context) (v *[]byte, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldBinding is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldBinding requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldBinding: %w", err)
+	}
+	return oldValue.Binding, nil
+}
+
+// ClearBinding clears the value of the "binding" field.
+func (m *DeviceTokenMutation) ClearBinding() {
+	m.binding = nil
+	m.clearedFields[devicetoken.FieldBinding] = struct{}{}
+}
+
+// BindingCleared returns if the "binding" field was cleared in this mutation.
+func (m *DeviceTokenMutation) BindingCleared() bool {
+	_, ok := m.clearedFields[devicetoken.FieldBinding]
+	return ok
+}
+
+// ResetBinding resets all changes to the "binding" field.
+func (m *DeviceTokenMutation) ResetBinding() {
+	m.binding = nil
+	delete(m.clearedFields, devicetoken.FieldBinding)
+}
+
 // Where appends a list predicates to the DeviceTokenMutation builder.
 func (m *DeviceTokenMutation) Where(ps ...predicate.DeviceToken) {
 	m.predicates = append(m.predicates, ps...)
@@ -6428,7 +6532,7 @@ func (m *DeviceTokenMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *DeviceTokenMutation) Fields() []string {
-	fields := make([]string, 0, 8)
+	fields := make([]string, 0, 9)
 	if m.device_code != nil {
 		fields = append(fields, devicetoken.FieldDeviceCode)
 	}
@@ -6452,6 +6556,9 @@ func (m *DeviceTokenMutation) Fields() []string {
 	}
 	if m.code_challenge_method != nil {
 		fields = append(fields, devicetoken.FieldCodeChallengeMethod)
+	}
+	if m.binding != nil {
+		fields = append(fields, devicetoken.FieldBinding)
 	}
 	return fields
 }
@@ -6477,6 +6584,8 @@ func (m *DeviceTokenMutation) Field(name string) (ent.Value, bool) {
 		return m.CodeChallenge()
 	case devicetoken.FieldCodeChallengeMethod:
 		return m.CodeChallengeMethod()
+	case devicetoken.FieldBinding:
+		return m.Binding()
 	}
 	return nil, false
 }
@@ -6502,6 +6611,8 @@ func (m *DeviceTokenMutation) OldField(ctx context.Context, name string) (ent.Va
 		return m.OldCodeChallenge(ctx)
 	case devicetoken.FieldCodeChallengeMethod:
 		return m.OldCodeChallengeMethod(ctx)
+	case devicetoken.FieldBinding:
+		return m.OldBinding(ctx)
 	}
 	return nil, fmt.Errorf("unknown DeviceToken field %s", name)
 }
@@ -6567,6 +6678,13 @@ func (m *DeviceTokenMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetCodeChallengeMethod(v)
 		return nil
+	case devicetoken.FieldBinding:
+		v, ok := value.([]byte)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetBinding(v)
+		return nil
 	}
 	return fmt.Errorf("unknown DeviceToken field %s", name)
 }
@@ -6615,6 +6733,9 @@ func (m *DeviceTokenMutation) ClearedFields() []string {
 	if m.FieldCleared(devicetoken.FieldToken) {
 		fields = append(fields, devicetoken.FieldToken)
 	}
+	if m.FieldCleared(devicetoken.FieldBinding) {
+		fields = append(fields, devicetoken.FieldBinding)
+	}
 	return fields
 }
 
@@ -6631,6 +6752,9 @@ func (m *DeviceTokenMutation) ClearField(name string) error {
 	switch name {
 	case devicetoken.FieldToken:
 		m.ClearToken()
+		return nil
+	case devicetoken.FieldBinding:
+		m.ClearBinding()
 		return nil
 	}
 	return fmt.Errorf("unknown DeviceToken nullable field %s", name)
@@ -6663,6 +6787,9 @@ func (m *DeviceTokenMutation) ResetField(name string) error {
 		return nil
 	case devicetoken.FieldCodeChallengeMethod:
 		m.ResetCodeChallengeMethod()
+		return nil
+	case devicetoken.FieldBinding:
+		m.ResetBinding()
 		return nil
 	}
 	return fmt.Errorf("unknown DeviceToken field %s", name)
@@ -10517,6 +10644,7 @@ type RefreshTokenMutation struct {
 	obsolete_token            *string
 	resource                  *string
 	client_source             *string
+	resource_grant_type       *string
 	created_at                *time.Time
 	last_used                 *time.Time
 	clearedFields             map[string]struct{}
@@ -11240,6 +11368,42 @@ func (m *RefreshTokenMutation) ResetClientSource() {
 	m.client_source = nil
 }
 
+// SetResourceGrantType sets the "resource_grant_type" field.
+func (m *RefreshTokenMutation) SetResourceGrantType(s string) {
+	m.resource_grant_type = &s
+}
+
+// ResourceGrantType returns the value of the "resource_grant_type" field in the mutation.
+func (m *RefreshTokenMutation) ResourceGrantType() (r string, exists bool) {
+	v := m.resource_grant_type
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldResourceGrantType returns the old "resource_grant_type" field's value of the RefreshToken entity.
+// If the RefreshToken object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *RefreshTokenMutation) OldResourceGrantType(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldResourceGrantType is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldResourceGrantType requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldResourceGrantType: %w", err)
+	}
+	return oldValue.ResourceGrantType, nil
+}
+
+// ResetResourceGrantType resets all changes to the "resource_grant_type" field.
+func (m *RefreshTokenMutation) ResetResourceGrantType() {
+	m.resource_grant_type = nil
+}
+
 // SetCreatedAt sets the "created_at" field.
 func (m *RefreshTokenMutation) SetCreatedAt(t time.Time) {
 	m.created_at = &t
@@ -11346,7 +11510,7 @@ func (m *RefreshTokenMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *RefreshTokenMutation) Fields() []string {
-	fields := make([]string, 0, 17)
+	fields := make([]string, 0, 18)
 	if m.client_id != nil {
 		fields = append(fields, refreshtoken.FieldClientID)
 	}
@@ -11392,6 +11556,9 @@ func (m *RefreshTokenMutation) Fields() []string {
 	if m.client_source != nil {
 		fields = append(fields, refreshtoken.FieldClientSource)
 	}
+	if m.resource_grant_type != nil {
+		fields = append(fields, refreshtoken.FieldResourceGrantType)
+	}
 	if m.created_at != nil {
 		fields = append(fields, refreshtoken.FieldCreatedAt)
 	}
@@ -11436,6 +11603,8 @@ func (m *RefreshTokenMutation) Field(name string) (ent.Value, bool) {
 		return m.Resource()
 	case refreshtoken.FieldClientSource:
 		return m.ClientSource()
+	case refreshtoken.FieldResourceGrantType:
+		return m.ResourceGrantType()
 	case refreshtoken.FieldCreatedAt:
 		return m.CreatedAt()
 	case refreshtoken.FieldLastUsed:
@@ -11479,6 +11648,8 @@ func (m *RefreshTokenMutation) OldField(ctx context.Context, name string) (ent.V
 		return m.OldResource(ctx)
 	case refreshtoken.FieldClientSource:
 		return m.OldClientSource(ctx)
+	case refreshtoken.FieldResourceGrantType:
+		return m.OldResourceGrantType(ctx)
 	case refreshtoken.FieldCreatedAt:
 		return m.OldCreatedAt(ctx)
 	case refreshtoken.FieldLastUsed:
@@ -11596,6 +11767,13 @@ func (m *RefreshTokenMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetClientSource(v)
+		return nil
+	case refreshtoken.FieldResourceGrantType:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetResourceGrantType(v)
 		return nil
 	case refreshtoken.FieldCreatedAt:
 		v, ok := value.(time.Time)
@@ -11725,6 +11903,9 @@ func (m *RefreshTokenMutation) ResetField(name string) error {
 		return nil
 	case refreshtoken.FieldClientSource:
 		m.ResetClientSource()
+		return nil
+	case refreshtoken.FieldResourceGrantType:
+		m.ResetResourceGrantType()
 		return nil
 	case refreshtoken.FieldCreatedAt:
 		m.ResetCreatedAt()

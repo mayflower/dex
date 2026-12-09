@@ -43,7 +43,7 @@ func TestCreateDeviceAuthorizationUsesInjectedClock(t *testing.T) {
 	resp, ferr := h.createDeviceAuthorization(t.Context(), deviceCodeRequest{
 		clientID: "test",
 		scopes:   []string{"openid"},
-	})
+	}, "")
 	require.Nil(t, ferr)
 
 	want := fixed.Add(5 * time.Minute)
@@ -56,6 +56,14 @@ func TestCreateDeviceAuthorizationUsesInjectedClock(t *testing.T) {
 	require.NoError(t, err)
 	require.WithinDuration(t, want, token.Expiry, 0)
 	require.WithinDuration(t, fixed, token.LastRequestTime, 0)
+
+	// The token is bound to the client and scopes, with a fresh approval
+	// verifier; the request stores no client credential.
+	require.NotNil(t, token.Binding)
+	require.Equal(t, "test", token.Binding.ClientID)
+	require.Equal(t, []string{"openid"}, token.Binding.Scopes)
+	require.Len(t, token.Binding.ApprovalVerifier, 43)
+	require.Empty(t, token.Binding.ApprovalCode)
 }
 
 func TestNormalizeUserCode(t *testing.T) {

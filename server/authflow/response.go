@@ -309,7 +309,9 @@ func (h *Handler) writeError(w http.ResponseWriter, typ string, description stri
 // denyDevice ends a device flow refused at the authorization response: the
 // device's polling answers access_denied instead of authorization_pending
 // until the code expires. The device flow's auth request carries the user
-// code as its state.
+// code as its state and the S256 challenge of the device code's approval
+// verifier: only the authorization request Dex started for the device code
+// ends it, not another one that merely names the user code.
 func (h *Handler) denyDevice(ctx context.Context, authReq storage.AuthRequest) {
 	if authReq.RedirectURI != h.IssuerURL.AbsPath(oauth2.DeviceCallbackURI) || authReq.State == "" {
 		return
@@ -318,12 +320,24 @@ func (h *Handler) denyDevice(ctx context.Context, authReq storage.AuthRequest) {
 	if err != nil || devReq.ClientID != authReq.ClientID {
 		return
 	}
-	err = h.Storage.UpdateDeviceToken(ctx, devReq.DeviceCode, func(old storage.DeviceToken) (storage.DeviceToken, error) {
-		if old.Status == oauth2.DeviceTokenPending {
-			old.Status = oauth2.DeviceTokenDenied
+	deny := func(old storage.DeviceToken) (storage.DeviceToken, error) {
+		if old.Status != oauth2.DeviceTokenPending || old.Binding == nil {
+			return old, nil
 		}
+		challenge, err := oauth2.CalculateCodeChallenge(old.Binding.ApprovalVerifier, oauth2.PKCEMethodS256)
+		if err != nil || authReq.PKCE.CodeChallengeMethod != oauth2.PKCEMethodS256 || authReq.PKCE.CodeChallenge != challenge {
+			return old, nil
+		}
+		old.Status = oauth2.DeviceTokenDenied
 		return old, nil
-	})
+	}
+	// Retried: a concurrent poll fails the update on backends with
+	// optimistic concurrency (etcd, Kubernetes, serializable SQL).
+	for range 3 {
+		if err = h.Storage.UpdateDeviceToken(ctx, devReq.DeviceCode, deny); err == nil || err == storage.ErrNotFound {
+			break
+		}
+	}
 	if err != nil {
 		h.Logger.ErrorContext(ctx, "failed to deny device token", "err", err)
 	}

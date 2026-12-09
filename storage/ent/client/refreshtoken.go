@@ -25,6 +25,7 @@ func (d *Database) CreateRefresh(ctx context.Context, refresh storage.RefreshTok
 		SetObsoleteToken(refresh.ObsoleteToken).
 		SetResource(refresh.Resource).
 		SetClientSource(refresh.ClientSource).
+		SetResourceGrantType(refresh.ResourceGrantType).
 		// Save utc time into database because ent doesn't support comparing dates with different timezones
 		SetLastUsed(refresh.LastUsed.UTC()).
 		SetCreatedAt(refresh.CreatedAt.UTC()).
@@ -100,6 +101,7 @@ func (d *Database) UpdateRefreshToken(ctx context.Context, id string, updater fu
 		SetObsoleteToken(newtToken.ObsoleteToken).
 		SetResource(newtToken.Resource).
 		SetClientSource(newtToken.ClientSource).
+		SetResourceGrantType(newtToken.ResourceGrantType).
 		// Save utc time into database because ent doesn't support comparing dates with different timezones
 		SetLastUsed(newtToken.LastUsed.UTC()).
 		SetCreatedAt(newtToken.CreatedAt.UTC()).
