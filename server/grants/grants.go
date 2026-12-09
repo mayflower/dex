@@ -47,6 +47,9 @@ type Request struct {
 	Username string
 	Password string
 
+	// JWT bearer assertion (RFC 7523 §2.1)
+	Assertion string
+
 	// token exchange (RFC 8693)
 	SubjectToken       string
 	SubjectTokenType   string
@@ -62,6 +65,9 @@ type Request struct {
 	// ClientAuth is the outcome of the shared client-authentication phase. It is
 	// the zero Result for a grant that does not authenticate the client.
 	ClientAuth clientauth.Result
+	// Clientless marks a request that the selected assertion profile serves
+	// without an OAuth client (ClientAuthClientless).
+	Clientless bool
 }
 
 // parseRequest reads the whole token request form once. Client credentials come
@@ -82,6 +88,7 @@ func parseRequest(r *http.Request) (*Request, *oauth2.Error) {
 		RefreshToken:       r.PostFormValue("refresh_token"),
 		Username:           r.PostFormValue("username"),
 		Password:           r.PostFormValue("password"),
+		Assertion:          r.PostFormValue("assertion"),
 		SubjectToken:       r.PostFormValue("subject_token"),
 		SubjectTokenType:   r.PostFormValue("subject_token_type"),
 		RequestedTokenType: r.PostFormValue("requested_token_type"),
@@ -146,7 +153,26 @@ const (
 	ClientAuthPublicAllowed
 	// ClientAuthRequired accepts only a client that authenticates.
 	ClientAuthRequired
+	// ClientAuthClientless marks a request without an OAuth client: a verified
+	// workload assertion authenticates the caller. It differs from
+	// ClientAuthNone, which identifies a client by other means. A clientless
+	// request must present no client credentials, cannot request cross-client
+	// scopes and cannot use a connector.
+	ClientAuthClientless
 )
+
+// ProfileGrant is a grant whose client-authentication requirement depends on
+// the assertion profile a request selects (the JWT bearer grant carries
+// ID-JAGs, which require an authenticated client, and workload grants, which
+// are clientless). The endpoint asks it before the shared client
+// authentication, scope and connector phases, so no profile can skip them or
+// run them with an accidental empty client. SelectProfile may read only
+// bounded routing hints and must not trust them; the grant verifies the
+// assertion in Authorize.
+type ProfileGrant interface {
+	Grant
+	SelectProfile(req *Request) (ClientAuthPolicy, *oauth2.Error)
+}
 
 // ScopePolicy configures the shared scope-validation phase for a grant. It is
 // the single place scope rules are enforced, so no grant re-implements the
@@ -269,9 +295,24 @@ func (h *Handler) dispatch(w http.ResponseWriter, r *http.Request, grantType str
 	}
 	ev.RequestedScopes = req.Scopes
 
-	// 1. Authenticate the client.
+	// 1. Authenticate the client, as the grant (or the profile the request
+	// selects) requires.
+	policy := grant.ClientAuth()
+	if pg, ok := grant.(ProfileGrant); ok {
+		if policy, oerr = pg.SelectProfile(req); oerr != nil {
+			return fail(oerr)
+		}
+	}
 	client := storage.Client{}
-	if policy := grant.ClientAuth(); policy != ClientAuthNone {
+	switch policy {
+	case ClientAuthNone:
+	case ClientAuthClientless:
+		if req.Credentials.ClientID != "" || req.Credentials.Secret != "" {
+			ev.AttemptedClientID = req.Credentials.ClientID
+			return fail(&oauth2.Error{Type: oauth2.InvalidRequest, Description: "Client credentials are not accepted for this assertion profile.", Status: http.StatusBadRequest})
+		}
+		req.Clientless = true
+	case ClientAuthPublicAllowed, ClientAuthRequired:
 		requirement := clientauth.PublicAllowed
 		if policy == ClientAuthRequired {
 			requirement = clientauth.Required
@@ -284,6 +325,10 @@ func (h *Handler) dispatch(w http.ResponseWriter, r *http.Request, grantType str
 		req.ClientAuth = res
 		client = res.Client
 		ev.Client = &audit.Client{ID: client.ID, Authenticated: res.Authenticated, Method: string(res.Method)}
+	default:
+		// An unknown policy must never skip client authentication.
+		h.Logger.ErrorContext(ctx, "unknown client authentication policy", "grant_type", grant.GrantType())
+		return fail(&oauth2.Error{Type: oauth2.ServerError, Status: http.StatusInternalServerError})
 	}
 
 	// 2. Validate the requested scopes.
@@ -296,6 +341,10 @@ func (h *Handler) dispatch(w http.ResponseWriter, r *http.Request, grantType str
 	connID, oerr := grant.ConnectorID(ctx, req, client)
 	if oerr != nil {
 		return fail(oerr)
+	}
+	if req.Clientless && connID != "" {
+		h.Logger.ErrorContext(ctx, "clientless request resolved a connector", "grant_type", grant.GrantType())
+		return fail(&oauth2.Error{Type: oauth2.ServerError, Status: http.StatusInternalServerError})
 	}
 	conn, oerr := h.resolveConnector(ctx, connID, client, grant.GrantType())
 	if oerr != nil {
@@ -350,6 +399,11 @@ func (h *Handler) validateScopes(ctx context.Context, client storage.Client, req
 		peerID, ok := tokens.ParseCrossClientScope(scope)
 		if !ok {
 			unrecognized = append(unrecognized, scope)
+			continue
+		}
+		if req.Clientless {
+			// Cross-client trust is a property of a client; there is none.
+			invalid = append(invalid, scope)
 			continue
 		}
 		trusted, err := tokens.CrossClientTrusted(ctx, h.Storage, client.ID, peerID)

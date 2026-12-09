@@ -11,3 +11,4 @@ and authorization server. The plan and its work packages are tracked in
 | Replay protection | [#5](https://github.com/mayflower/dex/issues/5) | [replay-protection.md](replay-protection.md) |
 | Authorization audit events | [#14](https://github.com/mayflower/dex/issues/14) | [audit.md](audit.md) |
 | Interoperability matrix | [#15](https://github.com/mayflower/dex/issues/15) | [interop.md](interop.md) |
+| Assertion trust and principal resolution | [#4](https://github.com/mayflower/dex/issues/4) | [assertion-trust.md](assertion-trust.md) |

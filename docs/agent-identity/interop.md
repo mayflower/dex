@@ -12,7 +12,8 @@ been exercised are listed as **untested**, never as passed.
 
 - Upstream: [dexidp/dex `c38a23cb`](https://github.com/dexidp/dex/commit/c38a23cb687da4bbd5db3496ecdc521e53821146).
 - Fork changes included: shared client authentication (#18), protected
-  introspection (#19), replay protection (#5), audit events (#14).
+  introspection (#19), replay protection (#5), audit events (#14), assertion
+  trust (#4).
 - Independent clients: `golang.org/x/oauth2` v0.38.0 and
   `github.com/coreos/go-oidc/v3` v3.22.0 (pinned in `go.mod`; every run prints
   the versions it used).
@@ -56,6 +57,7 @@ Evidence types:
 | Two replicas behind a round-robin balancer: code flow, shared signing keys, refresh rotation, rotated token rejected on every replica | RFC 6749 | independent, Dex-to-Dex replicas | etcd (CI) / memory (simulated) | `TestInteropTwoReplicas` | pass |
 | Replay race of two instances | #5 | Dex-to-Dex | Postgres 16, MySQL 8.0, ent/Postgres, etcd 3.5 | `TestMultiInstanceRace` | pass |
 | Audit events for the flows above | #14 | Dex | single instance | `server/server_audit_test.go` | pass |
+| Assertion trust: exact issuer/profile/tenant routing, typ, algorithm and key-source rules, principal separation, identity binding (internal; no public flow before #10/#11) | RFC 8725, ID-JAG draft-06 | Dex (generated keys) | n/a | `server/assertion`, `server/grants/profile_test.go` | pass (component level) |
 | ID-JAG issuance through token exchange (upstream feature) | ID-JAG draft-06 | Dex only | single instance | `server/server_grant_tokenexchange_idjag_test.go` | pass (Dex only; acceptance by an independent RS: untested, #9/#10) |
 
 ## Untested roles
