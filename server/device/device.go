@@ -14,6 +14,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/dexidp/dex/server/clientauth"
 	"github.com/dexidp/dex/server/connectors"
 	"github.com/dexidp/dex/server/grants"
 	"github.com/dexidp/dex/server/oauth2"
@@ -123,8 +124,13 @@ func (h *Handler) handleDeviceExchange(w http.ResponseWriter, r *http.Request) {
 type deviceCodeRequest struct {
 	clientID     string
 	clientSecret string
+	credentials  clientauth.Credentials
 	scopes       []string
 	pkce         storage.PKCE
+}
+
+func (h *Handler) clientAuthenticator() *clientauth.Authenticator {
+	return &clientauth.Authenticator{Storage: h.Storage, Logger: h.Logger}
 }
 
 // parseDeviceCodeRequest parses and validates the /device/code form.
@@ -152,14 +158,15 @@ func (h *Handler) parseDeviceCodeRequest(r *http.Request) (deviceCodeRequest, *d
 		scopes = []string{"openid"}
 	}
 
-	clientID, clientSecret, oerr := grants.ClientCredentials(r, r.Form)
+	creds, oerr := clientauth.Parse(r, r.Form)
 	if oerr != nil {
 		return deviceCodeRequest{}, oauth2FlowError(oerr)
 	}
 
 	return deviceCodeRequest{
-		clientID:     clientID,
-		clientSecret: clientSecret,
+		clientID:     creds.ClientID,
+		clientSecret: creds.Secret,
+		credentials:  creds,
 		scopes:       scopes,
 		pkce: storage.PKCE{
 			CodeChallenge:       r.Form.Get("code_challenge"),
@@ -234,7 +241,7 @@ func (h *Handler) handleDeviceCode(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Issue a code only to a client that can complete the flow.
-	if _, oerr := grants.AuthenticateClient(r.Context(), h.Storage, h.Logger, req.clientID, req.clientSecret); oerr != nil {
+	if _, oerr := h.clientAuthenticator().Authenticate(r.Context(), req.credentials, clientauth.PublicAllowed); oerr != nil {
 		h.writeFlowError(r, w, oauth2FlowError(oerr))
 		return
 	}
@@ -404,10 +411,11 @@ func (h *Handler) completeDeviceAuthorization(w http.ResponseWriter, r *http.Req
 		return "", &deviceFlowError{status: http.StatusBadRequest, message: "Invalid or expired auth code."}
 	}
 
-	client, oerr := grants.AuthenticateClient(ctx, h.Storage, h.Logger, deviceReq.ClientID, deviceReq.ClientSecret)
+	res, oerr := h.clientAuthenticator().Authenticate(ctx, clientauth.FromStored(deviceReq.ClientID, deviceReq.ClientSecret), clientauth.PublicAllowed)
 	if oerr != nil {
 		return "", oauth2FlowError(oerr)
 	}
+	client := res.Client
 
 	// ExchangeAuthCode consumes the code (its atomic single-use gate) and returns
 	// what to issue; the tokens are minted here.

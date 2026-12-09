@@ -274,7 +274,10 @@ func TestDeviceCodeClientAuthentication(t *testing.T) {
 		{"unknown client", url.Values{"client_id": {"nope"}}, "", "", http.StatusUnauthorized, ""},
 		{"wrong secret in form", url.Values{"client_id": {"conf"}, "client_secret": {"wrong"}}, "", "", http.StatusUnauthorized, ""},
 		{"wrong secret in basic auth", url.Values{}, "conf", "wrong", http.StatusUnauthorized, ""},
-		{"basic auth wins over form", url.Values{"client_id": {"conf"}, "client_secret": {"s3cret"}}, "conf", "wrong", http.StatusUnauthorized, ""},
+		// RFC 6749 §2.3: a client must not use more than one authentication method.
+		{"basic auth and form secret together", url.Values{"client_id": {"conf"}, "client_secret": {"s3cret"}}, "conf", "s3cret", http.StatusBadRequest, ""},
+		{"conflicting client ids", url.Values{"client_id": {"other"}}, "conf", "s3cret", http.StatusBadRequest, ""},
+		{"confidential client without secret", url.Values{"client_id": {"conf"}}, "", "", http.StatusUnauthorized, ""},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

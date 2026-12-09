@@ -29,8 +29,8 @@ func (g *tokenExchange) GrantType() string {
 	return oauth2.GrantTypeTokenExchange
 }
 
-func (g *tokenExchange) RequiresClientAuth() bool {
-	return true
+func (g *tokenExchange) ClientAuth() ClientAuthPolicy {
+	return ClientAuthPublicAllowed
 }
 
 // Scopes are passed through: for token exchange the requested scope maps to the

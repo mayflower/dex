@@ -1,0 +1,9 @@
+# Agent identity and authorization
+
+Operator and developer documentation for extending Dex into an agent identity
+and authorization server. The plan and its work packages are tracked in
+[mayflower/dex#1](https://github.com/mayflower/dex/issues/1).
+
+| Topic | Issue | Document |
+| --- | --- | --- |
+| Shared client authentication | [#18](https://github.com/mayflower/dex/issues/18) | [client-authentication.md](client-authentication.md) |

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/dexidp/dex/connector"
+	"github.com/dexidp/dex/server/clientauth"
 	"github.com/dexidp/dex/server/connectors"
 	"github.com/dexidp/dex/server/internal"
 	"github.com/dexidp/dex/server/oauth2"
@@ -23,11 +24,11 @@ import (
 // Request is the parsed token-endpoint request. Every field the grants read is
 // parsed once, here, so a grant never reaches into the raw form.
 type Request struct {
-	ClientID     string
-	ClientSecret string
-	Scopes       []string
-	Nonce        string
-	ConnectorID  string
+	ClientID    string
+	Credentials clientauth.Credentials
+	Scopes      []string
+	Nonce       string
+	ConnectorID string
 
 	// authorization_code
 	Code         string
@@ -55,6 +56,10 @@ type Request struct {
 	// the connector, so it is fetched and decoded once and reused in Authorize.
 	refresh   *storage.RefreshToken
 	refreshID *internal.RefreshToken
+
+	// ClientAuth is the outcome of the shared client-authentication phase. It is
+	// the zero Result for a grant that does not authenticate the client.
+	ClientAuth clientauth.Result
 }
 
 // parseRequest reads the whole token request form once. Client credentials come
@@ -83,9 +88,10 @@ func parseRequest(r *http.Request) (*Request, *oauth2.Error) {
 	}
 
 	var oerr *oauth2.Error
-	if req.ClientID, req.ClientSecret, oerr = ClientCredentials(r, r.PostForm); oerr != nil {
+	if req.Credentials, oerr = clientauth.Parse(r, r.PostForm); oerr != nil {
 		return nil, oerr
 	}
+	req.ClientID = req.Credentials.ClientID
 
 	return req, nil
 }
@@ -104,9 +110,9 @@ type Responder interface {
 type Grant interface {
 	// GrantType is the grant_type value this grant serves.
 	GrantType() string
-	// RequiresClientAuth reports whether the endpoint must authenticate the
-	// client before the request is processed.
-	RequiresClientAuth() bool
+	// ClientAuth reports what the endpoint's shared client-authentication phase
+	// demands of the client before the request is processed.
+	ClientAuth() ClientAuthPolicy
 	// ScopePolicy reports how the endpoint validates the requested scopes for
 	// this grant.
 	ScopePolicy() ScopePolicy
@@ -125,6 +131,20 @@ type Grant interface {
 	// builds its own. Returning an *oauth2.Error makes the endpoint write it.
 	Authorize(ctx context.Context, req *Request, client storage.Client, conn connectors.Connector) (Responder, error)
 }
+
+// ClientAuthPolicy is a grant's client-authentication requirement.
+type ClientAuthPolicy int
+
+const (
+	// ClientAuthNone skips client authentication: the grant identifies the
+	// client by other means (device_code identifies it by the device code).
+	ClientAuthNone ClientAuthPolicy = iota
+	// ClientAuthPublicAllowed authenticates a confidential client and
+	// identifies a registered public client that presents only its client_id.
+	ClientAuthPublicAllowed
+	// ClientAuthRequired accepts only a client that authenticates.
+	ClientAuthRequired
+)
 
 // ScopePolicy configures the shared scope-validation phase for a grant. It is
 // the single place scope rules are enforced, so no grant re-implements the
@@ -226,11 +246,18 @@ func (h *Handler) dispatch(w http.ResponseWriter, r *http.Request, grantType str
 
 	// 1. Authenticate the client.
 	client := storage.Client{}
-	if grant.RequiresClientAuth() {
-		client, ok = h.authenticateClient(ctx, w, req)
-		if !ok {
+	if policy := grant.ClientAuth(); policy != ClientAuthNone {
+		requirement := clientauth.PublicAllowed
+		if policy == ClientAuthRequired {
+			requirement = clientauth.Required
+		}
+		res, oerr := h.clientAuthenticator().Authenticate(ctx, req.Credentials, requirement)
+		if oerr != nil {
+			h.writeError(ctx, w, oerr)
 			return true
 		}
+		req.ClientAuth = res
+		client = res.Client
 	}
 
 	// 2. Validate the requested scopes.
@@ -337,15 +364,8 @@ func (h *Handler) resolveConnector(ctx context.Context, connID string, client st
 	return conn, nil
 }
 
-// authenticateClient resolves the client from the parsed credentials. On failure
-// it writes the error response and returns ok=false.
-func (h *Handler) authenticateClient(ctx context.Context, w http.ResponseWriter, req *Request) (storage.Client, bool) {
-	client, oerr := AuthenticateClient(ctx, h.Storage, h.Logger, req.ClientID, req.ClientSecret)
-	if oerr != nil {
-		h.writeError(ctx, w, oerr)
-		return storage.Client{}, false
-	}
-	return client, true
+func (h *Handler) clientAuthenticator() *clientauth.Authenticator {
+	return &clientauth.Authenticator{Storage: h.Storage, Logger: h.Logger}
 }
 
 // writeError writes err as an OAuth2 error response. An *oauth2.Error carries its

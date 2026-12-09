@@ -31,8 +31,8 @@ func (g *password) GrantType() string {
 	return oauth2.GrantTypePassword
 }
 
-func (g *password) RequiresClientAuth() bool {
-	return true
+func (g *password) ClientAuth() ClientAuthPolicy {
+	return ClientAuthPublicAllowed
 }
 
 var passwordScopePolicy = ScopePolicy{

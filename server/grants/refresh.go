@@ -38,8 +38,8 @@ func (g *refresh) GrantType() string {
 	return oauth2.GrantTypeRefreshToken
 }
 
-func (g *refresh) RequiresClientAuth() bool {
-	return true
+func (g *refresh) ClientAuth() ClientAuthPolicy {
+	return ClientAuthPublicAllowed
 }
 
 // Scopes are validated against the token's originally authorized scopes in

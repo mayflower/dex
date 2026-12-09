@@ -27,10 +27,10 @@ func (g *deviceCode) GrantType() string {
 	return oauth2.GrantTypeDeviceCode
 }
 
-// RequiresClientAuth is false: the device is identified by the device code, not
+// ClientAuth is ClientAuthNone: the device is identified by the device code, not
 // client credentials.
-func (g *deviceCode) RequiresClientAuth() bool {
-	return false
+func (g *deviceCode) ClientAuth() ClientAuthPolicy {
+	return ClientAuthNone
 }
 
 func (g *deviceCode) ScopePolicy() ScopePolicy {

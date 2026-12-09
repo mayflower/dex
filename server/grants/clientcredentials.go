@@ -22,8 +22,8 @@ func (g *clientCredentials) GrantType() string {
 	return oauth2.GrantTypeClientCredentials
 }
 
-func (g *clientCredentials) RequiresClientAuth() bool {
-	return true
+func (g *clientCredentials) ClientAuth() ClientAuthPolicy {
+	return ClientAuthRequired
 }
 
 var clientCredentialsScopePolicy = ScopePolicy{
@@ -50,8 +50,10 @@ func (g *clientCredentials) ConnectorID(ctx context.Context, req *Request, clien
 }
 
 func (g *clientCredentials) Authorize(ctx context.Context, req *Request, client storage.Client, conn connectors.Connector) (Responder, error) {
-	// client_credentials requires a confidential client.
-	if client.Public {
+	// client_credentials requires a confidential client. The shared
+	// authentication phase (ClientAuthRequired) already rejects public clients;
+	// this guard keeps the grant safe if its policy is ever relaxed.
+	if client.Public || !req.ClientAuth.Authenticated {
 		return nil, &oauth2.Error{Type: oauth2.UnauthorizedClient, Description: "Public clients cannot use client_credentials grant.", Status: http.StatusBadRequest}
 	}
 

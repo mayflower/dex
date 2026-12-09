@@ -26,8 +26,8 @@ func (g *authorizationCode) GrantType() string {
 	return oauth2.GrantTypeAuthorizationCode
 }
 
-func (g *authorizationCode) RequiresClientAuth() bool {
-	return true
+func (g *authorizationCode) ClientAuth() ClientAuthPolicy {
+	return ClientAuthPublicAllowed
 }
 
 // Scopes are passed through: they were validated at /auth and stored on the code.

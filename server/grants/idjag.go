@@ -112,9 +112,9 @@ func (g *idJAG) Authorize(ctx context.Context, req *Request, client storage.Clie
 		return oerr
 	}
 
-	// A public client, or one without a secret, has not authenticated, which
-	// the draft requires.
-	if client.Public || client.Secret == "" {
+	// The draft requires an authenticated client; an identified public client
+	// has proved nothing.
+	if !req.ClientAuth.Authenticated {
 		return nil, reject("public_client", &oauth2.Error{Type: oauth2.InvalidClient, Description: "Client authentication is required.", Status: http.StatusUnauthorized})
 	}
 	if req.ConnectorID == "" {
