@@ -148,6 +148,11 @@ endif
 
 testall: testrace ## Run all tests for go code.
 
+.PHONY: interop
+interop: ## Run the agent-identity interoperability matrix and write machine-readable results to interop-results.json.
+	@go test -count=1 -json -run '^(TestInterop|TestMultiInstanceRace)' ./server/ ./server/replay/ > interop-results.json; status=$$?; \
+		go run ./scripts/interop-summary < interop-results.json; exit $$status
+
 .PHONY: lint
 lint: ## Run linter.
 	@golangci-lint version

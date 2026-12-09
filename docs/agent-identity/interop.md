@@ -1,0 +1,93 @@
+# Interoperability matrix
+
+Tracking: [mayflower/dex#1](https://github.com/mayflower/dex/issues/1) · Maintained under
+[mayflower/dex#15](https://github.com/mayflower/dex/issues/15).
+
+This matrix records what has actually been exercised, with which clients and
+versions, in which deployment profile. It is not a claim of blanket standards
+compliance. Every feature issue adds its rows when it lands. Roles that have not
+been exercised are listed as **untested**, never as passed.
+
+## Baseline
+
+- Upstream: [dexidp/dex `c38a23cb`](https://github.com/dexidp/dex/commit/c38a23cb687da4bbd5db3496ecdc521e53821146).
+- Fork changes included: shared client authentication (#18), protected
+  introspection (#19), replay protection (#5), audit events (#14).
+- Independent clients: `golang.org/x/oauth2` v0.38.0 and
+  `github.com/coreos/go-oidc/v3` v3.22.0 (pinned in `go.mod`; every run prints
+  the versions it used).
+
+## Running it
+
+```sh
+make interop    # writes interop-results.json (go test -json) and prints a summary
+```
+
+Without further setup, the two-replica test shares one in-process storage. That
+profile is recorded as *simulated*. With `DEX_ETCD_ENDPOINTS` (and the usual
+`DEX_POSTGRES_*`, `DEX_MYSQL8_*` and `DEX_POSTGRES_ENT_*` variables for the
+replay race) the same tests run against real shared backends. CI does this and
+keeps `interop-results.json` as the `interop-results` artifact of the test job.
+
+Evidence types:
+
+- **independent**: a maintained client library drives Dex over HTTP.
+- **fixture**: plain HTTP requests written for the test, because no maintained
+  client exists for that step; this is not an interoperability claim.
+- **Dex-to-Dex**: multiple Dex instances only.
+- **live**: a recorded run against a real third-party provider or client.
+
+## Matrix
+
+| Role / flow | Specification | Evidence | Deployment profile | Test | Status |
+| --- | --- | --- | --- | --- | --- |
+| Discovery and JWKS consumption | OIDC Discovery 1.0, RFC 8414 | independent (go-oidc) | single instance | `TestInteropAuthorizationCode` | pass |
+| Authorization code + PKCE S256, `client_secret_basic` | RFC 6749, RFC 7636 | independent (x/oauth2) | single instance | `TestInteropAuthorizationCode` | pass |
+| Authorization code + PKCE S256, `client_secret_post` | RFC 6749, RFC 7636 | independent (x/oauth2) | single instance | `TestInteropAuthorizationCode` | pass |
+| Public client + PKCE (MCP-style public client, registered; no CIMD) | RFC 6749 §2.1, RFC 7636 | independent (x/oauth2) | single instance | `TestInteropAuthorizationCode` | pass |
+| ID token signature/claims, UserInfo | OIDC Core 1.0 | independent (go-oidc) | single instance | `TestInteropAuthorizationCode` | pass |
+| Wrong PKCE verifier, code replay → `invalid_grant` | RFC 6749 §4.1.3, RFC 7636 §4.6 | independent | single instance | `TestInteropAuthorizationCode` | pass |
+| Refresh rotation; rotated refresh token rejected | RFC 6749 §6, OAuth 2.0 Security BCP | independent | single instance | `TestInteropAuthorizationCode` | pass |
+| `client_credentials`, wrong secret → `invalid_client` | RFC 6749 §4.4 | independent (x/oauth2/clientcredentials) | single instance | `TestInteropClientCredentials` | pass |
+| Introspection by an authorized resource server; unauthenticated caller → 401 | RFC 7662 | fixture | single instance | `TestInteropIntrospection` | pass |
+| Discovery advertises only served grant types; disabled grant → `unsupported_grant_type`; no capability of unimplemented features | RFC 8414 | independent discovery + fixture probe | all grants / restricted grants | `TestInteropDiscoveryMatchesImplementation` | pass |
+| Per-client `allowedConnectors` | Dex | independent | single instance | `TestInteropUpstreamRestrictions` | pass |
+| Per-connector `grantTypes` (no refresh token without `refresh_token`) | Dex | independent | single instance | `TestInteropUpstreamRestrictions` | pass |
+| Two replicas behind a round-robin balancer: code flow, shared signing keys, refresh rotation, rotated token rejected on every replica | RFC 6749 | independent, Dex-to-Dex replicas | etcd (CI) / memory (simulated) | `TestInteropTwoReplicas` | pass |
+| Replay race of two instances | #5 | Dex-to-Dex | Postgres 16, MySQL 8.0, ent/Postgres, etcd 3.5 | `TestMultiInstanceRace` | pass |
+| Audit events for the flows above | #14 | Dex | single instance | `server/server_audit_test.go` | pass |
+| ID-JAG issuance through token exchange (upstream feature) | ID-JAG draft-06 | Dex only | single instance | `server/server_grant_tokenexchange_idjag_test.go` | pass (Dex only; acceptance by an independent RS: untested, #9/#10) |
+
+## Untested roles
+
+These roles depend on features that are not implemented yet. They stay
+untested until their issue adds passing rows.
+
+| Role | Depends on |
+| --- | --- |
+| Confidential client with `private_key_jwt` (RFC 7523 / RFC 10070) | #6 |
+| MCP client identified by a Client ID Metadata Document (CIMD draft-03) | #7 |
+| Resource-scoped tokens without `openid`, MCP resource enforcing audience, scope and resource | #20, #2, #3 |
+| Revocation, expiry and lifecycle of persisted grants and policies | #8 |
+| Dex as enterprise ID-JAG issuer, accepted by an independent resource AS | #9 |
+| Dex as resource AS accepting an external ID-JAG | #10 |
+| Workload identities / Anthropic WAG (draft-02, vendor beta) | #11, #21 |
+| Agent acting under explicit user delegation (subject and actor) | #12, #23 |
+| Sender-constrained tokens with DPoP (RFC 9449) | #13, #22 |
+| Rich Authorization Requests, step-up | #16, #17 |
+| MCP authorization 2026-07-28 end-to-end with a maintained MCP SDK | #2, #7, #20 |
+
+## Live vendor integrations
+
+None has been executed. ChatGPT/Claude-style CIMD clients and Anthropic WAG
+remain **untested** until a run against real beta access has been recorded.
+Recorded fixtures and mocked responses do not count as live integration.
+
+## Known limitations of the baseline
+
+- Network, JWKS and upstream identity providers are simulated in-process
+  (`httptest`); the mock connector stands in for an upstream IdP.
+- Signing-key rotation across replicas is not exercised yet: the local
+  signer's rotation period is longer than a test run.
+- The two-replica run without `DEX_ETCD_ENDPOINTS` uses shared in-process
+  memory and is reported as simulated.
