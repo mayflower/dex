@@ -15,7 +15,8 @@ been exercised are listed as **untested**, never as passed.
   introspection (#19), replay protection (#5), audit events (#14), assertion
   trust (#4), resource-bound client-credentials tokens (#20), interactive
   resource authorization and consent (#2), resource-bound refresh tokens (#3),
-  `private_key_jwt` client authentication (#6).
+  `private_key_jwt` client authentication (#6), the internal CIMD metadata
+  resolver (#7).
 - Independent clients: `golang.org/x/oauth2` v0.38.0 and
   `github.com/coreos/go-oidc/v3` v3.22.0 (pinned in `go.mod`; every run prints
   the versions it used).
@@ -67,6 +68,8 @@ Evidence types:
 | `private_key_jwt` assertion rules: algorithms (no `none`/HMAC), `typ` (ID-JAG, WAG, `at+jwt` rejected), `iss`/`sub`, sole issuer audience, `exp`/`nbf`/`iat`/`jti`, lifetime and size limits, `jku` ignored, key rotation via `jwksURI` with rate-limited refetch, redirects not followed, CIMD-03 §5 method derivation | RFC 7523, RFC 10070 §4, RFC 8725, CIMD draft-03 §5 | Dex (generated keys) | n/a | `server/clientauth` | pass (component level) |
 | `private_key_jwt` on introspection and the device flow; one assertion on two replicas accepted once | RFC 7662, RFC 8628, #5 | fixture | single instance; two replicas: memory (simulated), Postgres 16, MySQL 8.0, ent (Postgres), etcd 3.5 | `TestPrivateKeyJWTIntrospection`, `TestPrivateKeyJWTDeviceFlow`, `TestPrivateKeyJWTReplayAcrossReplicas` | pass |
 | Client authentication policy round trip | #6 | Dex | memory, SQLite, Postgres 16, MySQL 8.0, ent (SQLite/Postgres/MySQL 8.0), etcd 3.5, Kubernetes (kind) | `storage/conformance` `ClientAuthentication`, `TestClientAuthenticationAPI` | pass |
+| CIMD client at the token endpoint (internal resolver with a test grant policy, documents served by a TLS fixture): public client redeems a code and refreshes with `client_id` only; `private_key_jwt` negotiated from `token_endpoint_auth_methods_supported` with keys from `jwks_uri`; undeclared or unsupported grants → `unauthorized_client`; registered client with the same URL wins without a fetch; invalid documents → `invalid_client`; outage → `503` | CIMD draft-03 §4–§6, RFC 7523 | independent (x/oauth2, go-oidc) + fixture | single instance | `TestInteropCIMDClientAuthentication` | pass |
+| CIMD resolver: identifier and document rules, size, content type, redirects, special-use destinations (IPv4/IPv6, mapped, compatible, NAT64, 6to4, zones), DNS rebinding, no proxy, cache lifetime bounds, shared concurrent fetch, stale-on-outage, terminal mismatch, change detection, bounded cache and concurrency; key URLs of metadata clients restricted; disabled by default, no discovery flag, not used by `/auth` | CIMD draft-03 §3–§6, §10.7, §10.11, §11.1 | Dex (TLS fixtures) | n/a | `server/cimd`, `pkg/httpclient`, `TestCIMDKeyURLsAreRestricted`, `TestCIMDDisabledByDefault`, `TestCIMDNotUsedByBrowserFlowYet` | pass (component level) |
 | Discovery advertises only served grant types; disabled grant → `unsupported_grant_type`; no capability of unimplemented features | RFC 8414 | independent discovery + fixture probe | all grants / restricted grants | `TestInteropDiscoveryMatchesImplementation` | pass |
 | Per-client `allowedConnectors` | Dex | independent | single instance | `TestInteropUpstreamRestrictions` | pass |
 | Per-connector `grantTypes` (no refresh token without `refresh_token`) | Dex | independent | single instance | `TestInteropUpstreamRestrictions` | pass |
@@ -83,8 +86,8 @@ untested until their issue adds passing rows.
 
 | Role | Depends on |
 | --- | --- |
-| MCP client identified by a Client ID Metadata Document (CIMD draft-03) | #7 |
-| MCP resource enforcing audience, scope and resource with a CIMD client | #7 |
+| MCP client identified by a Client ID Metadata Document (CIMD draft-03) through the interactive flow | #21 |
+| MCP resource enforcing audience, scope and resource with a CIMD client | #21 |
 | Revocation, expiry and lifecycle of persisted grants and policies | #8 |
 | Dex as enterprise ID-JAG issuer, accepted by an independent resource AS | #9 |
 | Dex as resource AS accepting an external ID-JAG | #10 |

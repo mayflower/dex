@@ -156,10 +156,10 @@ cannot be fetched, or that contains private keys, fails the request with
 configuration (`ClientKeysHTTPClient`); the timeout and the redirect rule
 apply to it as well.
 
-`jwksURI` values are set by administrators. Dex does not restrict the
-addresses they resolve to, so an internal key service works. Client metadata
-from untrusted sources (#7) must not reach the key resolver without an
-address restriction.
+`jwksURI` values of registered clients are set by administrators. Dex does not
+restrict the addresses they resolve to, so an internal key service works. Key
+URLs from client metadata documents are fetched with the restricted client of
+[client-metadata.md](client-metadata.md#fetching).
 
 ### Device flow
 
@@ -179,12 +179,19 @@ codes are not bound to the client at the token endpoint.
 
 ### Client metadata documents
 
+Clients are resolved through the shared client lookup
+([client-metadata.md](client-metadata.md)): registered clients first, then,
+when enabled, Client ID Metadata Documents. A metadata failure that is
+temporary returns `503 temporarily_unavailable`; any other returns
+`401 invalid_client`. The key URLs of metadata clients are fetched with the
+restricted HTTP client.
+
 `clientauth.AuthenticationFromMetadata` derives a policy from client metadata
 as draft-ietf-oauth-client-id-metadata-document-03 §5 specifies: the plural
 `token_endpoint_auth_methods_supported` takes precedence; a singular
 `token_endpoint_auth_method` must then be one of its values; without either the
 method is `none`; shared-secret methods and `jwks` together with `jwks_uri` are
-rejected. Fetching such documents is not part of this change.
+rejected.
 
 ### Discovery
 

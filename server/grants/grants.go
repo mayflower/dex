@@ -321,7 +321,7 @@ func (h *Handler) dispatch(w http.ResponseWriter, r *http.Request, grantType str
 				return fail(oerr)
 			}
 			req.ClientAuth = res
-			ev.Client = &audit.Client{ID: res.Client.ID, Authenticated: res.Authenticated, Method: string(res.Method)}
+			ev.Client = res.AuditClient()
 		}
 	case ClientAuthClientless:
 		if req.Credentials.ClientID != "" || req.Credentials.Secret != "" {
@@ -341,7 +341,13 @@ func (h *Handler) dispatch(w http.ResponseWriter, r *http.Request, grantType str
 		}
 		req.ClientAuth = res
 		client = res.Client
-		ev.Client = &audit.Client{ID: client.ID, Authenticated: res.Authenticated, Method: string(res.Method)}
+		ev.Client = res.AuditClient()
+		// A metadata-resolved client may use only the grant types its
+		// document declares and Dex supports for such clients (CIMD
+		// draft-03 §6).
+		if !res.Restrictions.AllowsGrant(grant.GrantType()) {
+			return fail(&oauth2.Error{Type: oauth2.UnauthorizedClient, Description: "The client is not allowed to use this grant type.", Status: http.StatusBadRequest})
+		}
 	default:
 		// An unknown policy must never skip client authentication.
 		h.Logger.ErrorContext(ctx, "unknown client authentication policy", "grant_type", grant.GrantType())

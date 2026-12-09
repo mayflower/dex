@@ -475,7 +475,7 @@ func (h *Handler) handle(w http.ResponseWriter, r *http.Request) {
 	}
 
 	caller := callerAuth.Client
-	ev.Client = &audit.Client{ID: caller.ID, Authenticated: callerAuth.Authenticated, Method: string(callerAuth.Method)}
+	ev.Client = callerAuth.AuditClient()
 
 	// 2. Authorize the caller to use the endpoint at all. This is separate from
 	// which tokens it may see.

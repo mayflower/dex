@@ -16,3 +16,4 @@ and authorization server. The plan and its work packages are tracked in
 | Interactive resource authorization and consent | [#2](https://github.com/mayflower/dex/issues/2) | [resources.md](resources.md#interactive-authorization) |
 | Resource-bound refresh tokens | [#3](https://github.com/mayflower/dex/issues/3) | [resources.md](resources.md#refresh-tokens) |
 | `private_key_jwt` client authentication | [#6](https://github.com/mayflower/dex/issues/6) | [client-authentication.md](client-authentication.md#private_key_jwt) |
+| Client ID Metadata Document resolver (internal until #21) | [#7](https://github.com/mayflower/dex/issues/7) | [client-metadata.md](client-metadata.md) |

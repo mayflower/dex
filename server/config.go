@@ -17,6 +17,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/dexidp/dex/server/authflow"
+	"github.com/dexidp/dex/server/cimd"
 	"github.com/dexidp/dex/server/grants"
 	"github.com/dexidp/dex/server/mfa"
 	"github.com/dexidp/dex/server/oauth2"
@@ -117,6 +118,14 @@ type Config struct {
 	// ClientKeysHTTPClient fetches the jwks_uri of private_key_jwt clients.
 	// Nil uses a client with a short timeout that does not follow redirects.
 	ClientKeysHTTPClient *http.Client
+
+	// ClientMetadata resolves client identifiers that are Client ID Metadata
+	// Document URLs (CIMD draft-03) at the authentication consumer. Nil, the
+	// default, disables it. It is an internal hook: no configuration option
+	// or discovery metadata enables it until the interactive CIMD flow is
+	// complete (mayflower/dex#21). Its HTTP client also fetches the key URLs
+	// of such clients.
+	ClientMetadata *cimd.Resolver
 }
 
 // WebConfig holds the server's frontend templates and asset configuration.

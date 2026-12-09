@@ -71,8 +71,11 @@ type Client struct {
 	ID            string
 	Authenticated bool
 	// Method is the authentication method (client_secret_basic,
-	// client_secret_post, none).
+	// client_secret_post, private_key_jwt, none).
 	Method string
+	// Source is set for a client that is not registered in Dex:
+	// "metadata_document" for a Client ID Metadata Document client.
+	Source string
 }
 
 // Principal is the verified end user (or workload) the decision is about. It
@@ -210,10 +213,15 @@ func (e *Emitter) attrs(ctx context.Context, ev Event, op, action, outcome, reas
 		attrs = append(attrs, slog.String("policy_revision", e.revision))
 	}
 	if c := ev.Client; c != nil {
-		attrs = append(attrs, slog.Group("client",
+		group := []any{
 			slog.String("id", Clean(c.ID)),
 			slog.Bool("authenticated", c.Authenticated),
-			slog.String("auth_method", Clean(c.Method))))
+			slog.String("auth_method", Clean(c.Method)),
+		}
+		if c.Source != "" {
+			group = append(group, slog.String("source", Clean(c.Source)))
+		}
+		attrs = append(attrs, slog.Group("client", group...))
 	}
 	if p := ev.Principal; p != nil {
 		attrs = append(attrs, slog.Group("principal",

@@ -54,9 +54,13 @@ type KeyResolver struct {
 	MinRefresh time.Duration
 	// MaxEntries bounds the number of cached URIs.
 	MaxEntries int
+	// MaxConcurrentFetches bounds simultaneous key fetches; 0 means no
+	// bound. A fetch beyond it fails (the keys are unavailable).
+	MaxConcurrentFetches int
 
 	mu      sync.Mutex
 	entries map[string]*keyEntry
+	sem     chan struct{}
 }
 
 type keyEntry struct {
@@ -141,6 +145,18 @@ func (k *KeyResolver) Verify(ctx context.Context, auth *storage.ClientAuthentica
 	return nil, err
 }
 
+func (k *KeyResolver) semaphore() chan struct{} {
+	if k.MaxConcurrentFetches <= 0 {
+		return nil
+	}
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.sem == nil {
+		k.sem = make(chan struct{}, k.MaxConcurrentFetches)
+	}
+	return k.sem
+}
+
 func (k *KeyResolver) entry(uri string) *keyEntry {
 	k.mu.Lock()
 	defer k.mu.Unlock()
@@ -172,6 +188,17 @@ func (k *KeyResolver) entry(uri string) *keyEntry {
 // refresh for everyone.
 func (k *KeyResolver) fetch(ctx context.Context, uri string, e *keyEntry) {
 	e.attempted = k.now()
+	if sem := k.semaphore(); sem != nil {
+		select {
+		case sem <- struct{}{}:
+			defer func() { <-sem }()
+		default:
+			if k.Logger != nil {
+				k.Logger.WarnContext(ctx, "too many concurrent client jwks fetches", "jwks_uri", uri)
+			}
+			return
+		}
+	}
 	keys, err := k.download(context.WithoutCancel(ctx), uri)
 	if err != nil {
 		if k.Logger != nil {

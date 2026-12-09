@@ -14,10 +14,13 @@ import (
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 
 	"github.com/dexidp/dex/pkg/featureflags"
+	"github.com/dexidp/dex/pkg/httpclient"
 	"github.com/dexidp/dex/server/audit"
 	"github.com/dexidp/dex/server/authflow"
 	"github.com/dexidp/dex/server/backchannel"
+	"github.com/dexidp/dex/server/cimd"
 	"github.com/dexidp/dex/server/clientauth"
+	"github.com/dexidp/dex/server/clientlookup"
 	"github.com/dexidp/dex/server/connectors"
 	"github.com/dexidp/dex/server/consent"
 	"github.com/dexidp/dex/server/device"
@@ -298,10 +301,29 @@ func (s *Server) mount(routes router.Mux, c Config, rc resolvedConfig) {
 	clientAuth := &clientauth.Authenticator{
 		Storage: s.storage,
 		Logger:  s.logger,
+		Clients: &clientlookup.Lookup{Storage: s.storage},
 		Issuer:  s.issuerURL.String(),
 		Keys:    &clientauth.KeyResolver{Logger: s.logger, Now: rc.now, HTTPClient: c.ClientKeysHTTPClient},
 		Replay:  s.replay,
 		Now:     rc.now,
+	}
+	if m := c.ClientMetadata; m != nil {
+		if m.Issuer == "" {
+			m.Issuer = s.issuerURL.String()
+		}
+		if m.Logger == nil {
+			m.Logger = s.logger
+		}
+		if m.HTTPClient == nil {
+			m.HTTPClient = cimd.NewHTTPClient(httpclient.RestrictedOptions{})
+		}
+		clientAuth.Clients.Metadata = m
+		// Key URLs in metadata documents are as untrusted as the documents
+		// (CIMD draft-03 §10.7): fetch them with the same restricted client.
+		clientAuth.MetadataKeys = &clientauth.KeyResolver{
+			Logger: s.logger, Now: rc.now, HTTPClient: m.HTTPClient,
+			MaxConcurrentFetches: cimd.DefaultMaxConcurrentFetches,
+		}
 	}
 
 	for _, h := range []router.Handler{

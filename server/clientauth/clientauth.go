@@ -12,12 +12,15 @@ package clientauth
 import (
 	"context"
 	"crypto/subtle"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
 
+	"github.com/dexidp/dex/server/audit"
+	"github.com/dexidp/dex/server/clientlookup"
 	"github.com/dexidp/dex/server/oauth2"
 	"github.com/dexidp/dex/server/replay"
 	"github.com/dexidp/dex/storage"
@@ -74,10 +77,24 @@ type Result struct {
 	// Authenticated reports whether a confidential client proved possession of
 	// its credential. It is false for every public client.
 	Authenticated bool
+	// Provenance records where the client registration came from, and
+	// Restrictions the limits a metadata source derived for it (nil for a
+	// registered client).
+	Provenance   clientlookup.Provenance
+	Restrictions *clientlookup.Restrictions
 
 	// replay is the pending replay state of a verified client assertion. It
 	// is consumed by Finalize.
 	replay *pendingReplay
+}
+
+// AuditClient describes the authenticated client for an audit event.
+func (r Result) AuditClient() *audit.Client {
+	c := &audit.Client{ID: r.Client.ID, Authenticated: r.Authenticated, Method: string(r.Method)}
+	if r.Provenance.Source == clientlookup.SourceMetadataDocument {
+		c.Source = string(r.Provenance.Source)
+	}
+	return c
 }
 
 // Finalize completes a successful authentication at the final boundary of
@@ -197,6 +214,13 @@ func hasScheme(header, scheme string) bool {
 type Authenticator struct {
 	Storage storage.Storage
 	Logger  *slog.Logger
+	// Clients resolves client identifiers. Nil resolves registered clients
+	// from Storage only.
+	Clients *clientlookup.Lookup
+	// MetadataKeys resolves the keys of metadata-resolved clients. Their
+	// key URLs are untrusted, so it must use a restricted HTTP client.
+	// private_key_jwt fails closed for such clients without it.
+	MetadataKeys *KeyResolver
 
 	// Issuer is Dex's issuer identifier, the sole audience a client
 	// assertion may carry (RFC 10070 §4). Keys resolves client keys and
@@ -221,15 +245,49 @@ func (a *Authenticator) Authenticate(ctx context.Context, creds Credentials, req
 	if creds.ClientID == "" {
 		return Result{}, invalidClient()
 	}
-	client, err := a.Storage.GetClient(ctx, creds.ClientID)
-	if err != nil {
-		if err != storage.ErrNotFound {
-			a.Logger.ErrorContext(ctx, "failed to get client", "err", err)
-			return Result{}, &oauth2.Error{Type: oauth2.ServerError, Status: http.StatusInternalServerError}
-		}
-		a.Logger.InfoContext(ctx, "unknown client", "client_id", creds.ClientID)
-		return Result{}, invalidClient()
+	resolved, oerr := a.lookup(ctx, creds.ClientID)
+	if oerr != nil {
+		return Result{}, oerr
 	}
+	res, oerr := a.authenticate(ctx, resolved, creds, req)
+	if oerr != nil {
+		return Result{}, oerr
+	}
+	res.Provenance, res.Restrictions = resolved.Provenance, resolved.Restrictions
+	return res, nil
+}
+
+// lookup resolves a client through the shared lookup. An unknown client and
+// a terminal metadata failure are invalid_client; a transient metadata
+// failure is 503 (CIMD draft-03 §6.1); a storage failure is server_error.
+func (a *Authenticator) lookup(ctx context.Context, clientID string) (clientlookup.Client, *oauth2.Error) {
+	l := a.Clients
+	if l == nil {
+		l = &clientlookup.Lookup{Storage: a.Storage}
+	}
+	c, err := l.Get(ctx, clientID)
+	if err == nil {
+		return c, nil
+	}
+	var lerr *clientlookup.Error
+	switch {
+	case errors.Is(err, storage.ErrNotFound):
+		a.Logger.InfoContext(ctx, "unknown client", "client_id", clientID)
+		return clientlookup.Client{}, invalidClient()
+	case errors.As(err, &lerr) && lerr.Kind == clientlookup.Transient:
+		a.Logger.WarnContext(ctx, "client metadata temporarily unavailable", "client_id", clientID, "reason", lerr.Reason, "err", lerr.Err)
+		return clientlookup.Client{}, &oauth2.Error{Type: oauth2.TemporarilyUnavailable, Description: "Client metadata is temporarily unavailable.", Status: http.StatusServiceUnavailable}
+	case errors.As(err, &lerr):
+		a.Logger.InfoContext(ctx, "client metadata rejected", "client_id", clientID, "reason", lerr.Reason, "err", lerr.Err)
+		return clientlookup.Client{}, invalidClient()
+	default:
+		a.Logger.ErrorContext(ctx, "failed to get client", "err", err)
+		return clientlookup.Client{}, &oauth2.Error{Type: oauth2.ServerError, Status: http.StatusInternalServerError}
+	}
+}
+
+func (a *Authenticator) authenticate(ctx context.Context, resolved clientlookup.Client, creds Credentials, req Requirement) (Result, *oauth2.Error) {
+	client := resolved.Client
 
 	// A client with an explicit authentication policy uses only the methods
 	// it lists: a credential of another kind fails, with no fallback. Public
@@ -241,7 +299,11 @@ func (a *Authenticator) Authenticate(ctx context.Context, creds Credentials, req
 
 	switch creds.Method {
 	case MethodPrivateKeyJWT:
-		return a.authenticateAssertion(ctx, client, creds.Assertion)
+		keys := a.Keys
+		if resolved.Provenance.Source == clientlookup.SourceMetadataDocument {
+			keys = a.MetadataKeys
+		}
+		return a.authenticateAssertion(ctx, client, keys, creds.Assertion)
 	case MethodSecretBasic, MethodSecretPost:
 		if client.Secret == "" {
 			a.Logger.InfoContext(ctx, "client_secret presented for a client without a registered secret", "client_id", client.ID)
@@ -286,17 +348,15 @@ func (a *Authenticator) AuthenticateStored(ctx context.Context, clientID, secret
 	if secret != "" {
 		return a.Authenticate(ctx, FromStored(clientID, secret), req)
 	}
-	client, err := a.Storage.GetClient(ctx, clientID)
-	switch {
-	case err == nil:
-	case err == storage.ErrNotFound:
-		return Result{}, invalidClient()
-	default:
-		a.Logger.ErrorContext(ctx, "failed to get client", "err", err)
-		return Result{}, &oauth2.Error{Type: oauth2.ServerError, Status: http.StatusInternalServerError}
+	resolved, oerr := a.lookup(ctx, clientID)
+	if oerr != nil {
+		return Result{}, oerr
 	}
-	if !client.Public && client.AcceptsAuthMethod(storage.AuthMethodPrivateKeyJWT) {
-		return Result{Client: client, Method: MethodPrivateKeyJWT, Authenticated: true}, nil
+	if client := resolved.Client; !client.Public && client.AcceptsAuthMethod(storage.AuthMethodPrivateKeyJWT) {
+		return Result{
+			Client: client, Method: MethodPrivateKeyJWT, Authenticated: true,
+			Provenance: resolved.Provenance, Restrictions: resolved.Restrictions,
+		}, nil
 	}
 	return a.Authenticate(ctx, FromStored(clientID, ""), req)
 }

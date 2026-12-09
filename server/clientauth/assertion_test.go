@@ -531,3 +531,37 @@ func TestAssertionJSONSerializationRejected(t *testing.T) {
 	require.NotNil(t, oerr)
 	require.Equal(t, oauth2.InvalidClient, oerr.Type)
 }
+
+func TestKeyResolverConcurrencyBound(t *testing.T) {
+	k := newECKey(t, "k")
+	release := make(chan struct{})
+	var slowFetches atomic.Int32
+	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		slowFetches.Add(1)
+		<-release
+		w.Write(jwksJSON(t, k))
+	}))
+	t.Cleanup(slow.Close)
+	other := newJWKSServer(t, jwksJSON(t, k))
+
+	e := newAssertionEnv(t,
+		storage.Client{ID: "a", Authentication: &storage.ClientAuthentication{Methods: []string{storage.AuthMethodPrivateKeyJWT}, JWKSURI: slow.URL}},
+		storage.Client{ID: "b", Authentication: &storage.ClientAuthentication{Methods: []string{storage.AuthMethodPrivateKeyJWT}, JWKSURI: other.URL}},
+	)
+	e.auth.Keys.MaxConcurrentFetches = 1
+	raw := sign(t, k, "a", nil)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		r, f := newRequest(t, url.Values{"client_assertion_type": {AssertionTypeJWTBearer}, "client_assertion": {raw}}, "", "")
+		if creds, oerr := Parse(r, f); oerr == nil {
+			_, _ = e.auth.Authenticate(context.Background(), creds, Required)
+		}
+	}()
+	require.Eventually(t, func() bool { return slowFetches.Load() == 1 }, time.Second, 5*time.Millisecond)
+	_, oerr := e.authenticate(t, sign(t, k, "b", nil), nil)
+	require.NotNil(t, oerr, "no fetch slot: the keys are unavailable")
+	require.Zero(t, other.fetches.Load())
+	close(release)
+	<-done
+}
