@@ -158,6 +158,15 @@ web:
 #     name: 'Example App'
 #     secret: ZXhhbXBsZS1hcHAtc2VjcmV0
 #
+#   # A resource server allowed to introspect example-app's access tokens.
+#   # Introspection callers must authenticate and hold this permission.
+#   - id: orders-api
+#     secret: b3JkZXJzLWFwaS1zZWNyZXQ
+#     authorization:
+#       introspection:
+#         enabled: true
+#         accessTokenClients: [example-app]
+#
 #   # Example using environment variables
 #   # These fields are mutually exclusive with id and secret respectively.
 #   - idEnv: DEX_CLIENT_ID

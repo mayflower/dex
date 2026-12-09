@@ -75,6 +75,7 @@ type Document struct {
 	CodeChallengeAlgs        []string `json:"code_challenge_methods_supported"`
 	Scopes                   []string `json:"scopes_supported"`
 	AuthMethods              []string `json:"token_endpoint_auth_methods_supported"`
+	IntrospectionAuthMethods []string `json:"introspection_endpoint_auth_methods_supported"`
 	Claims                   []string `json:"claims_supported"`
 	// IdentityChainingTokenTypes advertises ID-JAG issuance
 	// (draft-ietf-oauth-identity-assertion-authz-grant §7.1).
@@ -216,6 +217,9 @@ func (h *Handler) construct(ctx context.Context) (Document, error) {
 		CodeChallengeAlgs: h.PKCEMethods,
 		Scopes:            []string{"openid", "email", "groups", "profile", "offline_access"},
 		AuthMethods:       []string{"client_secret_basic", "client_secret_post"},
+		// RFC 8414 §2: the introspection endpoint authenticates its callers
+		// with the same shared methods as the token endpoint.
+		IntrospectionAuthMethods: []string{"client_secret_basic", "client_secret_post"},
 		Claims: []string{
 			"iss", "sub", "aud", "iat", "exp", "email", "email_verified",
 			"locale", "name", "preferred_username", "at_hash", "groups",

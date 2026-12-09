@@ -245,6 +245,18 @@ func (_u *OAuth2ClientUpdate) ClearClientCredentialsClaims() *OAuth2ClientUpdate
 	return _u
 }
 
+// SetClientAuthorization sets the "client_authorization" field.
+func (_u *OAuth2ClientUpdate) SetClientAuthorization(v *storage.ClientAuthorization) *OAuth2ClientUpdate {
+	_u.mutation.SetClientAuthorization(v)
+	return _u
+}
+
+// ClearClientAuthorization clears the value of the "client_authorization" field.
+func (_u *OAuth2ClientUpdate) ClearClientAuthorization() *OAuth2ClientUpdate {
+	_u.mutation.ClearClientAuthorization()
+	return _u
+}
+
 // Mutation returns the OAuth2ClientMutation object of the builder.
 func (_u *OAuth2ClientUpdate) Mutation() *OAuth2ClientMutation {
 	return _u.mutation
@@ -381,6 +393,12 @@ func (_u *OAuth2ClientUpdate) sqlSave(ctx context.Context) (_node int, err error
 	}
 	if _u.mutation.ClientCredentialsClaimsCleared() {
 		_spec.ClearField(oauth2client.FieldClientCredentialsClaims, field.TypeJSON)
+	}
+	if value, ok := _u.mutation.ClientAuthorization(); ok {
+		_spec.SetField(oauth2client.FieldClientAuthorization, field.TypeJSON, value)
+	}
+	if _u.mutation.ClientAuthorizationCleared() {
+		_spec.ClearField(oauth2client.FieldClientAuthorization, field.TypeJSON)
 	}
 	if _node, err = sqlgraph.UpdateNodes(ctx, _u.driver, _spec); err != nil {
 		if _, ok := err.(*sqlgraph.NotFoundError); ok {
@@ -618,6 +636,18 @@ func (_u *OAuth2ClientUpdateOne) ClearClientCredentialsClaims() *OAuth2ClientUpd
 	return _u
 }
 
+// SetClientAuthorization sets the "client_authorization" field.
+func (_u *OAuth2ClientUpdateOne) SetClientAuthorization(v *storage.ClientAuthorization) *OAuth2ClientUpdateOne {
+	_u.mutation.SetClientAuthorization(v)
+	return _u
+}
+
+// ClearClientAuthorization clears the value of the "client_authorization" field.
+func (_u *OAuth2ClientUpdateOne) ClearClientAuthorization() *OAuth2ClientUpdateOne {
+	_u.mutation.ClearClientAuthorization()
+	return _u
+}
+
 // Mutation returns the OAuth2ClientMutation object of the builder.
 func (_u *OAuth2ClientUpdateOne) Mutation() *OAuth2ClientMutation {
 	return _u.mutation
@@ -784,6 +814,12 @@ func (_u *OAuth2ClientUpdateOne) sqlSave(ctx context.Context) (_node *OAuth2Clie
 	}
 	if _u.mutation.ClientCredentialsClaimsCleared() {
 		_spec.ClearField(oauth2client.FieldClientCredentialsClaims, field.TypeJSON)
+	}
+	if value, ok := _u.mutation.ClientAuthorization(); ok {
+		_spec.SetField(oauth2client.FieldClientAuthorization, field.TypeJSON, value)
+	}
+	if _u.mutation.ClientAuthorizationCleared() {
+		_spec.ClearField(oauth2client.FieldClientAuthorization, field.TypeJSON)
 	}
 	_node = &OAuth2Client{config: _u.config}
 	_spec.Assign = _node.assignValues

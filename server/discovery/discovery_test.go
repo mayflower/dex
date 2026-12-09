@@ -52,6 +52,7 @@ func TestConstruct(t *testing.T) {
 	require.Equal(t, "https://dex.example.com/token", doc.Token)
 	require.Equal(t, "https://dex.example.com/keys", doc.Keys)
 	require.Equal(t, "https://dex.example.com/token/introspect", doc.Introspect)
+	require.Equal(t, []string{"client_secret_basic", "client_secret_post"}, doc.IntrospectionAuthMethods)
 	// Response types are sorted.
 	require.Equal(t, []string{"code", "id_token"}, doc.ResponseTypes)
 	require.Equal(t, []string{"authorization_code", "refresh_token"}, doc.GrantTypes)

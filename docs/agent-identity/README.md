@@ -7,3 +7,4 @@ and authorization server. The plan and its work packages are tracked in
 | Topic | Issue | Document |
 | --- | --- | --- |
 | Shared client authentication | [#18](https://github.com/mayflower/dex/issues/18) | [client-authentication.md](client-authentication.md) |
+| Protected token introspection | [#19](https://github.com/mayflower/dex/issues/19) | [introspection.md](introspection.md) |

@@ -7,9 +7,11 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 
 	"github.com/coreos/go-oidc/v3/oidc"
 
+	"github.com/dexidp/dex/server/clientauth"
 	"github.com/dexidp/dex/server/internal"
 	"github.com/dexidp/dex/server/oauth2"
 	"github.com/dexidp/dex/server/router"
@@ -367,7 +369,39 @@ func (h *Handler) introspectAccessToken(ctx context.Context, token string) (*Int
 
 func (h *Handler) handle(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	// RFC 7662 §2.2 responses carry token metadata; none of them may be cached.
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Pragma", "no-cache")
 
+	if r.Method != http.MethodPost {
+		h.writeError(w, oauth2.InvalidRequest, fmt.Sprintf("HTTP method is \"%s\", expected \"POST\".", r.Method), http.StatusBadRequest)
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		h.writeError(w, oauth2.InvalidRequest, "Unable to parse HTTP body, make sure to send a properly formatted form request body.", http.StatusBadRequest)
+		return
+	}
+
+	// 1. Authenticate the caller (RFC 7662 §2.1). Public-client identification
+	// is not enough: the endpoint discloses token metadata.
+	caller, oerr := h.authenticateCaller(r)
+	if oerr != nil {
+		if oerr.Status == http.StatusUnauthorized {
+			w.Header().Set("WWW-Authenticate", `Basic realm="dex"`)
+		}
+		h.writeError(w, oerr.Type, oerr.Description, oerr.Status)
+		return
+	}
+
+	// 2. Authorize the caller to use the endpoint at all. This is separate from
+	// which tokens it may see.
+	if !caller.CanCallIntrospection() {
+		h.Logger.InfoContext(ctx, "introspection denied: client has no introspection permission", "client_id", caller.ID)
+		h.writeError(w, oauth2.UnauthorizedClient, "Client is not permitted to use the introspection endpoint.", http.StatusForbidden)
+		return
+	}
+
+	// 3. Inspect the token.
 	var introspect *Introspection
 	token, tokenType, err := h.getTokenFromRequest(r)
 	if err == nil {
@@ -395,6 +429,15 @@ func (h *Handler) handle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// 4. Disclose the token only to a caller permitted to see it. A token the
+	// caller may not see is indistinguishable from an inactive one, so the
+	// response does not reveal that it exists (RFC 7662 §2.2).
+	if !Visible(caller.Authorization.Introspection, introspect.verifiedToken(tokenType)) {
+		h.Logger.InfoContext(ctx, "introspection: token not visible to caller", "client_id", caller.ID, "token_client_id", introspect.ClientID, "token_use", introspect.TokenUse)
+		introspectInactiveErr(w)
+		return
+	}
+
 	rawJSON, jsonErr := json.Marshal(introspect)
 	if jsonErr != nil {
 		h.Logger.ErrorContext(ctx, "failed to marshal introspection response", "err", jsonErr)
@@ -404,6 +447,52 @@ func (h *Handler) handle(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json")
 	w.Write(rawJSON)
+}
+
+// authenticateCaller authenticates the client calling the endpoint through the
+// shared client authenticator.
+func (h *Handler) authenticateCaller(r *http.Request) (storage.Client, *oauth2.Error) {
+	creds, oerr := clientauth.Parse(r, r.PostForm)
+	if oerr != nil {
+		return storage.Client{}, oerr
+	}
+	auth := &clientauth.Authenticator{Storage: h.Storage, Logger: h.Logger}
+	res, oerr := auth.Authenticate(r.Context(), creds, clientauth.Required)
+	if oerr != nil {
+		return storage.Client{}, oerr
+	}
+	return res.Client, nil
+}
+
+// VerifiedToken is the normalized context of a token that introspection has
+// verified as active. Visibility decisions read only this, so a new token
+// format supplies its context here instead of re-implementing caller checks.
+type VerifiedToken struct {
+	// Class is the token's class: access or refresh token.
+	Class TokenTypeEnum
+	// ClientID is the client the token was issued to.
+	ClientID string
+}
+
+func (i *Introspection) verifiedToken(class TokenTypeEnum) VerifiedToken {
+	return VerifiedToken{Class: class, ClientID: i.ClientID}
+}
+
+// Visible reports whether a caller with policy p may see token t. Visibility
+// is default-deny: the token's originating client must be listed for the
+// token's class, and refresh tokens need their own permission.
+func Visible(p *storage.IntrospectionPolicy, t VerifiedToken) bool {
+	if p == nil || !p.Enabled || t.ClientID == "" {
+		return false
+	}
+	switch t.Class {
+	case AccessToken:
+		return slices.Contains(p.AccessTokenClients, t.ClientID)
+	case RefreshToken:
+		return slices.Contains(p.RefreshTokenClients, t.ClientID)
+	default:
+		return false
+	}
 }
 
 // writeError writes an OAuth2 error response. An inactive token is not an

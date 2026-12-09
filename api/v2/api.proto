@@ -26,6 +26,27 @@ message Client {
   // Whether this client's refresh tokens outlive the browser session that
   // issued them: "standalone" (the default) or "session".
   string refresh_token_lifetime = 12;
+  // The client's permissions at Dex's protected endpoints. Unset grants
+  // nothing.
+  ClientAuthorization authorization = 13;
+}
+
+// ClientAuthorization is what a client is permitted to do at Dex's protected
+// endpoints.
+message ClientAuthorization {
+  // Permission to call the token introspection endpoint (RFC 7662).
+  IntrospectionPolicy introspection = 1;
+}
+
+// IntrospectionPolicy is a client's permission at the introspection endpoint.
+// Calling the endpoint and seeing a token are separate permissions.
+message IntrospectionPolicy {
+  // Whether the client may call the introspection endpoint at all.
+  bool enabled = 1;
+  // Clients whose access tokens the caller may introspect.
+  repeated string access_token_clients = 2;
+  // Clients whose refresh tokens the caller may introspect.
+  repeated string refresh_token_clients = 3;
 }
 
 // ClientInfo represents an OAuth2 client without sensitive information.
@@ -41,6 +62,7 @@ message ClientInfo {
   string backchannel_logout_uri = 9;
   repeated string post_logout_redirect_uris = 10;
   string refresh_token_lifetime = 11;
+  ClientAuthorization authorization = 12;
 }
 
 // GetClientReq is a request to retrieve client details.
@@ -94,6 +116,10 @@ message UpdateClientReq {
     // to be tellable apart from "leave it alone" to put a client back on the
     // default lifetime.
     optional string refresh_token_lifetime = 10;
+    // Replaces the client's authorization policy when set. To clear it, set
+    // clear_authorization.
+    ClientAuthorization authorization = 11;
+    bool clear_authorization = 12;
 }
 
 // UpdateClientResp returns the response from updating a client.

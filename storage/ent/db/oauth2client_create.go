@@ -114,6 +114,12 @@ func (_c *OAuth2ClientCreate) SetClientCredentialsClaims(v *storage.ClientCreden
 	return _c
 }
 
+// SetClientAuthorization sets the "client_authorization" field.
+func (_c *OAuth2ClientCreate) SetClientAuthorization(v *storage.ClientAuthorization) *OAuth2ClientCreate {
+	_c.mutation.SetClientAuthorization(v)
+	return _c
+}
+
 // SetID sets the "id" field.
 func (_c *OAuth2ClientCreate) SetID(v string) *OAuth2ClientCreate {
 	_c.mutation.SetID(v)
@@ -178,6 +184,11 @@ func (_c *OAuth2ClientCreate) check() error {
 	}
 	if _, ok := _c.mutation.LogoURL(); !ok {
 		return &ValidationError{Name: "logo_url", err: errors.New(`db: missing required field "OAuth2Client.logo_url"`)}
+	}
+	if v, ok := _c.mutation.ClientAuthorization(); ok {
+		if err := v.Validate(); err != nil {
+			return &ValidationError{Name: "client_authorization", err: fmt.Errorf(`db: validator failed for field "OAuth2Client.client_authorization": %w`, err)}
+		}
 	}
 	if v, ok := _c.mutation.ID(); ok {
 		if err := oauth2client.IDValidator(v); err != nil {
@@ -270,6 +281,10 @@ func (_c *OAuth2ClientCreate) createSpec() (*OAuth2Client, *sqlgraph.CreateSpec)
 	if value, ok := _c.mutation.ClientCredentialsClaims(); ok {
 		_spec.SetField(oauth2client.FieldClientCredentialsClaims, field.TypeJSON, value)
 		_node.ClientCredentialsClaims = value
+	}
+	if value, ok := _c.mutation.ClientAuthorization(); ok {
+		_spec.SetField(oauth2client.FieldClientAuthorization, field.TypeJSON, value)
+		_node.ClientAuthorization = value
 	}
 	return _node, _spec
 }

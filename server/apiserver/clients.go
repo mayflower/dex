@@ -29,6 +29,7 @@ func (d dexAPI) GetClient(ctx context.Context, req *api.GetClientReq) (*api.GetC
 			BackchannelLogoutUri:   c.BackchannelLogoutURI,
 			PostLogoutRedirectUris: c.PostLogoutRedirectURIs,
 			RefreshTokenLifetime:   c.RefreshTokenLifetime,
+			Authorization:          toAPIAuthorization(c.Authorization),
 		},
 	}, nil
 }
@@ -48,6 +49,10 @@ func (d dexAPI) CreateClient(ctx context.Context, req *api.CreateClientReq) (*ap
 	if err := storage.ValidateRefreshTokenLifetime(req.Client.RefreshTokenLifetime); err != nil {
 		return nil, err
 	}
+	authorization := fromAPIAuthorization(req.Client.Authorization)
+	if err := authorization.Validate(); err != nil {
+		return nil, err
+	}
 
 	c := storage.Client{
 		ID:                     req.Client.Id,
@@ -62,6 +67,7 @@ func (d dexAPI) CreateClient(ctx context.Context, req *api.CreateClientReq) (*ap
 		BackchannelLogoutURI:   req.Client.BackchannelLogoutUri,
 		PostLogoutRedirectURIs: req.Client.PostLogoutRedirectUris,
 		RefreshTokenLifetime:   req.Client.RefreshTokenLifetime,
+		Authorization:          authorization,
 	}
 	if err := d.s.CreateClient(ctx, c); err != nil {
 		if err == storage.ErrAlreadyExists {
@@ -81,6 +87,13 @@ func (d dexAPI) UpdateClient(ctx context.Context, req *api.UpdateClientReq) (*ap
 		return nil, errors.New("update client: no client ID supplied")
 	}
 	if err := storage.ValidateRefreshTokenLifetime(req.GetRefreshTokenLifetime()); err != nil {
+		return nil, err
+	}
+	if req.Authorization != nil && req.ClearAuthorization {
+		return nil, errors.New("update client: authorization and clear_authorization are mutually exclusive")
+	}
+	authorization := fromAPIAuthorization(req.Authorization)
+	if err := authorization.Validate(); err != nil {
 		return nil, err
 	}
 
@@ -113,6 +126,12 @@ func (d dexAPI) UpdateClient(ctx context.Context, req *api.UpdateClientReq) (*ap
 		}
 		if req.RefreshTokenLifetime != nil {
 			old.RefreshTokenLifetime = req.GetRefreshTokenLifetime()
+		}
+		if req.Authorization != nil {
+			old.Authorization = authorization
+		}
+		if req.ClearAuthorization {
+			old.Authorization = nil
 		}
 		return old, nil
 	})
@@ -159,6 +178,7 @@ func (d dexAPI) ListClients(ctx context.Context, req *api.ListClientReq) (*api.L
 			BackchannelLogoutUri:   client.BackchannelLogoutURI,
 			PostLogoutRedirectUris: client.PostLogoutRedirectURIs,
 			RefreshTokenLifetime:   client.RefreshTokenLifetime,
+			Authorization:          toAPIAuthorization(client.Authorization),
 		}
 		clients = append(clients, &c)
 	}
@@ -166,4 +186,34 @@ func (d dexAPI) ListClients(ctx context.Context, req *api.ListClientReq) (*api.L
 	return &api.ListClientResp{
 		Clients: clients,
 	}, nil
+}
+
+func toAPIAuthorization(a *storage.ClientAuthorization) *api.ClientAuthorization {
+	if a == nil {
+		return nil
+	}
+	out := &api.ClientAuthorization{}
+	if p := a.Introspection; p != nil {
+		out.Introspection = &api.IntrospectionPolicy{
+			Enabled:             p.Enabled,
+			AccessTokenClients:  p.AccessTokenClients,
+			RefreshTokenClients: p.RefreshTokenClients,
+		}
+	}
+	return out
+}
+
+func fromAPIAuthorization(a *api.ClientAuthorization) *storage.ClientAuthorization {
+	if a == nil {
+		return nil
+	}
+	out := &storage.ClientAuthorization{}
+	if p := a.Introspection; p != nil {
+		out.Introspection = &storage.IntrospectionPolicy{
+			Enabled:             p.Enabled,
+			AccessTokenClients:  p.AccessTokenClients,
+			RefreshTokenClients: p.RefreshTokenClients,
+		}
+	}
+	return out
 }

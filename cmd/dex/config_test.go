@@ -811,3 +811,41 @@ enablePasswordDB: true
 		})
 	}
 }
+
+func TestUnmarshalConfigClientAuthorization(t *testing.T) {
+	rawConfig := []byte(`
+staticClients:
+- id: orders-api
+  secret: orders-secret
+  name: 'Orders API'
+  authorization:
+    introspection:
+      enabled: true
+      accessTokenClients: [example-app]
+      refreshTokenClients: [example-app]
+`)
+	var c Config
+	require.NoError(t, yaml.Unmarshal(rawConfig, &c))
+	require.Equal(t, &storage.ClientAuthorization{Introspection: &storage.IntrospectionPolicy{
+		Enabled:             true,
+		AccessTokenClients:  []string{"example-app"},
+		RefreshTokenClients: []string{"example-app"},
+	}}, c.StaticClients[0].Authorization)
+	require.True(t, c.StaticClients[0].CanCallIntrospection())
+}
+
+func TestInvalidClientAuthorization(t *testing.T) {
+	configuration := Config{
+		Issuer:  "http://127.0.0.1:5556/dex",
+		Storage: Storage{Type: "sqlite3", Config: &sql.SQLite3{File: "examples/dex.db"}},
+		Web:     Web{HTTP: "127.0.0.1:5556"},
+		StaticClients: []staticClient{
+			{Client: storage.Client{ID: "orders-api", Authorization: &storage.ClientAuthorization{
+				Introspection: &storage.IntrospectionPolicy{Enabled: true, AccessTokenClients: []string{"*"}},
+			}}},
+		},
+	}
+	err := configuration.Validate()
+	require.Error(t, err)
+	require.Contains(t, err.Error(), `client "orders-api"`)
+}

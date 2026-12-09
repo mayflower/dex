@@ -68,6 +68,10 @@ func TestHandleDiscovery(t *testing.T) {
 			"client_secret_basic",
 			"client_secret_post",
 		},
+		IntrospectionAuthMethods: []string{
+			"client_secret_basic",
+			"client_secret_post",
+		},
 		Claims: []string{
 			"iss",
 			"sub",

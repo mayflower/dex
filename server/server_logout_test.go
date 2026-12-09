@@ -1309,6 +1309,15 @@ func TestBackchannelLogoutSSOSharesOneSID(t *testing.T) {
 	require.NoError(t, err)
 }
 
+// selfIntrospection permits a client to introspect its own tokens.
+func selfIntrospection(clientID string) *storage.ClientAuthorization {
+	return &storage.ClientAuthorization{Introspection: &storage.IntrospectionPolicy{
+		Enabled:             true,
+		AccessTokenClients:  []string{clientID},
+		RefreshTokenClients: []string{clientID},
+	}}
+}
+
 // TestIntrospectionFollowsSession is the gateway-side half of logout: RFC 7662 §4
 // requires an authorization server to report a revoked token as inactive, and once
 // a token is bound to a session, ending the session is what revokes it.
@@ -1325,6 +1334,8 @@ func TestIntrospectionFollowsSession(t *testing.T) {
 		// Only a client that declared its tokens session-bound is judged by its
 		// session here; see sessionAlive in server/introspection.
 		RefreshTokenLifetime: storage.RefreshTokenLifetimeSession,
+		// The client introspects its own tokens, which it must be permitted.
+		Authorization: selfIntrospection(clientID),
 	}))
 	newTestAuthSession(t, server, userID, connectorID, "testnonce")
 
@@ -1376,7 +1387,8 @@ func TestIntrospectionIgnoresTokensWithoutSession(t *testing.T) {
 	const clientID = "test-client"
 	require.NoError(t, server.storage.CreateClient(t.Context(), storage.Client{
 		ID: clientID, Secret: "secret",
-		RedirectURIs: []string{"https://example.com/callback"},
+		RedirectURIs:  []string{"https://example.com/callback"},
+		Authorization: selfIntrospection(clientID),
 	}))
 
 	accessToken := newTestIDToken(t, server, clientID, "test-user", "mock", "")
