@@ -40,6 +40,7 @@ func (rt *RefreshStore) Create(ctx context.Context, auth Authorization) (string,
 		Nonce:         auth.Nonce,
 		ConnectorData: auth.ConnectorData,
 		Resource:      auth.Resource,
+		ClientSource:  auth.ClientSource,
 		CreatedAt:     rt.now(),
 		LastUsed:      rt.now(),
 	}

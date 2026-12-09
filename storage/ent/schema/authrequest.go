@@ -97,6 +97,7 @@ func (AuthRequest) Fields() []ent.Field {
 		field.Int("max_age").Default(-1),
 		field.Time("auth_time").SchemaType(timeSchema).Optional(),
 		field.Text("resource").SchemaType(textSchema).Default(""),
+		field.Text("client_source").SchemaType(textSchema).Default(""),
 	}
 }
 

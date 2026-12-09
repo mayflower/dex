@@ -53,10 +53,11 @@ func toStorageAuthRequest(a *db.AuthRequest) storage.AuthRequest {
 			}
 			return nil
 		}(),
-		Prompt:   a.Prompt,
-		MaxAge:   a.MaxAge,
-		AuthTime: a.AuthTime,
-		Resource: a.Resource,
+		Prompt:       a.Prompt,
+		MaxAge:       a.MaxAge,
+		AuthTime:     a.AuthTime,
+		Resource:     a.Resource,
+		ClientSource: a.ClientSource,
 	}
 }
 
@@ -82,9 +83,10 @@ func toStorageAuthCode(a *db.AuthCode) storage.AuthCode {
 			CodeChallenge:       a.CodeChallenge,
 			CodeChallengeMethod: a.CodeChallengeMethod,
 		},
-		AuthTime:  a.AuthTime,
-		SessionID: a.SessionID,
-		Resource:  a.Resource,
+		AuthTime:     a.AuthTime,
+		SessionID:    a.SessionID,
+		Resource:     a.Resource,
+		ClientSource: a.ClientSource,
 	}
 }
 
@@ -151,6 +153,7 @@ func toStorageRefreshToken(r *db.RefreshToken) storage.RefreshToken {
 		Scopes:        r.Scopes,
 		Nonce:         r.Nonce,
 		Resource:      r.Resource,
+		ClientSource:  r.ClientSource,
 		Claims: storage.Claims{
 			UserID:            r.ClaimsUserID,
 			Username:          r.ClaimsUsername,

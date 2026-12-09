@@ -7,13 +7,15 @@ import (
 	"strings"
 
 	"github.com/dexidp/dex/server/audit"
+	"github.com/dexidp/dex/server/clientlookup"
 	"github.com/dexidp/dex/storage"
 )
 
 // identifiedClient is the client of a browser flow: identified by its
-// registered client_id and redirect URI, not authenticated.
+// client_id and redirect URI, not authenticated. A client resolved from a
+// metadata document carries its source.
 func identifiedClient(authReq storage.AuthRequest) *audit.Client {
-	return &audit.Client{ID: authReq.ClientID}
+	return &audit.Client{ID: authReq.ClientID, Source: clientlookup.SourceOf(authReq.ClientSource)}
 }
 
 // auditLoginFailure records a failed end-user login. No attempted username is

@@ -227,6 +227,11 @@ Controls are stored as JSON documents: the tables `authorization_control`
 `scripts/manifests/crds/authorizationcontrols.yaml`). The storage
 conformance suite runs on all backends.
 
+Dex itself writes controls for clients identified by a Client ID Metadata
+Document ([client-metadata.md](client-metadata.md#changes-and-identity-mismatch)):
+an inert one (reason `grants issued`) when the first code is issued to such a
+client, and a revocation when its document later names another client.
+
 ## Limitations
 
 - Controls are never deleted, and the list is not paginated.

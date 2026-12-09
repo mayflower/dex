@@ -126,6 +126,7 @@ func (h *Handler) writeResponse(w http.ResponseWriter, r *http.Request, authReq 
 		if resp.code.ID != "" {
 			v.Set("code", resp.code.ID)
 		}
+		v.Set("iss", h.IssuerURL.String()) // RFC 9207
 
 		// Implicit and hybrid flows return their values as part of the fragment.
 		//
@@ -154,6 +155,9 @@ func (h *Handler) writeResponse(w http.ResponseWriter, r *http.Request, authReq 
 		if authReq.State != "" {
 			q.Set("state", authReq.State)
 		}
+		// RFC 9207: the issuer identifies the server that issued the code,
+		// so a client talking to several servers can detect a mix-up.
+		q.Set("iss", h.IssuerURL.String())
 		u.RawQuery = q.Encode()
 	}
 
@@ -211,12 +215,24 @@ func (h *Handler) issueCode(ctx context.Context, w http.ResponseWriter, r *http.
 		Nonce:         authReq.Nonce,
 		Scopes:        authReq.Scopes,
 		Resource:      authReq.Resource,
+		ClientSource:  authReq.ClientSource,
 		Claims:        authReq.Claims,
 		Expiry:        h.Now().Add(tokens.AuthCodeLifetime),
 		RedirectURI:   authReq.RedirectURI,
 		ConnectorData: authReq.ConnectorData,
 		PKCE:          authReq.PKCE,
 		AuthTime:      authReq.AuthTime,
+	}
+	// What is issued to a metadata client is recorded in shared storage, so
+	// that any replica can revoke it if the client's document later names
+	// another client (see clientlookup.Lookup.OnIdentityMismatch).
+	if authReq.ClientSource != "" {
+		target := storage.AuthorizationTarget{Scope: storage.ControlClient, ClientID: authReq.ClientID}
+		if err := lifecycle.RecordIssued(ctx, h.Storage, target, h.Now()); err != nil {
+			h.Logger.ErrorContext(r.Context(), "Failed to record a metadata client", "err", err)
+			h.renderError(r, w, http.StatusInternalServerError, "Internal server error.")
+			return false
+		}
 	}
 	if err := h.Storage.CreateAuthCode(ctx, resp.code); err != nil {
 		h.Logger.ErrorContext(r.Context(), "Failed to create auth code", "err", err)

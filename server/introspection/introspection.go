@@ -15,6 +15,7 @@ import (
 
 	"github.com/dexidp/dex/server/audit"
 	"github.com/dexidp/dex/server/clientauth"
+	"github.com/dexidp/dex/server/clientlookup"
 	"github.com/dexidp/dex/server/internal"
 	"github.com/dexidp/dex/server/lifecycle"
 	"github.com/dexidp/dex/server/oauth2"
@@ -188,6 +189,10 @@ type Handler struct {
 	// Lifecycle reports tokens retired by authorization controls as
 	// inactive. Nil checks nothing.
 	Lifecycle *lifecycle.Checker
+	// Clients resolves the clients tokens were issued to: registered
+	// clients and metadata-document clients, which have no stored record.
+	// Nil resolves registered clients only.
+	Clients *clientlookup.Lookup
 
 	// Sessions resolves whether the browser session a token was issued under is
 	// still alive. Nil when sessions are disabled, in which case no token carries
@@ -284,6 +289,9 @@ func (h *Handler) introspectRefreshToken(ctx context.Context, token string) (*In
 	if err := h.current(ctx, lifecycle.Subject{ConnectorID: refresh.ConnectorID, UserID: refresh.Claims.UserID, ClientID: refresh.ClientID}, refresh.CreatedAt); err != nil {
 		return nil, err
 	}
+	if refresh.ClientSource != "" && !h.metadataRefreshUsable(ctx, refresh) {
+		return nil, newIntrospectInactiveTokenError()
+	}
 
 	subjectString, sErr := tokens.GenSubject(refresh.Claims.UserID, refresh.ConnectorID)
 	if sErr != nil {
@@ -367,7 +375,7 @@ func (h *Handler) introspectAPIAccessToken(ctx context.Context, token string) (*
 	// its tokens at the introspection endpoint.
 	for _, lookup := range []func() error{
 		func() error { _, err := h.Storage.GetResource(ctx, claims.Audience); return err },
-		func() error { _, err := h.Storage.GetClient(ctx, claims.ClientID); return err },
+		func() error { _, err := h.client(ctx, claims.ClientID); return err },
 	} {
 		if err := lookup(); err != nil {
 			if errors.Is(err, storage.ErrNotFound) {
@@ -423,7 +431,7 @@ func (h *Handler) introspectAccessToken(ctx context.Context, token string) (*Int
 		return nil, newIntrospectInternalServerError()
 	}
 
-	client, err := h.Storage.GetClient(ctx, clientID)
+	client, err := h.client(ctx, clientID)
 	if err != nil {
 		// A token whose client has been deleted no longer resolves on this
 		// server, so RFC 7662 §2.2 wants it reported as inactive rather than as
@@ -676,4 +684,46 @@ func (h *Handler) current(ctx context.Context, s lifecycle.Subject, issuedAt tim
 	default:
 		return newIntrospectInactiveTokenError()
 	}
+}
+
+// client resolves the client a token was issued to. A registered client that
+// was deleted, or a metadata document that is now invalid, is ErrNotFound: its
+// tokens are inactive. A document that is only temporarily unavailable keeps
+// the token active (CIMD draft-03 §6.1: an outage revokes nothing); the
+// client then carries no configuration beyond its ID.
+func (h *Handler) client(ctx context.Context, clientID string) (storage.Client, error) {
+	l := h.Clients
+	if l == nil {
+		l = &clientlookup.Lookup{Storage: h.Storage}
+	}
+	c, err := l.Get(ctx, clientID)
+	var lerr *clientlookup.Error
+	switch {
+	case err == nil:
+		return c.Client, nil
+	case errors.As(err, &lerr) && lerr.Kind == clientlookup.Transient:
+		h.Logger.WarnContext(ctx, "introspection: client metadata unavailable, token stays active", "client_id", clientID)
+		return storage.Client{ID: clientID}, nil
+	case errors.As(err, &lerr):
+		return storage.Client{}, storage.ErrNotFound
+	default:
+		return storage.Client{}, err
+	}
+}
+
+// metadataRefreshUsable reports whether the metadata client a refresh token
+// was issued to could still redeem it: its document resolves to a client of
+// the same binding that may use the refresh grant. A document that is only
+// temporarily unavailable keeps the token active.
+func (h *Handler) metadataRefreshUsable(ctx context.Context, refresh *storage.RefreshToken) bool {
+	l := h.Clients
+	if l == nil {
+		l = &clientlookup.Lookup{Storage: h.Storage}
+	}
+	c, err := l.Get(ctx, refresh.ClientID)
+	if err != nil {
+		return clientlookup.IsTransient(err)
+	}
+	return clientlookup.Binding(c.Provenance, c.Public) == refresh.ClientSource &&
+		c.Restrictions.AllowsGrant(oauth2.GrantTypeRefreshToken)
 }

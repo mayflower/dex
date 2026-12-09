@@ -5,6 +5,14 @@
 
   <hr class="dex-separator">
   <div>
+    {{ with .MetadataClient }}
+    <div class="dex-subtle-text" data-metadata-client>
+      This application is not registered with this server. It is identified by
+      <strong data-client-host>{{ .Host }}</strong>{{ if .DeclaredName }}, and calls itself
+      &ldquo;<span data-declared-name>{{ .DeclaredName }}</span>&rdquo; (not verified){{ end }}.
+      The result is sent to <strong data-redirect-host>{{ .RedirectHost }}</strong>.
+    </div>
+    {{ end }}
     {{ if .Scopes }}
     <div class="dex-subtle-text">{{ .Client }} would like to:</div>
     <ul class="dex-list">

@@ -368,3 +368,9 @@ func (a *Authenticator) identifyPublic(ctx context.Context, client storage.Clien
 	}
 	return Result{Client: client, Method: method}, nil
 }
+
+// Binding is what grants issued to the client are bound to (see
+// clientlookup.Binding).
+func (r Result) Binding() string {
+	return clientlookup.Binding(r.Provenance, r.Client.Public)
+}

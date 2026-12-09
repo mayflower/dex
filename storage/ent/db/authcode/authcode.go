@@ -47,6 +47,8 @@ const (
 	FieldSessionID = "session_id"
 	// FieldResource holds the string denoting the resource field in the database.
 	FieldResource = "resource"
+	// FieldClientSource holds the string denoting the client_source field in the database.
+	FieldClientSource = "client_source"
 	// Table holds the table name of the authcode in the database.
 	Table = "auth_codes"
 )
@@ -72,6 +74,7 @@ var Columns = []string{
 	FieldAuthTime,
 	FieldSessionID,
 	FieldResource,
+	FieldClientSource,
 }
 
 // ValidColumn reports if the column name is valid (part of the table columns).
@@ -103,6 +106,8 @@ var (
 	DefaultSessionID string
 	// DefaultResource holds the default value on creation for the "resource" field.
 	DefaultResource string
+	// DefaultClientSource holds the default value on creation for the "client_source" field.
+	DefaultClientSource string
 	// IDValidator is a validator for the "id" field. It is called by the builders before save.
 	IDValidator func(string) error
 )
@@ -188,4 +193,9 @@ func BySessionID(opts ...sql.OrderTermOption) OrderOption {
 // ByResource orders the results by the resource field.
 func ByResource(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldResource, opts...).ToFunc()
+}
+
+// ByClientSource orders the results by the client_source field.
+func ByClientSource(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldClientSource, opts...).ToFunc()
 }

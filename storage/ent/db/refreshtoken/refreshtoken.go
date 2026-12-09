@@ -41,6 +41,8 @@ const (
 	FieldObsoleteToken = "obsolete_token"
 	// FieldResource holds the string denoting the resource field in the database.
 	FieldResource = "resource"
+	// FieldClientSource holds the string denoting the client_source field in the database.
+	FieldClientSource = "client_source"
 	// FieldCreatedAt holds the string denoting the created_at field in the database.
 	FieldCreatedAt = "created_at"
 	// FieldLastUsed holds the string denoting the last_used field in the database.
@@ -66,6 +68,7 @@ var Columns = []string{
 	FieldToken,
 	FieldObsoleteToken,
 	FieldResource,
+	FieldClientSource,
 	FieldCreatedAt,
 	FieldLastUsed,
 }
@@ -95,6 +98,8 @@ var (
 	DefaultObsoleteToken string
 	// DefaultResource holds the default value on creation for the "resource" field.
 	DefaultResource string
+	// DefaultClientSource holds the default value on creation for the "client_source" field.
+	DefaultClientSource string
 	// DefaultCreatedAt holds the default value on creation for the "created_at" field.
 	DefaultCreatedAt func() time.Time
 	// DefaultLastUsed holds the default value on creation for the "last_used" field.
@@ -164,6 +169,11 @@ func ByObsoleteToken(opts ...sql.OrderTermOption) OrderOption {
 // ByResource orders the results by the resource field.
 func ByResource(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldResource, opts...).ToFunc()
+}
+
+// ByClientSource orders the results by the client_source field.
+func ByClientSource(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldClientSource, opts...).ToFunc()
 }
 
 // ByCreatedAt orders the results by the created_at field.

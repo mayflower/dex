@@ -567,4 +567,12 @@ var migrations = []migration{
 			);`,
 		},
 	},
+	{
+		stmts: []string{
+			// Empty: issued to a registered client.
+			`alter table auth_request add column client_source text not null default '';`,
+			`alter table auth_code add column client_source text not null default '';`,
+			`alter table refresh_token add column client_source text not null default '';`,
+		},
+	},
 }

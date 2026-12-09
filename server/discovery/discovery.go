@@ -33,6 +33,8 @@ type Handler struct {
 	PKCEMethods     []string
 	SessionsEnabled bool
 	IDJAGEnabled    bool
+	// ClientMetadataEnabled advertises Client ID Metadata Documents.
+	ClientMetadataEnabled bool
 
 	// Now is the clock, for tests. Defaults to time.Now.
 	Now func() time.Time
@@ -83,6 +85,12 @@ type Document struct {
 	// IdentityChainingTokenTypes advertises ID-JAG issuance
 	// (draft-ietf-oauth-identity-assertion-authz-grant §7.1).
 	IdentityChainingTokenTypes []string `json:"identity_chaining_requested_token_types_supported,omitempty"`
+	// AuthorizationResponseIss advertises the iss parameter in every
+	// authorization response (RFC 9207 §3).
+	AuthorizationResponseIss bool `json:"authorization_response_iss_parameter_supported"`
+	// ClientIDMetadataDocument advertises Client ID Metadata Documents
+	// (draft-ietf-oauth-client-id-metadata-document-03 §5).
+	ClientIDMetadataDocument bool `json:"client_id_metadata_document_supported,omitempty"`
 }
 
 // Keys serves the JSON Web Key Set.
@@ -212,14 +220,18 @@ var clientAuthMethods = []string{storage.AuthMethodClientSecretBasic, storage.Au
 
 func (h *Handler) construct(ctx context.Context) (Document, error) {
 	d := Document{
-		Issuer:            h.IssuerURL.String(),
-		Auth:              h.IssuerURL.AbsURL("/auth"),
-		Token:             h.IssuerURL.AbsURL("/token"),
-		Keys:              h.IssuerURL.AbsURL("/keys"),
-		UserInfo:          h.IssuerURL.AbsURL("/userinfo"),
-		DeviceEndpoint:    h.IssuerURL.AbsURL("/device/code"),
-		Introspect:        h.IssuerURL.AbsURL("/token/introspect"),
-		Subjects:          []string{"public"},
+		Issuer:         h.IssuerURL.String(),
+		Auth:           h.IssuerURL.AbsURL("/auth"),
+		Token:          h.IssuerURL.AbsURL("/token"),
+		Keys:           h.IssuerURL.AbsURL("/keys"),
+		UserInfo:       h.IssuerURL.AbsURL("/userinfo"),
+		DeviceEndpoint: h.IssuerURL.AbsURL("/device/code"),
+		Introspect:     h.IssuerURL.AbsURL("/token/introspect"),
+		Subjects:       []string{"public"},
+
+		AuthorizationResponseIss: true,
+		ClientIDMetadataDocument: h.ClientMetadataEnabled,
+
 		IDTokenAlgs:       []string{string(jose.RS256)},
 		CodeChallengeAlgs: h.PKCEMethods,
 		Scopes:            []string{"openid", "email", "groups", "profile", "offline_access"},

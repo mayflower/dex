@@ -65,6 +65,10 @@ func init() {
 	authcodeDescResource := authcodeFields[18].Descriptor()
 	// authcode.DefaultResource holds the default value on creation for the resource field.
 	authcode.DefaultResource = authcodeDescResource.Default.(string)
+	// authcodeDescClientSource is the schema descriptor for client_source field.
+	authcodeDescClientSource := authcodeFields[19].Descriptor()
+	// authcode.DefaultClientSource holds the default value on creation for the client_source field.
+	authcode.DefaultClientSource = authcodeDescClientSource.Default.(string)
 	// authcodeDescID is the schema descriptor for id field.
 	authcodeDescID := authcodeFields[0].Descriptor()
 	// authcode.IDValidator is a validator for the "id" field. It is called by the builders before save.
@@ -99,6 +103,10 @@ func init() {
 	authrequestDescResource := authrequestFields[26].Descriptor()
 	// authrequest.DefaultResource holds the default value on creation for the resource field.
 	authrequest.DefaultResource = authrequestDescResource.Default.(string)
+	// authrequestDescClientSource is the schema descriptor for client_source field.
+	authrequestDescClientSource := authrequestFields[27].Descriptor()
+	// authrequest.DefaultClientSource holds the default value on creation for the client_source field.
+	authrequest.DefaultClientSource = authrequestDescClientSource.Default.(string)
 	// authrequestDescID is the schema descriptor for id field.
 	authrequestDescID := authrequestFields[0].Descriptor()
 	// authrequest.IDValidator is a validator for the "id" field. It is called by the builders before save.
@@ -309,12 +317,16 @@ func init() {
 	refreshtokenDescResource := refreshtokenFields[14].Descriptor()
 	// refreshtoken.DefaultResource holds the default value on creation for the resource field.
 	refreshtoken.DefaultResource = refreshtokenDescResource.Default.(string)
+	// refreshtokenDescClientSource is the schema descriptor for client_source field.
+	refreshtokenDescClientSource := refreshtokenFields[15].Descriptor()
+	// refreshtoken.DefaultClientSource holds the default value on creation for the client_source field.
+	refreshtoken.DefaultClientSource = refreshtokenDescClientSource.Default.(string)
 	// refreshtokenDescCreatedAt is the schema descriptor for created_at field.
-	refreshtokenDescCreatedAt := refreshtokenFields[15].Descriptor()
+	refreshtokenDescCreatedAt := refreshtokenFields[16].Descriptor()
 	// refreshtoken.DefaultCreatedAt holds the default value on creation for the created_at field.
 	refreshtoken.DefaultCreatedAt = refreshtokenDescCreatedAt.Default.(func() time.Time)
 	// refreshtokenDescLastUsed is the schema descriptor for last_used field.
-	refreshtokenDescLastUsed := refreshtokenFields[16].Descriptor()
+	refreshtokenDescLastUsed := refreshtokenFields[17].Descriptor()
 	// refreshtoken.DefaultLastUsed holds the default value on creation for the last_used field.
 	refreshtoken.DefaultLastUsed = refreshtokenDescLastUsed.Default.(func() time.Time)
 	// refreshtokenDescID is the schema descriptor for id field.

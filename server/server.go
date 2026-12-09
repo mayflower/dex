@@ -157,6 +157,8 @@ func newServer(ctx context.Context, c Config) (*Server, error) {
 		PKCEMethods:     c.PKCE.CodeChallengeMethodsSupported,
 		SessionsEnabled: c.SessionConfig != nil,
 		IDJAGEnabled:    c.IDJAG != nil,
+
+		ClientMetadataEnabled: c.ClientMetadata != nil,
 	}
 
 	if err := s.openConnectors(ctx, c); err != nil {
@@ -299,10 +301,13 @@ func (s *Server) mount(routes router.Mux, c Config, rc resolvedConfig) {
 	// One client authenticator for every endpoint: the token endpoint,
 	// introspection and the device flow verify credentials, including
 	// private_key_jwt assertions and their replay state, the same way.
+	// One client lookup for every endpoint: registered clients, and with
+	// ClientMetadata clients resolved from Client ID Metadata Documents.
+	clients := &clientlookup.Lookup{Storage: s.storage}
 	clientAuth := &clientauth.Authenticator{
 		Storage: s.storage,
 		Logger:  s.logger,
-		Clients: &clientlookup.Lookup{Storage: s.storage},
+		Clients: clients,
 		Issuer:  s.issuerURL.String(),
 		Keys:    &clientauth.KeyResolver{Logger: s.logger, Now: rc.now, HTTPClient: c.ClientKeysHTTPClient},
 		Replay:  s.replay,
@@ -318,7 +323,13 @@ func (s *Server) mount(routes router.Mux, c Config, rc resolvedConfig) {
 		if m.HTTPClient == nil {
 			m.HTTPClient = cimd.NewHTTPClient(httpclient.RestrictedOptions{})
 		}
-		clientAuth.Clients.Metadata = m
+		clients.Metadata = m
+		// CIMD draft-03 §6.1: a document that now names another client
+		// invalidates what was issued to the client ID. The revocation is an
+		// authorization control, so it holds on every replica.
+		clients.OnIdentityMismatch = func(ctx context.Context, clientID string) {
+			revokeMismatchedClient(ctx, s.storage, s.logger, rc.now, clientID)
+		}
 		// Key URLs in metadata documents are as untrusted as the documents
 		// (CIMD draft-03 §10.7): fetch them with the same restricted client.
 		clientAuth.MetadataKeys = &clientauth.KeyResolver{
@@ -359,6 +370,7 @@ func (s *Server) mount(routes router.Mux, c Config, rc resolvedConfig) {
 			Logger:    s.logger,
 		},
 		&introspection.Handler{
+			Clients:       clients,
 			ClientAuth:    clientAuth,
 			Audit:         s.audit,
 			Issuer:        s.issuerURL.String(),
@@ -389,6 +401,7 @@ func (s *Server) mount(routes router.Mux, c Config, rc resolvedConfig) {
 			Sessions:  sessions,
 		},
 		&authflow.Handler{
+			Clients:                clients,
 			Lifecycle:              lc,
 			Audit:                  s.audit,
 			IssuerURL:              s.issuerURL,
@@ -409,6 +422,7 @@ func (s *Server) mount(routes router.Mux, c Config, rc resolvedConfig) {
 			SkipApproval:           c.SkipApprovalScreen,
 		},
 		&mfa.Handler{
+			Clients:         clients,
 			Storage:         s.storage,
 			Templates:       s.templates,
 			Logger:          s.logger,
@@ -419,6 +433,7 @@ func (s *Server) mount(routes router.Mux, c Config, rc resolvedConfig) {
 			Connectors:      s.connectors,
 		},
 		&consent.Handler{
+			Clients:      clients,
 			Audit:        s.audit,
 			Storage:      s.storage,
 			Templates:    s.templates,
@@ -517,4 +532,31 @@ func (s *Server) startGarbageCollection(ctx context.Context, frequency time.Dura
 // server still serves directly (e.g. /healthz).
 func (s *Server) renderError(r *http.Request, w http.ResponseWriter, status int, description string) {
 	templates.RenderError(s.templates, s.logger, r, w, status, description)
+}
+
+// revokeMismatchedClient retires everything issued to a metadata client whose
+// document now names another client. Every replica does so on the first
+// mismatch it sees, whether or not it knew the valid document: replicas share
+// no document cache. Only a client that was issued grants has a control
+// (lifecycle.RecordIssued at code issuance), so a mismatching document of a
+// client that never got anything writes nothing; a client revoked within the
+// last minute is not written again.
+func revokeMismatchedClient(ctx context.Context, st storage.Storage, logger *slog.Logger, now func() time.Time, clientID string) {
+	target := storage.AuthorizationTarget{Scope: storage.ControlClient, ClientID: clientID}
+	ctl, err := st.GetAuthorizationControl(ctx, target.ID())
+	switch {
+	case errors.Is(err, storage.ErrNotFound):
+		return // nothing was issued to it
+	case err != nil:
+		logger.ErrorContext(ctx, "failed to read the control of a client whose metadata names another client", "client_id", clientID, "err", err)
+		return
+	case now().Sub(ctl.RevokedBefore) < time.Minute:
+		return
+	}
+	lc := &lifecycle.Checker{Storage: st, Logger: logger, Now: now}
+	if _, err := lc.Apply(context.WithoutCancel(ctx), target, lifecycle.Revoke, "client metadata identity mismatch"); err != nil {
+		logger.ErrorContext(ctx, "failed to revoke a client whose metadata names another client", "client_id", clientID, "err", err)
+		return
+	}
+	logger.WarnContext(ctx, "client metadata names another client: outstanding grants revoked", "client_id", clientID)
 }

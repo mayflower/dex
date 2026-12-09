@@ -480,10 +480,11 @@ type AuthRequest struct {
 
 	WebAuthnSessionData []byte `json:"webauthn_session_data,omitempty"`
 
-	Prompt   string    `json:"prompt,omitempty"`
-	MaxAge   int       `json:"maxAge"`
-	AuthTime time.Time `json:"authTime,omitempty"`
-	Resource string    `json:"resource,omitempty"`
+	Prompt       string    `json:"prompt,omitempty"`
+	MaxAge       int       `json:"maxAge"`
+	AuthTime     time.Time `json:"authTime,omitempty"`
+	Resource     string    `json:"resource,omitempty"`
+	ClientSource string    `json:"clientSource,omitempty"`
 }
 
 // AuthRequestList is a list of AuthRequests.
@@ -519,6 +520,7 @@ func toStorageAuthRequest(req AuthRequest) storage.AuthRequest {
 		MaxAge:              req.MaxAge,
 		AuthTime:            req.AuthTime,
 		Resource:            req.Resource,
+		ClientSource:        req.ClientSource,
 	}
 	return a
 }
@@ -554,6 +556,7 @@ func (cli *client) fromStorageAuthRequest(a storage.AuthRequest) AuthRequest {
 		MaxAge:              a.MaxAge,
 		AuthTime:            a.AuthTime,
 		Resource:            a.Resource,
+		ClientSource:        a.ClientSource,
 	}
 	return req
 }
@@ -645,8 +648,9 @@ type AuthCode struct {
 
 	AuthTime time.Time `json:"authTime,omitempty"`
 
-	SessionID string `json:"sessionID,omitempty"`
-	Resource  string `json:"resource,omitempty"`
+	SessionID    string `json:"sessionID,omitempty"`
+	Resource     string `json:"resource,omitempty"`
+	ClientSource string `json:"clientSource,omitempty"`
 }
 
 // AuthCodeList is a list of AuthCodes.
@@ -679,6 +683,7 @@ func (cli *client) fromStorageAuthCode(a storage.AuthCode) AuthCode {
 		AuthTime:            a.AuthTime,
 		SessionID:           a.SessionID,
 		Resource:            a.Resource,
+		ClientSource:        a.ClientSource,
 	}
 }
 
@@ -697,9 +702,10 @@ func toStorageAuthCode(a AuthCode) storage.AuthCode {
 			CodeChallenge:       a.CodeChallenge,
 			CodeChallengeMethod: a.CodeChallengeMethod,
 		},
-		AuthTime:  a.AuthTime,
-		SessionID: a.SessionID,
-		Resource:  a.Resource,
+		AuthTime:     a.AuthTime,
+		SessionID:    a.SessionID,
+		Resource:     a.Resource,
+		ClientSource: a.ClientSource,
 	}
 }
 
@@ -724,7 +730,8 @@ type RefreshToken struct {
 	ConnectorID   string `json:"connectorID,omitempty"`
 	ConnectorData []byte `json:"connectorData,omitempty"`
 
-	Resource string `json:"resource,omitempty"`
+	Resource     string `json:"resource,omitempty"`
+	ClientSource string `json:"clientSource,omitempty"`
 }
 
 // RefreshList is a list of refresh tokens.
@@ -747,6 +754,7 @@ func toStorageRefreshToken(r RefreshToken) storage.RefreshToken {
 		Scopes:        r.Scopes,
 		Nonce:         r.Nonce,
 		Resource:      r.Resource,
+		ClientSource:  r.ClientSource,
 		Claims:        toStorageClaims(r.Claims),
 	}
 }
@@ -771,6 +779,7 @@ func (cli *client) fromStorageRefreshToken(r storage.RefreshToken) RefreshToken 
 		Scopes:        r.Scopes,
 		Nonce:         r.Nonce,
 		Resource:      r.Resource,
+		ClientSource:  r.ClientSource,
 		Claims:        fromStorageClaims(r.Claims),
 	}
 }

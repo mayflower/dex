@@ -147,6 +147,17 @@ web:
 #     tokenTypes:
 #       - urn:ietf:params:oauth:token-type:id_token
 #       - urn:ietf:params:oauth:token-type:id-jag
+#
+#   # Clients identified by an https URL serving their metadata (Client ID
+#   # Metadata Documents, e.g. MCP clients) need no registration. They use the
+#   # code flow with S256 PKCE; skipApprovalScreen does not apply to them.
+#   clientIDMetadataDocuments:
+#     enabled: true
+#     # Grants available to them: authorization_code and refresh_token (default).
+#     grantTypes: ["authorization_code", "refresh_token"]
+#     # Only these may authenticate with private_key_jwt; all others are public.
+#     confidentialClients:
+#       - https://agent.example.com/oauth/client.json
 
 # Protected resources (APIs) Dex issues resource-bound access tokens for
 # (RFC 8707 resource indicators, RFC 9068 tokens). Only the listed grants give

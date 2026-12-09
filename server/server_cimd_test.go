@@ -2,10 +2,9 @@ package server
 
 // Client ID Metadata Document clients (mayflower/dex#7) through the real
 // authentication consumer: documents are served over TLS by an HTTP fixture,
-// resolved by the CIMD resolver and authenticated at the token endpoint. The
-// interactive CIMD flow and its discovery flag are #21; until then the
-// resolver is an internal hook, so these tests seed authorization codes in
-// storage.
+// resolved by the CIMD resolver and authenticated at the token endpoint.
+// These tests seed authorization codes in storage; the interactive flow
+// (mayflower/dex#21) is in server_cimd_flow_test.go.
 
 import (
 	"crypto/sha256"
@@ -26,6 +25,9 @@ import (
 
 	"github.com/dexidp/dex/pkg/httpclient"
 	"github.com/dexidp/dex/server/cimd"
+	"github.com/dexidp/dex/server/clientlookup"
+	"github.com/dexidp/dex/server/lifecycle"
+	"github.com/dexidp/dex/server/tokens"
 	"github.com/dexidp/dex/storage"
 )
 
@@ -97,18 +99,32 @@ func enableCIMD(f *cimdFixture) func(c *Config) {
 	}
 }
 
-// seedCode stores an authorization code for clientID with an S256 challenge
-// and returns the code and its verifier.
+// confidentialBinding is the binding of a private_key_jwt metadata client.
+var confidentialBinding = clientlookup.Binding(clientlookup.Provenance{Source: clientlookup.SourceMetadataDocument}, false)
+
+// seedCode stores an authorization code issued to the public metadata client
+// clientID with an S256 challenge and returns the code and its verifier.
 func seedCode(t *testing.T, s storage.Storage, clientID string) (string, string) {
+	return seedCodeFor(t, s, clientID, string(clientlookup.SourceMetadataDocument), "mock")
+}
+
+// seedCodeFor stores an authorization code issued to clientID of the given
+// source (empty: a registered client) through connector connID.
+func seedCodeFor(t *testing.T, s storage.Storage, clientID, source, connID string) (string, string) {
 	verifier := oauth2.GenerateVerifier()
 	sum := sha256.Sum256([]byte(verifier))
 	code := storage.NewID()
 	require.NoError(t, s.CreateAuthCode(t.Context(), storage.AuthCode{
-		ID: code, ClientID: clientID, RedirectURI: interopRedirect, Scopes: []string{"openid", "offline_access"},
-		ConnectorID: "mock", Claims: storage.Claims{UserID: "1", Username: "jane", Email: "jane@example.com", EmailVerified: true},
-		Expiry: time.Now().Add(time.Minute),
+		ID: code, ClientID: clientID, ClientSource: source, RedirectURI: interopRedirect, Scopes: []string{"openid", "offline_access"},
+		ConnectorID: connID, Claims: storage.Claims{UserID: "1", Username: "jane", Email: "jane@example.com", EmailVerified: true},
+		// Issued now (ExchangeAuthCode derives the issue time from the expiry).
+		Expiry: time.Now().Add(tokens.AuthCodeLifetime),
 		PKCE:   storage.PKCE{CodeChallenge: base64.RawURLEncoding.EncodeToString(sum[:]), CodeChallengeMethod: "S256"},
 	}))
+	if source != "" {
+		// As /auth does when it issues a code to a metadata client.
+		require.NoError(t, lifecycle.RecordIssued(t.Context(), s, storage.AuthorizationTarget{Scope: storage.ControlClient, ClientID: clientID}, time.Now()))
+	}
 	return code, verifier
 }
 
@@ -175,7 +191,7 @@ func TestInteropCIMDClientAuthentication(t *testing.T) {
 		_, err := conf.Exchange(e.ctx, code, oauth2.VerifierOption(verifier))
 		require.Equal(t, "invalid_client", retrieveErrorCode(t, err))
 
-		code, verifier = seedCode(t, e.server.storage, id)
+		code, verifier = seedCodeFor(t, e.server.storage, id, confidentialBinding, "mock")
 		opts := append(assertionOptions(key.assertion(t, e.issuer)), oauth2.VerifierOption(verifier))
 		tok, err := conf.Exchange(e.ctx, code, opts...)
 		require.NoError(t, err)
@@ -192,10 +208,11 @@ func TestInteropCIMDClientAuthentication(t *testing.T) {
 		conf := e.oauth2Config(id, "", oauth2.AuthStyleInParams, oidc.ScopeOpenID, oidc.ScopeOfflineAccess)
 		tok, err := conf.Exchange(e.ctx, code, oauth2.VerifierOption(verifier))
 		require.NoError(t, err)
+		require.Empty(t, tok.RefreshToken, "no refresh token for a client that may not refresh, despite offline_access")
 
 		// refresh_token is not declared; client_credentials is declared but
 		// not supported for metadata clients.
-		status, body := postForm(t, e.client, tokenURL, url.Values{"grant_type": {"refresh_token"}, "refresh_token": {tok.RefreshToken}, "client_id": {id}})
+		status, body := postForm(t, e.client, tokenURL, url.Values{"grant_type": {"refresh_token"}, "refresh_token": {"x"}, "client_id": {id}})
 		require.Equal(t, http.StatusBadRequest, status)
 		require.Equal(t, "unauthorized_client", body["error"])
 		status, body = postForm(t, e.client, tokenURL, url.Values{"grant_type": {"client_credentials"}, "client_id": {id}})
@@ -207,7 +224,7 @@ func TestInteropCIMDClientAuthentication(t *testing.T) {
 		id := f.URL + "/registered.json"
 		require.NoError(t, e.server.storage.CreateClient(t.Context(), storage.Client{ID: id, Secret: "registered-secret", RedirectURIs: []string{interopRedirect}}))
 		f.serveJSON(t, "/registered.json", cimdDoc(id, nil))
-		code, verifier := seedCode(t, e.server.storage, id)
+		code, verifier := seedCodeFor(t, e.server.storage, id, "", "mock")
 		conf := e.oauth2Config(id, "registered-secret", oauth2.AuthStyleInHeader, oidc.ScopeOpenID)
 		_, err := conf.Exchange(e.ctx, code, oauth2.VerifierOption(verifier))
 		require.NoError(t, err)
@@ -283,29 +300,13 @@ func TestCIMDDisabledByDefault(t *testing.T) {
 	require.Equal(t, "invalid_client", body["error"])
 	require.Zero(t, f.count("/c.json"))
 
-	// No discovery declaration before the interactive flow exists (#21).
+	// Disabled, it is not advertised.
 	resp, err := httpServer.Client().Get(httpServer.URL + "/.well-known/openid-configuration")
 	require.NoError(t, err)
 	defer resp.Body.Close()
 	var doc map[string]any
 	require.NoError(t, json.NewDecoder(resp.Body).Decode(&doc))
 	require.NotContains(t, doc, "client_id_metadata_document_supported")
-}
-
-func TestCIMDNotUsedByBrowserFlowYet(t *testing.T) {
-	f := newCIMDFixture(t)
-	httpServer, _ := newTestServer(t, func(c *Config) {
-		c.Now = time.Now
-		enableCIMD(f)(c)
-	})
-	defer httpServer.Close()
-	id := f.serveJSON(t, "/c.json", cimdDoc(f.URL+"/c.json", nil))
-	q := url.Values{"client_id": {id}, "redirect_uri": {interopRedirect}, "response_type": {"code"}, "scope": {"openid"}}
-	resp, err := httpServer.Client().Get(httpServer.URL + "/auth?" + q.Encode())
-	require.NoError(t, err)
-	resp.Body.Close()
-	require.NotEqual(t, http.StatusFound, resp.StatusCode)
-	require.Zero(t, f.count("/c.json"), "the authorization endpoint does not resolve metadata clients before #21")
 }
 
 func TestAuditCIMDClient(t *testing.T) {

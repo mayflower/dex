@@ -136,6 +136,20 @@ func (_c *RefreshTokenCreate) SetNillableResource(v *string) *RefreshTokenCreate
 	return _c
 }
 
+// SetClientSource sets the "client_source" field.
+func (_c *RefreshTokenCreate) SetClientSource(v string) *RefreshTokenCreate {
+	_c.mutation.SetClientSource(v)
+	return _c
+}
+
+// SetNillableClientSource sets the "client_source" field if the given value is not nil.
+func (_c *RefreshTokenCreate) SetNillableClientSource(v *string) *RefreshTokenCreate {
+	if v != nil {
+		_c.SetClientSource(*v)
+	}
+	return _c
+}
+
 // SetCreatedAt sets the "created_at" field.
 func (_c *RefreshTokenCreate) SetCreatedAt(v time.Time) *RefreshTokenCreate {
 	_c.mutation.SetCreatedAt(v)
@@ -221,6 +235,10 @@ func (_c *RefreshTokenCreate) defaults() {
 		v := refreshtoken.DefaultResource
 		_c.mutation.SetResource(v)
 	}
+	if _, ok := _c.mutation.ClientSource(); !ok {
+		v := refreshtoken.DefaultClientSource
+		_c.mutation.SetClientSource(v)
+	}
 	if _, ok := _c.mutation.CreatedAt(); !ok {
 		v := refreshtoken.DefaultCreatedAt()
 		_c.mutation.SetCreatedAt(v)
@@ -280,6 +298,9 @@ func (_c *RefreshTokenCreate) check() error {
 	}
 	if _, ok := _c.mutation.Resource(); !ok {
 		return &ValidationError{Name: "resource", err: errors.New(`db: missing required field "RefreshToken.resource"`)}
+	}
+	if _, ok := _c.mutation.ClientSource(); !ok {
+		return &ValidationError{Name: "client_source", err: errors.New(`db: missing required field "RefreshToken.client_source"`)}
 	}
 	if _, ok := _c.mutation.CreatedAt(); !ok {
 		return &ValidationError{Name: "created_at", err: errors.New(`db: missing required field "RefreshToken.created_at"`)}
@@ -382,6 +403,10 @@ func (_c *RefreshTokenCreate) createSpec() (*RefreshToken, *sqlgraph.CreateSpec)
 	if value, ok := _c.mutation.Resource(); ok {
 		_spec.SetField(refreshtoken.FieldResource, field.TypeString, value)
 		_node.Resource = value
+	}
+	if value, ok := _c.mutation.ClientSource(); ok {
+		_spec.SetField(refreshtoken.FieldClientSource, field.TypeString, value)
+		_node.ClientSource = value
 	}
 	if value, ok := _c.mutation.CreatedAt(); ok {
 		_spec.SetField(refreshtoken.FieldCreatedAt, field.TypeTime, value)

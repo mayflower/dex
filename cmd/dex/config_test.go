@@ -984,3 +984,43 @@ func TestInvalidClientAuthentication(t *testing.T) {
 		})
 	}
 }
+
+// TestClientIDMetadataDocumentsConfig: metadata clients get the code flow
+// and refresh only; confidential clients are named by their https client ID.
+func TestClientIDMetadataDocumentsConfig(t *testing.T) {
+	for name, tc := range map[string]struct {
+		cfg     ClientIDMetadataDocuments
+		wantErr string
+	}{
+		"disabled":         {ClientIDMetadataDocuments{}, ""},
+		"enabled":          {ClientIDMetadataDocuments{Enabled: true}, ""},
+		"code and refresh": {ClientIDMetadataDocuments{Enabled: true, GrantTypes: []string{"authorization_code", "refresh_token"}}, ""},
+		"confidential":     {ClientIDMetadataDocuments{Enabled: true, ConfidentialClients: []string{"https://agent.example.com/c.json"}}, ""},
+		"client credentials": {
+			ClientIDMetadataDocuments{Enabled: true, GrantTypes: []string{"client_credentials"}}, "not available to metadata clients",
+		},
+		"token exchange": {
+			ClientIDMetadataDocuments{Enabled: true, GrantTypes: []string{"urn:ietf:params:oauth:grant-type:token-exchange"}}, "not available to metadata clients",
+		},
+		"http confidential client": {
+			ClientIDMetadataDocuments{Enabled: true, ConfidentialClients: []string{"http://agent.example.com/c.json"}}, "not an https client ID URL",
+		},
+		"settings while disabled": {
+			ClientIDMetadataDocuments{GrantTypes: []string{"authorization_code"}}, "enabled is false",
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			err := tc.cfg.validate()
+			if tc.wantErr == "" {
+				require.NoError(t, err)
+				return
+			}
+			require.ErrorContains(t, err, tc.wantErr)
+		})
+	}
+
+	var c Config
+	require.NoError(t, configUnmarshaller([]byte(`{"oauth2":{"clientIDMetadataDocuments":{"enabled":true,"confidentialClients":["https://agent.example.com/c.json"]}}}`), &c))
+	require.True(t, c.OAuth2.ClientIDMetadataDocuments.Enabled)
+	require.Equal(t, []string{"https://agent.example.com/c.json"}, c.OAuth2.ClientIDMetadataDocuments.ConfidentialClients)
+}

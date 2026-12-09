@@ -4,9 +4,12 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"slices"
+	"strings"
 
 	"github.com/dexidp/dex/server/audit"
+	"github.com/dexidp/dex/server/clientlookup"
 	"github.com/dexidp/dex/server/internal"
 	"github.com/dexidp/dex/server/oauth2"
 	"github.com/dexidp/dex/server/resources"
@@ -30,6 +33,24 @@ type Handler struct {
 	SkipApproval bool
 	// Audit records consent decisions. Nil disables auditing.
 	Audit *audit.Emitter
+	// Clients is the shared client lookup. Nil resolves registered clients
+	// only.
+	Clients *clientlookup.Lookup
+}
+
+func (h *Handler) clients() *clientlookup.Lookup {
+	if h.Clients != nil {
+		return h.Clients
+	}
+	return &clientlookup.Lookup{Storage: h.Storage}
+}
+
+// hostOf is the host of a URL, or the URL itself if it has none.
+func hostOf(raw string) string {
+	if u, err := url.Parse(raw); err == nil && u.Host != "" {
+		return u.Host
+	}
+	return raw
 }
 
 // renderError renders a user-facing HTML error page.
@@ -54,25 +75,71 @@ func (h *Handler) buildApprovedURL(authReq storage.AuthRequest) string {
 // already consented to the requested scopes for this client. It is a package
 // function so the /auth dispatcher can decide consent from state without holding
 // the consent Handler.
-func Satisfied(ctx context.Context, store storage.Storage, skipApproval bool, authReq *storage.AuthRequest) bool {
+//
+// A client resolved from a Client ID Metadata Document is never exempt: the
+// server-wide skip does not apply to it, and its consent is recorded under
+// Key, which includes the document's digest, so a security-relevant change of
+// the document asks again (CIMD draft-03 §10.5).
+func Satisfied(ctx context.Context, store storage.Storage, skipApproval bool, authReq *storage.AuthRequest, client clientlookup.Client) bool {
 	if authReq.ForceApprovalPrompt {
 		return false
 	}
-	if skipApproval {
+	metadata := client.Provenance.StoredSource() != ""
+	if skipApproval && !metadata {
 		return true
+	}
+	// RFC 8252 §8.6: a callback that is not https (loopback, custom scheme)
+	// does not prove which application receives the response, so such a
+	// metadata client is asked every time.
+	if metadata && !strings.HasPrefix(authReq.RedirectURI, "https://") {
+		return false
 	}
 	ui, err := store.GetUserIdentity(ctx, authReq.Claims.UserID, authReq.ConnectorID)
 	if err != nil {
 		return false
 	}
+	key := Key(client)
+	if metadata && !consentRecorded(ui, key, authReq.Resource) {
+		// openid alone needs no recorded scope, but a metadata client needs
+		// a recorded decision for this document version.
+		return false
+	}
 	if authReq.Resource == "" {
-		return scopesCoveredByConsent(ui.Consents[authReq.ClientID], authReq.Scopes)
+		return scopesCoveredByConsent(ui.Consents[key], authReq.Scopes)
 	}
 	// API consent is per client and resource: an identically named scope of
 	// another resource is not covered.
 	identity, resourceScopes := resources.ConsentScopes(authReq.Scopes)
-	return scopesCoveredByConsent(ui.Consents[authReq.ClientID], identity) &&
-		scopesCoveredByConsent(ui.ResourceConsents[authReq.ClientID][authReq.Resource], resourceScopes)
+	return scopesCoveredByConsent(ui.Consents[key], identity) &&
+		scopesCoveredByConsent(ui.ResourceConsents[key][authReq.Resource], resourceScopes)
+}
+
+// consentRecorded reports whether the user approved this client key (for
+// resource, that resource) before.
+func consentRecorded(ui storage.UserIdentity, key, resource string) bool {
+	if resource == "" {
+		_, ok := ui.Consents[key]
+		return ok
+	}
+	_, ok := ui.ResourceConsents[key][resource]
+	return ok
+}
+
+// Key is the key consent is recorded under: the client ID for a registered
+// client; for a metadata-document client the client ID and the digest of
+// the document's properties the consent depends on (ConsentDigest: redirect
+// URIs, grants, authentication method, name and logo; not its keys).
+func Key(client clientlookup.Client) string {
+	if client.Provenance.StoredSource() == "" || client.Provenance.ConsentDigest == "" {
+		return client.ID
+	}
+	return client.ID + "#" + client.Provenance.ConsentDigest
+}
+
+// KeyBelongsTo reports whether a consent key records consent for clientID,
+// under any document version.
+func KeyBelongsTo(key, clientID string) bool {
+	return key == clientID || strings.HasPrefix(key, clientID+"#")
 }
 
 func (h *Handler) handleApproval(w http.ResponseWriter, r *http.Request) {
@@ -107,11 +174,15 @@ func (h *Handler) handleApproval(w http.ResponseWriter, r *http.Request) {
 	case http.MethodGet:
 		// The dispatcher routes here only when consent is required, so just show
 		// the approval screen.
-		client, err := h.Storage.GetClient(ctx, authReq.ClientID)
+		client, err := h.clients().Get(ctx, authReq.ClientID)
 		if err != nil {
 			h.Logger.ErrorContext(ctx, "Failed to get client", "client_id", authReq.ClientID, "err", err)
 			h.renderError(r, w, http.StatusInternalServerError, "Failed to retrieve client.")
 			return
+		}
+		var metadataClient *templates.ApprovalClient
+		if client.Provenance.StoredSource() != "" {
+			metadataClient = &templates.ApprovalClient{Host: hostOf(client.ID), RedirectHost: hostOf(authReq.RedirectURI), DeclaredName: client.Name}
 		}
 		scopes := authReq.Scopes
 		var api *templates.ApprovalResource
@@ -130,13 +201,13 @@ func (h *Handler) handleApproval(w http.ResponseWriter, r *http.Request) {
 			scopes = slices.DeleteFunc(scopes, func(s string) bool { return s == tokens.ScopeOfflineAccess })
 			api = &templates.ApprovalResource{ID: resource.ID, Name: resource.Name, Scopes: resourceScopes, Offline: offline}
 		}
-		if err := h.Templates.Approval(r, w, authReq.ID, authReq.Claims.Username, client.Name, scopes, api); err != nil {
+		if err := h.Templates.Approval(r, w, authReq.ID, authReq.Claims.Username, client.Name, scopes, api, metadataClient); err != nil {
 			h.Logger.ErrorContext(ctx, "server template error", "err", err)
 		}
 	case http.MethodPost:
 		consentEvent := audit.Event{
 			Operation: audit.OpConsent,
-			Client:    &audit.Client{ID: authReq.ClientID},
+			Client:    &audit.Client{ID: authReq.ClientID, Source: clientlookup.SourceOf(authReq.ClientSource)},
 			Principal: &audit.Principal{Subject: authReq.Claims.UserID, Connector: authReq.ConnectorID},
 			Resource:  authReq.Resource,
 		}
@@ -150,25 +221,37 @@ func (h *Handler) handleApproval(w http.ResponseWriter, r *http.Request) {
 		// Persist the approved scopes so a future request skips consent, then return
 		// to the dispatcher with the "approved" verifier.
 		if h.Sessions.Enabled() {
+			// A metadata client's consent is keyed by its current document
+			// (see Key); a registered client's by its ID.
+			key := authReq.ClientID
+			if authReq.ClientSource != "" {
+				client, err := h.clients().Get(ctx, authReq.ClientID)
+				if err != nil || clientlookup.Binding(client.Provenance, client.Public) != authReq.ClientSource {
+					h.Logger.ErrorContext(ctx, "Failed to get client", "client_id", authReq.ClientID, "err", err)
+					h.renderError(r, w, http.StatusServiceUnavailable, "Failed to retrieve client.")
+					return
+				}
+				key = Key(client)
+			}
 			if err := h.Storage.UpdateUserIdentity(ctx, authReq.Claims.UserID, authReq.ConnectorID, func(old storage.UserIdentity) (storage.UserIdentity, error) {
 				if old.Consents == nil {
 					old.Consents = make(map[string][]string)
 				}
 				if authReq.Resource == "" {
-					old.Consents[authReq.ClientID] = authReq.Scopes
+					old.Consents[key] = authReq.Scopes
 					return old, nil
 				}
 				identity, resourceScopes := resources.ConsentScopes(authReq.Scopes)
 				if len(identity) > 0 {
-					old.Consents[authReq.ClientID] = identity
+					old.Consents[key] = identity
 				}
 				if old.ResourceConsents == nil {
 					old.ResourceConsents = make(map[string]map[string][]string)
 				}
-				if old.ResourceConsents[authReq.ClientID] == nil {
-					old.ResourceConsents[authReq.ClientID] = make(map[string][]string)
+				if old.ResourceConsents[key] == nil {
+					old.ResourceConsents[key] = make(map[string][]string)
 				}
-				old.ResourceConsents[authReq.ClientID][authReq.Resource] = resourceScopes
+				old.ResourceConsents[key][authReq.Resource] = resourceScopes
 				return old, nil
 			}); err != nil {
 				h.Logger.ErrorContext(ctx, "failed to update user identity consents", "err", err)

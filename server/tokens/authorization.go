@@ -32,6 +32,11 @@ type Authorization struct {
 	// authorization is bound to, or empty. Scopes then include the approved
 	// resource scopes, which become the refresh token's ceiling.
 	Resource string
+
+	// ClientSource is where the client was resolved from (empty: a
+	// registered client); a refresh token created from this authorization
+	// keeps it, and only a client of the same source may redeem it.
+	ClientSource string
 }
 
 // TokenSet is what the /token endpoint returns for an Authorization.

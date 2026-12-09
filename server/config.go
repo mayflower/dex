@@ -120,11 +120,10 @@ type Config struct {
 	ClientKeysHTTPClient *http.Client
 
 	// ClientMetadata resolves client identifiers that are Client ID Metadata
-	// Document URLs (CIMD draft-03) at the authentication consumer. Nil, the
-	// default, disables it. It is an internal hook: no configuration option
-	// or discovery metadata enables it until the interactive CIMD flow is
-	// complete (mayflower/dex#21). Its HTTP client also fetches the key URLs
-	// of such clients.
+	// Document URLs (CIMD draft-03) at every endpoint: the authorization
+	// flow, the token endpoint, introspection. Nil, the default, disables it;
+	// when set, discovery advertises client_id_metadata_document_supported.
+	// Its HTTP client also fetches the key URLs of such clients.
 	ClientMetadata *cimd.Resolver
 }
 
@@ -214,6 +213,9 @@ func normalizeConfig(c *Config) (resolvedConfig, error) {
 		if m != oauth2.PKCEMethodS256 && m != oauth2.PKCEMethodPlain {
 			return resolvedConfig{}, fmt.Errorf("unsupported PKCE challenge method %q", m)
 		}
+	}
+	if c.ClientMetadata != nil && !slices.Contains(c.PKCE.CodeChallengeMethodsSupported, oauth2.PKCEMethodS256) {
+		return resolvedConfig{}, errors.New("server: client metadata documents require the S256 PKCE method")
 	}
 
 	responseTypes, grantTypes, err := supportedTypes(c)

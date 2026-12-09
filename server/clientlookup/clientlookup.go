@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/dexidp/dex/storage"
@@ -35,6 +36,10 @@ type Provenance struct {
 	FetchedAt time.Time
 	ExpiresAt time.Time
 	Digest    string
+	// ConsentDigest covers the properties a user's consent depends on: the
+	// security-relevant ones without key material, so that key rotation
+	// does not ask users again.
+	ConsentDigest string
 	// Stale is set when the document could not be refreshed because of a
 	// transient failure and the last valid document is used.
 	Stale bool
@@ -93,6 +98,10 @@ type Error struct {
 	Kind   ErrorKind
 	Reason string
 	Err    error
+	// Changed reports a terminal failure of a client whose document was
+	// valid when last resolved: the client's document changed into an
+	// invalid one, rather than never having been valid.
+	Changed bool
 }
 
 func (e *Error) Error() string {
@@ -130,6 +139,13 @@ type Lookup struct {
 	Storage storage.Storage
 	// Metadata is optional; nil resolves registered clients only.
 	Metadata MetadataSource
+	// OnIdentityMismatch, if set, is called when the metadata source reports
+	// that the document at a client ID names another client
+	// (ErrIdentityMismatch), whether or not this process saw a valid document
+	// before: what was issued may have been issued by another replica. The
+	// server retires the client's outstanding grants there (CIMD draft-03
+	// §6.1).
+	OnIdentityMismatch func(ctx context.Context, clientID string)
 }
 
 // Get resolves clientID. A registered client always wins, also when its
@@ -147,5 +163,41 @@ func (l *Lookup) Get(ctx context.Context, clientID string) (Client, error) {
 	if l.Metadata == nil || !l.Metadata.Handles(clientID) {
 		return Client{}, storage.ErrNotFound
 	}
-	return l.Metadata.Resolve(ctx, clientID)
+	resolved, err := l.Metadata.Resolve(ctx, clientID)
+	if err != nil && errors.Is(err, ErrIdentityMismatch) && l.OnIdentityMismatch != nil {
+		l.OnIdentityMismatch(ctx, clientID)
+	}
+	return resolved, err
+}
+
+// StoredSource is the client's source, empty for a registered client.
+func (p Provenance) StoredSource() string {
+	if p.Source == "" || p.Source == SourceRegistered {
+		return ""
+	}
+	return string(p.Source)
+}
+
+// bindingConfidential marks a binding of a metadata client that
+// authenticates (private_key_jwt).
+const bindingConfidential = ":confidential"
+
+// Binding is what is stored with what is issued to a client
+// (storage.AuthCode.ClientSource and friends), and what a client must match
+// to redeem it: empty for a registered client; for a metadata client its
+// source, marked when the client is confidential. A metadata client whose
+// document switches between public and confidential redeems nothing issued
+// before, so dropping its keys does not let its grants through without
+// client authentication.
+func Binding(p Provenance, public bool) string {
+	source := p.StoredSource()
+	if source == "" || public {
+		return source
+	}
+	return source + bindingConfidential
+}
+
+// SourceOf is the source recorded in a binding, for audit.
+func SourceOf(binding string) string {
+	return strings.TrimSuffix(binding, bindingConfidential)
 }

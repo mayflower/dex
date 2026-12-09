@@ -44,6 +44,7 @@ import (
 	"github.com/dexidp/dex/server"
 	"github.com/dexidp/dex/server/apiserver"
 	"github.com/dexidp/dex/server/authflow"
+	"github.com/dexidp/dex/server/cimd"
 	"github.com/dexidp/dex/server/connectors"
 	"github.com/dexidp/dex/server/grants"
 	"github.com/dexidp/dex/server/lifecycle"
@@ -445,6 +446,14 @@ func runServe(options serveOptions) error {
 		}
 		logger.Info("config device requests", "valid_for", deviceRequests)
 		serverConfig.DeviceRequestsValidFor = deviceRequests
+	}
+	if m := c.OAuth2.ClientIDMetadataDocuments; m.Enabled {
+		serverConfig.ClientMetadata = &cimd.Resolver{Policy: cimd.Policy{
+			GrantTypes: m.GrantTypes,
+			// Not nil: only the listed clients may be confidential.
+			ConfidentialClients: append([]string{}, m.ConfidentialClients...),
+		}}
+		logger.Info("config client ID metadata documents enabled", "confidential_clients", len(m.ConfidentialClients))
 	}
 	if c.OAuth2.TokenExchange.idJAGEnabled() {
 		serverConfig.IDJAG = &grants.IDJAGConfig{Policies: idJAGPolicies}

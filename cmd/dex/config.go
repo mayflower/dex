@@ -5,10 +5,12 @@ import (
 	"crypto/tls"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"net/netip"
+	"net/url"
 	"os"
 	"slices"
 	"strings"
@@ -179,6 +181,10 @@ func (c Config) Validate() error {
 	}
 
 	if _, err := c.storageResources(); err != nil {
+		return err
+	}
+
+	if err := c.OAuth2.ClientIDMetadataDocuments.validate(); err != nil {
 		return err
 	}
 
@@ -360,6 +366,45 @@ type OAuth2 struct {
 	PKCE PKCE `json:"pkce"`
 	// TokenExchange configuration
 	TokenExchange TokenExchange `json:"tokenExchange"`
+	// ClientIDMetadataDocuments enables clients identified by Client ID
+	// Metadata Document URLs.
+	ClientIDMetadataDocuments ClientIDMetadataDocuments `json:"clientIDMetadataDocuments"`
+}
+
+// ClientIDMetadataDocuments configures clients identified by an https URL that
+// serves their metadata (draft-ietf-oauth-client-id-metadata-document-03),
+// such as MCP clients. They need no registration with Dex.
+type ClientIDMetadataDocuments struct {
+	// Enabled resolves such client IDs and advertises
+	// client_id_metadata_document_supported in discovery.
+	Enabled bool `json:"enabled"`
+	// GrantTypes limits the grants of metadata clients: authorization_code
+	// and refresh_token (the default, both).
+	GrantTypes []string `json:"grantTypes"`
+	// ConfidentialClients are the client IDs that may authenticate with
+	// private_key_jwt; every other metadata client must be public (PKCE only).
+	ConfidentialClients []string `json:"confidentialClients"`
+}
+
+func (m ClientIDMetadataDocuments) validate() error {
+	if !m.Enabled {
+		if len(m.GrantTypes) > 0 || len(m.ConfidentialClients) > 0 {
+			return errors.New("oauth2.clientIDMetadataDocuments: settings given but enabled is false")
+		}
+		return nil
+	}
+	for _, g := range m.GrantTypes {
+		// Metadata cannot grant client credentials or token exchange.
+		if g != oauth2.GrantTypeAuthorizationCode && g != oauth2.GrantTypeRefreshToken {
+			return fmt.Errorf("oauth2.clientIDMetadataDocuments.grantTypes: %q is not available to metadata clients", g)
+		}
+	}
+	for _, id := range m.ConfidentialClients {
+		if u, err := url.Parse(id); err != nil || u.Scheme != "https" || u.Host == "" {
+			return fmt.Errorf("oauth2.clientIDMetadataDocuments.confidentialClients: %q is not an https client ID URL", id)
+		}
+	}
+	return nil
 }
 
 // TokenExchange holds the token exchange (RFC 8693) configuration.

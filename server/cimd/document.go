@@ -134,6 +134,22 @@ type Policy struct {
 	GrantTypes    []string
 	ResponseTypes []string
 	AuthMethods   []string
+	// ConfidentialClients, when not nil, are the only client IDs that may
+	// authenticate with private_key_jwt; every other metadata client must
+	// be public. Nil places no limit on AuthMethods.
+	ConfidentialClients []string
+}
+
+// authMethods are the methods policy permits for clientID.
+func (p Policy) authMethods(clientID string) []string {
+	methods := p.AuthMethods
+	if methods == nil {
+		methods = clientauth.MetadataAuthMethods
+	}
+	if p.ConfidentialClients == nil || slices.Contains(p.ConfidentialClients, clientID) {
+		return methods
+	}
+	return slices.DeleteFunc(slices.Clone(methods), func(m string) bool { return m == storage.AuthMethodPrivateKeyJWT })
 }
 
 // parseDocument decodes and validates a document fetched from clientID and
@@ -198,7 +214,7 @@ func parseDocument(clientID string, body []byte, policy Policy) (clientlookup.Cl
 		TokenEndpointAuthSigningAlg:       doc.TokenEndpointAuthSigningAlg,
 		JWKS:                              doc.JWKS,
 		JWKSURI:                           doc.JWKSURI,
-	}, policy.AuthMethods)
+	}, policy.authMethods(clientID))
 	if err != nil {
 		return clientlookup.Client{}, "", terminal(ReasonAuthentication, err)
 	}
@@ -215,8 +231,31 @@ func parseDocument(clientID string, body []byte, policy Policy) (clientlookup.Cl
 	}
 	return clientlookup.Client{
 		Client:       client,
+		Provenance:   clientlookup.Provenance{ConsentDigest: consentDigest(doc)},
 		Restrictions: &clientlookup.Restrictions{GrantTypes: grantTypes, ResponseTypes: responseTypes},
 	}, digest(doc), nil
+}
+
+// consentDigest covers what a user's consent was given to: where results go,
+// what the client may do and how it presents itself. Key material is left
+// out, so the client rotates its keys without asking its users again.
+func consentDigest(doc Document) string {
+	b, _ := json.Marshal(struct {
+		RedirectURIs  []string `json:"r"`
+		GrantTypes    []string `json:"g"`
+		ResponseTypes []string `json:"rt"`
+		Scope         string   `json:"s"`
+		Method        string   `json:"m"`
+		Methods       []string `json:"ms"`
+		ClientName    string   `json:"n"`
+		ClientURI     string   `json:"u"`
+		LogoURI       string   `json:"l"`
+	}{
+		doc.RedirectURIs, doc.GrantTypes, doc.ResponseTypes, doc.Scope, doc.TokenEndpointAuthMethod,
+		doc.TokenEndpointAuthMethodsSupported, doc.ClientName, doc.ClientURI, doc.LogoURI,
+	})
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
 }
 
 func validRedirectURI(raw string) error {

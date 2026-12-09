@@ -405,6 +405,13 @@ type AuthRequest struct {
 	// API scopes next to any identity scopes.
 	Resource string
 
+	// ClientSource is where the client was resolved from when this was
+	// issued: empty for a registered client, clientlookup's
+	// "metadata_document" for a Client ID Metadata Document. Redemption
+	// requires the same source, so a client registered later under a
+	// metadata client's URL (or the reverse) inherits nothing.
+	ClientSource string
+
 	Nonce string
 	State string
 
@@ -488,6 +495,13 @@ type AuthCode struct {
 	// empty. Redemption can never select another resource.
 	Resource string
 
+	// ClientSource is where the client was resolved from when this was
+	// issued: empty for a registered client, clientlookup's
+	// "metadata_document" for a Client ID Metadata Document. Redemption
+	// requires the same source, so a client registered later under a
+	// metadata client's URL (or the reverse) inherits nothing.
+	ClientSource string
+
 	// Authentication data provided by an upstream source.
 	ConnectorID   string
 	ConnectorData []byte
@@ -544,6 +558,13 @@ type RefreshToken struct {
 	// ceiling of every refresh; a token without a resource never acquires
 	// one.
 	Resource string
+
+	// ClientSource is where the client was resolved from when this was
+	// issued: empty for a registered client, clientlookup's
+	// "metadata_document" for a Client ID Metadata Document. Redemption
+	// requires the same source, so a client registered later under a
+	// metadata client's URL (or the reverse) inherits nothing.
+	ClientSource string
 }
 
 // RefreshTokenRef is a reference object that contains metadata about refresh tokens.

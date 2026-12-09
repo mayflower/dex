@@ -83,6 +83,7 @@ type AuthCodeMutation struct {
 	auth_time                 *time.Time
 	session_id                *string
 	resource                  *string
+	client_source             *string
 	clearedFields             map[string]struct{}
 	done                      bool
 	oldValue                  func(context.Context) (*AuthCode, error)
@@ -938,6 +939,42 @@ func (m *AuthCodeMutation) ResetResource() {
 	m.resource = nil
 }
 
+// SetClientSource sets the "client_source" field.
+func (m *AuthCodeMutation) SetClientSource(s string) {
+	m.client_source = &s
+}
+
+// ClientSource returns the value of the "client_source" field in the mutation.
+func (m *AuthCodeMutation) ClientSource() (r string, exists bool) {
+	v := m.client_source
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldClientSource returns the old "client_source" field's value of the AuthCode entity.
+// If the AuthCode object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AuthCodeMutation) OldClientSource(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldClientSource is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldClientSource requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldClientSource: %w", err)
+	}
+	return oldValue.ClientSource, nil
+}
+
+// ResetClientSource resets all changes to the "client_source" field.
+func (m *AuthCodeMutation) ResetClientSource() {
+	m.client_source = nil
+}
+
 // Where appends a list predicates to the AuthCodeMutation builder.
 func (m *AuthCodeMutation) Where(ps ...predicate.AuthCode) {
 	m.predicates = append(m.predicates, ps...)
@@ -972,7 +1009,7 @@ func (m *AuthCodeMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *AuthCodeMutation) Fields() []string {
-	fields := make([]string, 0, 18)
+	fields := make([]string, 0, 19)
 	if m.client_id != nil {
 		fields = append(fields, authcode.FieldClientID)
 	}
@@ -1027,6 +1064,9 @@ func (m *AuthCodeMutation) Fields() []string {
 	if m.resource != nil {
 		fields = append(fields, authcode.FieldResource)
 	}
+	if m.client_source != nil {
+		fields = append(fields, authcode.FieldClientSource)
+	}
 	return fields
 }
 
@@ -1071,6 +1111,8 @@ func (m *AuthCodeMutation) Field(name string) (ent.Value, bool) {
 		return m.SessionID()
 	case authcode.FieldResource:
 		return m.Resource()
+	case authcode.FieldClientSource:
+		return m.ClientSource()
 	}
 	return nil, false
 }
@@ -1116,6 +1158,8 @@ func (m *AuthCodeMutation) OldField(ctx context.Context, name string) (ent.Value
 		return m.OldSessionID(ctx)
 	case authcode.FieldResource:
 		return m.OldResource(ctx)
+	case authcode.FieldClientSource:
+		return m.OldClientSource(ctx)
 	}
 	return nil, fmt.Errorf("unknown AuthCode field %s", name)
 }
@@ -1250,6 +1294,13 @@ func (m *AuthCodeMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetResource(v)
+		return nil
+	case authcode.FieldClientSource:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetClientSource(v)
 		return nil
 	}
 	return fmt.Errorf("unknown AuthCode field %s", name)
@@ -1387,6 +1438,9 @@ func (m *AuthCodeMutation) ResetField(name string) error {
 	case authcode.FieldResource:
 		m.ResetResource()
 		return nil
+	case authcode.FieldClientSource:
+		m.ResetClientSource()
+		return nil
 	}
 	return fmt.Errorf("unknown AuthCode field %s", name)
 }
@@ -1475,6 +1529,7 @@ type AuthRequestMutation struct {
 	addmax_age                *int
 	auth_time                 *time.Time
 	resource                  *string
+	client_source             *string
 	clearedFields             map[string]struct{}
 	done                      bool
 	oldValue                  func(context.Context) (*AuthRequest, error)
@@ -2667,6 +2722,42 @@ func (m *AuthRequestMutation) ResetResource() {
 	m.resource = nil
 }
 
+// SetClientSource sets the "client_source" field.
+func (m *AuthRequestMutation) SetClientSource(s string) {
+	m.client_source = &s
+}
+
+// ClientSource returns the value of the "client_source" field in the mutation.
+func (m *AuthRequestMutation) ClientSource() (r string, exists bool) {
+	v := m.client_source
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldClientSource returns the old "client_source" field's value of the AuthRequest entity.
+// If the AuthRequest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AuthRequestMutation) OldClientSource(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldClientSource is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldClientSource requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldClientSource: %w", err)
+	}
+	return oldValue.ClientSource, nil
+}
+
+// ResetClientSource resets all changes to the "client_source" field.
+func (m *AuthRequestMutation) ResetClientSource() {
+	m.client_source = nil
+}
+
 // Where appends a list predicates to the AuthRequestMutation builder.
 func (m *AuthRequestMutation) Where(ps ...predicate.AuthRequest) {
 	m.predicates = append(m.predicates, ps...)
@@ -2701,7 +2792,7 @@ func (m *AuthRequestMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *AuthRequestMutation) Fields() []string {
-	fields := make([]string, 0, 26)
+	fields := make([]string, 0, 27)
 	if m.client_id != nil {
 		fields = append(fields, authrequest.FieldClientID)
 	}
@@ -2780,6 +2871,9 @@ func (m *AuthRequestMutation) Fields() []string {
 	if m.resource != nil {
 		fields = append(fields, authrequest.FieldResource)
 	}
+	if m.client_source != nil {
+		fields = append(fields, authrequest.FieldClientSource)
+	}
 	return fields
 }
 
@@ -2840,6 +2934,8 @@ func (m *AuthRequestMutation) Field(name string) (ent.Value, bool) {
 		return m.AuthTime()
 	case authrequest.FieldResource:
 		return m.Resource()
+	case authrequest.FieldClientSource:
+		return m.ClientSource()
 	}
 	return nil, false
 }
@@ -2901,6 +2997,8 @@ func (m *AuthRequestMutation) OldField(ctx context.Context, name string) (ent.Va
 		return m.OldAuthTime(ctx)
 	case authrequest.FieldResource:
 		return m.OldResource(ctx)
+	case authrequest.FieldClientSource:
+		return m.OldClientSource(ctx)
 	}
 	return nil, fmt.Errorf("unknown AuthRequest field %s", name)
 }
@@ -3092,6 +3190,13 @@ func (m *AuthRequestMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetResource(v)
 		return nil
+	case authrequest.FieldClientSource:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetClientSource(v)
+		return nil
 	}
 	return fmt.Errorf("unknown AuthRequest field %s", name)
 }
@@ -3272,6 +3377,9 @@ func (m *AuthRequestMutation) ResetField(name string) error {
 		return nil
 	case authrequest.FieldResource:
 		m.ResetResource()
+		return nil
+	case authrequest.FieldClientSource:
+		m.ResetClientSource()
 		return nil
 	}
 	return fmt.Errorf("unknown AuthRequest field %s", name)
@@ -10408,6 +10516,7 @@ type RefreshTokenMutation struct {
 	token                     *string
 	obsolete_token            *string
 	resource                  *string
+	client_source             *string
 	created_at                *time.Time
 	last_used                 *time.Time
 	clearedFields             map[string]struct{}
@@ -11095,6 +11204,42 @@ func (m *RefreshTokenMutation) ResetResource() {
 	m.resource = nil
 }
 
+// SetClientSource sets the "client_source" field.
+func (m *RefreshTokenMutation) SetClientSource(s string) {
+	m.client_source = &s
+}
+
+// ClientSource returns the value of the "client_source" field in the mutation.
+func (m *RefreshTokenMutation) ClientSource() (r string, exists bool) {
+	v := m.client_source
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldClientSource returns the old "client_source" field's value of the RefreshToken entity.
+// If the RefreshToken object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *RefreshTokenMutation) OldClientSource(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldClientSource is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldClientSource requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldClientSource: %w", err)
+	}
+	return oldValue.ClientSource, nil
+}
+
+// ResetClientSource resets all changes to the "client_source" field.
+func (m *RefreshTokenMutation) ResetClientSource() {
+	m.client_source = nil
+}
+
 // SetCreatedAt sets the "created_at" field.
 func (m *RefreshTokenMutation) SetCreatedAt(t time.Time) {
 	m.created_at = &t
@@ -11201,7 +11346,7 @@ func (m *RefreshTokenMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *RefreshTokenMutation) Fields() []string {
-	fields := make([]string, 0, 16)
+	fields := make([]string, 0, 17)
 	if m.client_id != nil {
 		fields = append(fields, refreshtoken.FieldClientID)
 	}
@@ -11243,6 +11388,9 @@ func (m *RefreshTokenMutation) Fields() []string {
 	}
 	if m.resource != nil {
 		fields = append(fields, refreshtoken.FieldResource)
+	}
+	if m.client_source != nil {
+		fields = append(fields, refreshtoken.FieldClientSource)
 	}
 	if m.created_at != nil {
 		fields = append(fields, refreshtoken.FieldCreatedAt)
@@ -11286,6 +11434,8 @@ func (m *RefreshTokenMutation) Field(name string) (ent.Value, bool) {
 		return m.ObsoleteToken()
 	case refreshtoken.FieldResource:
 		return m.Resource()
+	case refreshtoken.FieldClientSource:
+		return m.ClientSource()
 	case refreshtoken.FieldCreatedAt:
 		return m.CreatedAt()
 	case refreshtoken.FieldLastUsed:
@@ -11327,6 +11477,8 @@ func (m *RefreshTokenMutation) OldField(ctx context.Context, name string) (ent.V
 		return m.OldObsoleteToken(ctx)
 	case refreshtoken.FieldResource:
 		return m.OldResource(ctx)
+	case refreshtoken.FieldClientSource:
+		return m.OldClientSource(ctx)
 	case refreshtoken.FieldCreatedAt:
 		return m.OldCreatedAt(ctx)
 	case refreshtoken.FieldLastUsed:
@@ -11437,6 +11589,13 @@ func (m *RefreshTokenMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetResource(v)
+		return nil
+	case refreshtoken.FieldClientSource:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetClientSource(v)
 		return nil
 	case refreshtoken.FieldCreatedAt:
 		v, ok := value.(time.Time)
@@ -11563,6 +11722,9 @@ func (m *RefreshTokenMutation) ResetField(name string) error {
 		return nil
 	case refreshtoken.FieldResource:
 		m.ResetResource()
+		return nil
+	case refreshtoken.FieldClientSource:
+		m.ResetClientSource()
 		return nil
 	case refreshtoken.FieldCreatedAt:
 		m.ResetCreatedAt()

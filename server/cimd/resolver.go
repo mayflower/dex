@@ -36,14 +36,13 @@ const (
 	DefaultCapacityWait               = time.Second
 )
 
-// DefaultGrantTypes is empty: a metadata client may use a grant only when the
-// resolver's Policy names it. Authorization codes and refresh tokens are bound
-// to a client ID only, so a metadata client could otherwise redeem those of a
-// deleted registered client with the same URL. The interactive flow (#21)
-// binds the client's provenance to what it issues before it enables
-// authorization_code and refresh_token here.
+// DefaultGrantTypes are the grants a metadata client may use unless the
+// resolver's Policy says otherwise: the interactive code flow and refresh.
+// Codes and refresh tokens record the source of the client they were issued
+// to, so a metadata client never redeems those of a registered client with the
+// same identifier, or the other way round.
 var (
-	DefaultGrantTypes    = []string{}
+	DefaultGrantTypes    = []string{"authorization_code", "refresh_token"}
 	DefaultResponseTypes = []string{"code"}
 )
 
@@ -235,15 +234,21 @@ func (r *Resolver) refresh(ctx context.Context, clientID string) (clientlookup.C
 			return prev.cached(true), nil
 		}
 		delete(r.entries, clientID)
+		if prev != nil && errors.As(err, &lerr) {
+			changed := *lerr
+			changed.Changed = true
+			return clientlookup.Client{}, &changed
+		}
 		return clientlookup.Client{}, err
 	}
 
 	client.Provenance = clientlookup.Provenance{
-		Source:    clientlookup.SourceMetadataDocument,
-		URL:       clientID,
-		FetchedAt: now,
-		ExpiresAt: now.Add(ttl),
-		Digest:    dig,
+		Source:        clientlookup.SourceMetadataDocument,
+		URL:           clientID,
+		FetchedAt:     now,
+		ExpiresAt:     now.Add(ttl),
+		Digest:        dig,
+		ConsentDigest: client.Provenance.ConsentDigest,
 	}
 	if prev != nil && prev.digest != dig {
 		client.Provenance.Changed = true

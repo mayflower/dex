@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/dexidp/dex/server/audit"
+	"github.com/dexidp/dex/server/clientlookup"
 	"github.com/dexidp/dex/server/connectors"
 	"github.com/dexidp/dex/server/lifecycle"
 	"github.com/dexidp/dex/server/oauth2"
@@ -57,6 +58,9 @@ type Handler struct {
 	// Lifecycle refuses the response for disabled authorizations. Nil checks
 	// nothing.
 	Lifecycle *lifecycle.Checker
+	// Clients is the shared client lookup (registered and metadata-document
+	// clients). Nil resolves registered clients only.
+	Clients *clientlookup.Lookup
 }
 
 // Mount registers the login routes. The /auth endpoint is both the entry

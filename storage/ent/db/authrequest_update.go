@@ -406,6 +406,20 @@ func (_u *AuthRequestUpdate) SetNillableResource(v *string) *AuthRequestUpdate {
 	return _u
 }
 
+// SetClientSource sets the "client_source" field.
+func (_u *AuthRequestUpdate) SetClientSource(v string) *AuthRequestUpdate {
+	_u.mutation.SetClientSource(v)
+	return _u
+}
+
+// SetNillableClientSource sets the "client_source" field if the given value is not nil.
+func (_u *AuthRequestUpdate) SetNillableClientSource(v *string) *AuthRequestUpdate {
+	if v != nil {
+		_u.SetClientSource(*v)
+	}
+	return _u
+}
+
 // Mutation returns the AuthRequestMutation object of the builder.
 func (_u *AuthRequestUpdate) Mutation() *AuthRequestMutation {
 	return _u.mutation
@@ -560,6 +574,9 @@ func (_u *AuthRequestUpdate) sqlSave(ctx context.Context) (_node int, err error)
 	}
 	if value, ok := _u.mutation.Resource(); ok {
 		_spec.SetField(authrequest.FieldResource, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.ClientSource(); ok {
+		_spec.SetField(authrequest.FieldClientSource, field.TypeString, value)
 	}
 	if _node, err = sqlgraph.UpdateNodes(ctx, _u.driver, _spec); err != nil {
 		if _, ok := err.(*sqlgraph.NotFoundError); ok {
@@ -958,6 +975,20 @@ func (_u *AuthRequestUpdateOne) SetNillableResource(v *string) *AuthRequestUpdat
 	return _u
 }
 
+// SetClientSource sets the "client_source" field.
+func (_u *AuthRequestUpdateOne) SetClientSource(v string) *AuthRequestUpdateOne {
+	_u.mutation.SetClientSource(v)
+	return _u
+}
+
+// SetNillableClientSource sets the "client_source" field if the given value is not nil.
+func (_u *AuthRequestUpdateOne) SetNillableClientSource(v *string) *AuthRequestUpdateOne {
+	if v != nil {
+		_u.SetClientSource(*v)
+	}
+	return _u
+}
+
 // Mutation returns the AuthRequestMutation object of the builder.
 func (_u *AuthRequestUpdateOne) Mutation() *AuthRequestMutation {
 	return _u.mutation
@@ -1142,6 +1173,9 @@ func (_u *AuthRequestUpdateOne) sqlSave(ctx context.Context) (_node *AuthRequest
 	}
 	if value, ok := _u.mutation.Resource(); ok {
 		_spec.SetField(authrequest.FieldResource, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.ClientSource(); ok {
+		_spec.SetField(authrequest.FieldClientSource, field.TypeString, value)
 	}
 	_node = &AuthRequest{config: _u.config}
 	_spec.Assign = _node.assignValues

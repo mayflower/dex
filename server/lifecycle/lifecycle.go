@@ -299,3 +299,21 @@ func (c *Checker) write(ctx context.Context, target storage.AuthorizationTarget,
 	}
 	return storage.AuthorizationControl{}, errors.New("authorization control update conflict")
 }
+
+// ReasonIssued is the reason of an inert control that records that a client
+// was issued grants (see RecordIssued).
+const ReasonIssued = "grants issued"
+
+// RecordIssued makes sure a control exists for target, so that a later
+// decision can tell whether anything was issued to it. A new control is
+// inert: not disabled, no revocation. An existing control is left as it is.
+func RecordIssued(ctx context.Context, st storage.Storage, target storage.AuthorizationTarget, now time.Time) error {
+	if _, err := st.GetAuthorizationControl(ctx, target.ID()); err == nil || !errors.Is(err, storage.ErrNotFound) {
+		return err
+	}
+	err := st.CreateAuthorizationControl(ctx, storage.AuthorizationControl{ID: target.ID(), Target: target, Reason: ReasonIssued, UpdatedAt: now.UTC()})
+	if errors.Is(err, storage.ErrAlreadyExists) {
+		return nil
+	}
+	return err
+}

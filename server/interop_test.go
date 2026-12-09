@@ -367,7 +367,9 @@ func (rt *replicaTransport) RoundTrip(req *http.Request) (*http.Response, error)
 	rt.next++
 	rr := httptest.NewRecorder()
 	h.ServeHTTP(rr, req)
-	return rr.Result(), nil
+	resp := rr.Result()
+	resp.Request = req
+	return resp, nil
 }
 
 // sharedStorage returns production-like shared persistence (etcd, in its own

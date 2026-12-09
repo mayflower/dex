@@ -81,6 +81,10 @@ func (RefreshToken) Fields() []ent.Field {
 		field.Text("resource").
 			SchemaType(textSchema).
 			Default(""),
+		// Where the client was resolved from; empty for registered clients.
+		field.Text("client_source").
+			SchemaType(textSchema).
+			Default(""),
 
 		field.Time("created_at").
 			SchemaType(timeSchema).

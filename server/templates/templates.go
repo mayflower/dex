@@ -362,7 +362,20 @@ type ApprovalResource struct {
 // Approval renders the consent screen. scopes are identity scopes, shown with
 // their descriptions; resource, when set, lists the API and its requested
 // permissions.
-func (t *Templates) Approval(r *http.Request, w http.ResponseWriter, authReqID, username, clientName string, scopes []string, resource *ApprovalResource) error {
+// ApprovalClient describes a client that is not registered with Dex but
+// identified by a Client ID Metadata Document: the user decides on its
+// identifier's host and where the result is sent, not on the name the
+// document declares.
+type ApprovalClient struct {
+	// Host is the host of the client identifier URL.
+	Host string
+	// RedirectHost is the host the authorization response is sent to.
+	RedirectHost string
+	// DeclaredName is the document's client_name: display data only.
+	DeclaredName string
+}
+
+func (t *Templates) Approval(r *http.Request, w http.ResponseWriter, authReqID, username, clientName string, scopes []string, resource *ApprovalResource, metadataClient *ApprovalClient) error {
 	accesses := []string{}
 	for _, scope := range scopes {
 		access, ok := scopeDescriptions[scope]
@@ -371,14 +384,19 @@ func (t *Templates) Approval(r *http.Request, w http.ResponseWriter, authReqID, 
 		}
 	}
 	sort.Strings(accesses)
+	if metadataClient != nil {
+		// The page names the client by its identifier's host.
+		clientName = metadataClient.Host
+	}
 	data := struct {
-		User      string
-		Client    string
-		AuthReqID string
-		Scopes    []string
-		Resource  *ApprovalResource
-		ReqPath   string
-	}{username, clientName, authReqID, accesses, resource, r.URL.Path}
+		User           string
+		Client         string
+		AuthReqID      string
+		Scopes         []string
+		Resource       *ApprovalResource
+		MetadataClient *ApprovalClient
+		ReqPath        string
+	}{username, clientName, authReqID, accesses, resource, metadataClient, r.URL.Path}
 	return renderTemplate(w, t.approvalTmpl, data)
 }
 

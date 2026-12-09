@@ -308,11 +308,20 @@ func TestResolveDocument(t *testing.T) {
 		})
 	}
 
-	t.Run("the default policy allows no grant", func(t *testing.T) {
-		f.serve(t, "/default-policy", publicDoc())
+	t.Run("the default policy allows the code flow and refresh", func(t *testing.T) {
+		doc := publicDoc()
+		doc["grant_types"] = []string{"authorization_code", "refresh_token"}
+		f.serve(t, "/default-policy", doc)
 		r2, _ := newResolver(t, f)
 		r2.Policy = Policy{}
-		_, err := r2.Resolve(ctx, f.url("/default-policy"))
+		c, err := r2.Resolve(ctx, f.url("/default-policy"))
+		require.NoError(t, err)
+		require.ElementsMatch(t, []string{"authorization_code", "refresh_token"}, c.Restrictions.GrantTypes)
+
+		doc = publicDoc()
+		doc["grant_types"] = []string{"client_credentials"}
+		f.serve(t, "/default-policy-cc", doc)
+		_, err = r2.Resolve(ctx, f.url("/default-policy-cc"))
 		requireTerminal(t, err, ReasonUnsupportedTypes)
 	})
 
