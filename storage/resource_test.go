@@ -49,6 +49,71 @@ func TestResourceValidate(t *testing.T) {
 	}
 }
 
+func TestResourceTokenExchangeValidate(t *testing.T) {
+	valid := func() Resource {
+		return Resource{
+			ID: "https://ledger.example.com/api", Scopes: []string{"ledger.read", "ledger.write"},
+			Grants: []ResourceGrant{{
+				ClientID: "gateway", GrantTypes: []string{TokenExchangeGrantType}, Scopes: []string{"ledger.read"},
+				TokenExchange: []TokenExchangeSource{
+					{Resource: "https://frontend.example.com/api", ScopeMappings: []TokenExchangeScopeMapping{{Source: "fe.orders", Target: []string{"ledger.read"}}}},
+					{ConnectorID: "corp", Audiences: []string{"gateway-upstream"}, Scopes: []string{"ledger.read"}},
+				},
+			}},
+		}
+	}
+	require.NoError(t, valid().Validate())
+	src := func(r *Resource, i int) *TokenExchangeSource { return &r.Grants[0].TokenExchange[i] }
+
+	cases := map[string]func(r *Resource){
+		"exchange grant without sources":    func(r *Resource) { r.Grants[0].TokenExchange = nil },
+		"sources without the exchange type": func(r *Resource) { r.Grants[0].GrantTypes = []string{"client_credentials"} },
+		"neither resource nor connector":    func(r *Resource) { src(r, 0).Resource = "" },
+		"both resource and connector":       func(r *Resource) { src(r, 0).ConnectorID = "corp2" },
+		"invalid source resource":           func(r *Resource) { src(r, 0).Resource = "/relative" },
+		"duplicate source resource":         func(r *Resource) { r.Grants[0].TokenExchange = append(r.Grants[0].TokenExchange, *src(r, 0)) },
+		"resource source without mappings":  func(r *Resource) { src(r, 0).ScopeMappings = nil },
+		"resource source with audiences":    func(r *Resource) { src(r, 0).Audiences = []string{"x"} },
+		"resource source with flat scopes":  func(r *Resource) { src(r, 0).Scopes = []string{"ledger.read"} },
+		"invalid source scope":              func(r *Resource) { src(r, 0).ScopeMappings[0].Source = "a b" },
+		"duplicate source scope": func(r *Resource) {
+			src(r, 0).ScopeMappings = append(src(r, 0).ScopeMappings, src(r, 0).ScopeMappings[0])
+		},
+		"mapping to nothing":               func(r *Resource) { src(r, 0).ScopeMappings[0].Target = nil },
+		"mapping beyond the grant":         func(r *Resource) { src(r, 0).ScopeMappings[0].Target = []string{"ledger.write"} },
+		"connector without audiences":      func(r *Resource) { src(r, 1).Audiences = nil },
+		"connector with wildcard audience": func(r *Resource) { src(r, 1).Audiences = []string{"*"} },
+		"connector with empty audience":    func(r *Resource) { src(r, 1).Audiences = []string{""} },
+		"connector without scopes":         func(r *Resource) { src(r, 1).Scopes = nil },
+		"connector scope beyond the grant": func(r *Resource) { src(r, 1).Scopes = []string{"ledger.write"} },
+		"connector with mappings":          func(r *Resource) { src(r, 1).ScopeMappings = src(r, 0).ScopeMappings },
+		"duplicate connector":              func(r *Resource) { r.Grants[0].TokenExchange = append(r.Grants[0].TokenExchange, *src(r, 1)) },
+	}
+	for name, mutate := range cases {
+		t.Run(name, func(t *testing.T) {
+			r := valid()
+			r.Grants[0].TokenExchange = append([]TokenExchangeSource(nil), r.Grants[0].TokenExchange...)
+			for i := range r.Grants[0].TokenExchange {
+				r.Grants[0].TokenExchange[i].ScopeMappings = append([]TokenExchangeScopeMapping(nil), r.Grants[0].TokenExchange[i].ScopeMappings...)
+			}
+			mutate(&r)
+			require.Error(t, r.Validate())
+		})
+	}
+
+	g := valid().Grants[0]
+	s, ok := g.ExchangeSource("https://frontend.example.com/api", "")
+	require.True(t, ok)
+	require.Equal(t, "fe.orders", s.ScopeMappings[0].Source)
+	s, ok = g.ExchangeSource("", "corp")
+	require.True(t, ok)
+	require.Equal(t, []string{"gateway-upstream"}, s.Audiences)
+	for _, c := range [][2]string{{"https://other.example.com", ""}, {"", "other"}, {"", ""}} {
+		_, ok := g.ExchangeSource(c[0], c[1])
+		require.False(t, ok, c)
+	}
+}
+
 func TestResourceGrantIsDefaultDeny(t *testing.T) {
 	r := Resource{ID: "https://api.example.com", Scopes: []string{"x"}, Grants: []ResourceGrant{{ClientID: "svc", GrantTypes: []string{"client_credentials"}, Scopes: []string{"x"}}}}
 	_, ok := r.Grant("svc", "client_credentials")

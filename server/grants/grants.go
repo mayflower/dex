@@ -13,6 +13,7 @@ import (
 	"github.com/dexidp/dex/connector"
 	"github.com/dexidp/dex/server/audit"
 	"github.com/dexidp/dex/server/clientauth"
+	"github.com/dexidp/dex/server/clientlookup"
 	"github.com/dexidp/dex/server/connectors"
 	"github.com/dexidp/dex/server/internal"
 	"github.com/dexidp/dex/server/lifecycle"
@@ -57,11 +58,16 @@ type Request struct {
 	RequestedTokenType string
 	Audience           []string
 	Resource           []string
+	ActorToken         string
+	ActorTokenType     string
 
 	// refresh holds the refresh token the refresh grant looks up while resolving
 	// the connector, so it is fetched and decoded once and reused in Authorize.
 	refresh   *storage.RefreshToken
 	refreshID *internal.RefreshToken
+	// exchangeSubject is the verified Dex access token a resource token
+	// exchange presents, verified once while resolving the connector.
+	exchangeSubject *tokens.APIAccessTokenClaims
 
 	// ClientAuth is the outcome of the shared client-authentication phase. It is
 	// the zero Result for a grant that does not authenticate the client.
@@ -99,6 +105,8 @@ func parseRequest(r *http.Request) (*Request, *oauth2.Error) {
 		RequestedTokenType: r.PostFormValue("requested_token_type"),
 		Audience:           r.PostForm["audience"],
 		Resource:           r.PostForm["resource"],
+		ActorToken:         r.PostFormValue("actor_token"),
+		ActorTokenType:     r.PostFormValue("actor_token_type"),
 	}
 
 	var oerr *oauth2.Error
@@ -249,7 +257,7 @@ func (h *Handler) Mount(m router.Mux) {
 	h.register(h.SupportedGrantTypes,
 		&clientCredentials{issuer: h.Issuer, logger: h.Logger, lifecycle: h.Lifecycle},
 		&password{issuer: h.Issuer, logger: h.Logger, connectorID: h.PasswordConnector, storage: h.Storage, sessionsEnabled: h.SessionsEnabled, now: h.Now, lifecycle: h.Lifecycle},
-		&tokenExchange{issuer: h.Issuer, logger: h.Logger, idJAG: newIDJAG(h.IDJAG, h.Issuer, h.Sessions, h.IDJAGMetrics, h.Logger, h.Lifecycle), lifecycle: h.Lifecycle},
+		&tokenExchange{issuer: h.Issuer, logger: h.Logger, idJAG: newIDJAG(h.IDJAG, h.Issuer, h.Sessions, h.IDJAGMetrics, h.Logger, h.Lifecycle), lifecycle: h.Lifecycle, storage: h.Storage, clients: h.clientLookup(), now: h.Now},
 		&authorizationCode{issuer: h.Issuer, storage: h.Storage, connectors: h.Connectors, now: h.Now, logger: h.Logger, lifecycle: h.Lifecycle, deviceCallback: h.DeviceCallback},
 		&refresh{storage: h.Storage, issuer: h.Issuer, policy: h.RefreshPolicy, sessions: h.Sessions, sessionsEnabled: h.SessionsEnabled, now: h.Now, logger: h.Logger, lifecycle: h.Lifecycle},
 		&deviceCode{issuer: h.Issuer, storage: h.Storage, connectors: h.Connectors, now: h.Now, logger: h.Logger, lifecycle: h.Lifecycle},
@@ -498,6 +506,14 @@ func (h *Handler) resolveConnector(ctx context.Context, connID string, client st
 		return connectors.Connector{}, &oauth2.Error{Type: oauth2.InvalidRequest, Description: "Requested connector does not support this grant type.", Status: http.StatusBadRequest}
 	}
 	return conn, nil
+}
+
+// clientLookup is the shared client lookup of the client authentication.
+func (h *Handler) clientLookup() *clientlookup.Lookup {
+	if h.ClientAuth != nil && h.ClientAuth.Clients != nil {
+		return h.ClientAuth.Clients
+	}
+	return &clientlookup.Lookup{Storage: h.Storage}
 }
 
 func (h *Handler) clientAuthenticator() *clientauth.Authenticator {

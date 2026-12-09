@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"time"
 )
 
 // UserNotInRequiredGroupsError is returned by a connector when a user
@@ -161,6 +162,33 @@ type RefreshConnector interface {
 
 type TokenIdentityConnector interface {
 	TokenIdentity(ctx context.Context, subjectTokenType, subjectToken string) (Identity, error)
+}
+
+// TokenEvidence is an upstream subject token a connector verified for a
+// token exchange: whom it identifies, whom it was issued to, and until when
+// it is valid.
+type TokenEvidence struct {
+	Identity Identity
+	// Audience is the verified token's audience: the relying parties it was
+	// issued to.
+	Audience []string
+	// AuthorizedParty is the token's azp claim: the party it was issued to,
+	// required by OpenID Connect when there are several audiences.
+	AuthorizedParty string
+	// Expiry is when the token expires.
+	Expiry time.Time
+}
+
+// ErrTokenTypeUnsupported is returned by TokenEvidence for a subject token
+// type whose recipient the connector cannot establish.
+var ErrTokenTypeUnsupported = errors.New("the connector cannot verify the recipient of this token type")
+
+// TokenEvidenceConnector verifies an upstream subject token together with
+// its audience and expiry, so that a token issued to another relying party
+// can be refused. Token exchange for API resources accepts identity evidence
+// only from connectors that implement it.
+type TokenEvidenceConnector interface {
+	TokenEvidence(ctx context.Context, subjectTokenType, subjectToken string) (TokenEvidence, error)
 }
 
 // LogoutCallbackConnector is a connector that can initiate upstream logout and

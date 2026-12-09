@@ -182,6 +182,17 @@ web:
 #       - clientID: orders-tv
 #         grantTypes: ["urn:ietf:params:oauth:grant-type:device_code"]
 #         scopes: [orders.read]
+#       # A gateway exchanges tokens it received for another API (RFC 8693);
+#       # each source scope yields only what it is mapped to
+#       # (docs/agent-identity/token-exchange.md).
+#       - clientID: api-gateway
+#         grantTypes: ["urn:ietf:params:oauth:grant-type:token-exchange"]
+#         scopes: [orders.read]
+#         tokenExchange:
+#           - resource: https://shop.example.com/api
+#             scopeMappings:
+#               - source: shop.orders
+#                 target: [orders.read]
 
 # Static clients registered in Dex by default.
 #

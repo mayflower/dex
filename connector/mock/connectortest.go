@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"time"
 
 	"github.com/dexidp/dex/connector"
 )
@@ -41,6 +42,11 @@ type Callback struct {
 	Logger   *slog.Logger
 	// TokenIdentityErr, if set, is returned by TokenIdentity instead of Identity.
 	TokenIdentityErr error
+	// TokenAudience and TokenExpiry are the audience and expiry TokenEvidence
+	// reports for any ID token. A zero TokenExpiry is an hour from now.
+	TokenAudience        []string
+	TokenAuthorizedParty string
+	TokenExpiry          time.Time
 }
 
 // LoginURL returns the URL to redirect the user to login with.
@@ -72,6 +78,23 @@ func (m *Callback) TokenIdentity(ctx context.Context, subjectTokenType, subjectT
 		return connector.Identity{}, m.TokenIdentityErr
 	}
 	return m.Identity, nil
+}
+
+// TokenEvidence returns Identity as verified identity evidence with
+// TokenAudience and TokenExpiry. Like the OIDC connector it accepts ID tokens
+// only.
+func (m *Callback) TokenEvidence(ctx context.Context, subjectTokenType, subjectToken string) (connector.TokenEvidence, error) {
+	if subjectTokenType != "urn:ietf:params:oauth:token-type:id_token" {
+		return connector.TokenEvidence{}, connector.ErrTokenTypeUnsupported
+	}
+	if m.TokenIdentityErr != nil {
+		return connector.TokenEvidence{}, m.TokenIdentityErr
+	}
+	expiry := m.TokenExpiry
+	if expiry.IsZero() {
+		expiry = time.Now().Add(time.Hour)
+	}
+	return connector.TokenEvidence{Identity: m.Identity, Audience: m.TokenAudience, AuthorizedParty: m.TokenAuthorizedParty, Expiry: expiry}, nil
 }
 
 // CallbackConfig holds the configuration parameters for a connector which requires no interaction.

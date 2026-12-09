@@ -611,6 +611,32 @@ message ResourceGrant {
   string client_id = 1;
   repeated string grant_types = 2;
   repeated string scopes = 3;
+  // Subject tokens the client may exchange for the resource (RFC 8693);
+  // required with the token-exchange grant type and allowed only with it.
+  repeated TokenExchangeSource token_exchange = 4;
+}
+
+// TokenExchangeSource is one kind of subject token a client may exchange
+// for a resource. Exactly one of resource and connector_id is set.
+message TokenExchangeSource {
+  // RFC 9068 access tokens Dex issued for this resource; the client is
+  // trusted as their recipient.
+  string resource = 1;
+  // What each scope of such a token yields for the target resource.
+  repeated TokenExchangeScopeMapping scope_mappings = 2;
+  // Identity evidence: an upstream token this connector verifies.
+  string connector_id = 3;
+  // Recipients the upstream token must be issued to.
+  repeated string audiences = 4;
+  // Resource scopes identity evidence from the connector may yield.
+  repeated string scopes = 5;
+}
+
+// TokenExchangeScopeMapping maps a subject token scope to the target
+// resource scopes it yields.
+message TokenExchangeScopeMapping {
+  string source = 1;
+  repeated string target = 2;
 }
 
 // CreateResourceReq is a request to register a resource.

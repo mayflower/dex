@@ -392,6 +392,26 @@ func (h *Handler) introspectAPIAccessToken(ctx context.Context, token string) (*
 	if err := h.current(ctx, lifecycle.Subject{ConnectorID: connID, UserID: userID, ClientID: claims.ClientID}, time.Unix(claims.IssuedAt, 0)); err != nil {
 		return nil, true, err
 	}
+	// A token obtained by token exchange is active only while every token
+	// it was derived from is: retiring the subject token retires what was
+	// exchanged from it.
+	for _, p := range claims.ExchangedFrom {
+		for _, lookup := range []func() error{
+			func() error { _, err := h.Storage.GetResource(ctx, p.Resource); return err },
+			func() error { _, err := h.client(ctx, p.ClientID); return err },
+		} {
+			if err := lookup(); err != nil {
+				if errors.Is(err, storage.ErrNotFound) {
+					return nil, true, newIntrospectInactiveTokenError()
+				}
+				h.Logger.ErrorContext(ctx, "introspection: storage lookup failed", "err", err)
+				return nil, true, newIntrospectInternalServerError()
+			}
+		}
+		if err := h.current(ctx, lifecycle.Subject{ConnectorID: connID, UserID: userID, ClientID: p.ClientID}, time.Unix(p.IssuedAt, 0)); err != nil {
+			return nil, true, err
+		}
+	}
 	return &Introspection{
 		Active:     true,
 		Scope:      claims.Scope,

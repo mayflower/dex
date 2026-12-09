@@ -125,12 +125,13 @@ One check, `server/lifecycle.Checker`, runs on every path:
 | `client_credentials` | new authority; the client is the principal | — |
 | Password grant | new authority | — |
 | Token exchange (ordinary) | new authority | — |
+| Token exchange for a resource | existing credential (a Dex subject access token must still be active), then new authority for the subject and the exchanging client | access token `iat` |
 | Token exchange to ID-JAG | existing credential (the subject ID token) | ID token `iat` |
 | Introspection: refresh tokens, access tokens, resource access tokens, workload (`client_credentials`) tokens | existing credential; a denied token is `{"active": false}` | `CreatedAt` / `iat` |
 | UserInfo | existing credential; a denied token is `401 invalid_token` | `iat` |
 
 **Verified-principal contract.** Assertion grants that #10 (external
-ID-JAG), #11 (WAG), #12 and #23 (delegated exchange) add must call:
+ID-JAG), #11 (WAG), #12 (delegated exchange; #23 resource exchange refuses actor tokens until then) add must call:
 
 ```go
 lc.Authorize(ctx, lifecycle.FromPrincipal(verified.Principal, client.ID))

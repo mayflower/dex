@@ -954,6 +954,34 @@ func TestTokenIdentity(t *testing.T) {
 	}
 }
 
+// TestTokenEvidence: an upstream ID token is verified with its audience and
+// expiry, for the server to match against trusted recipients; an access
+// token's recipient cannot be established.
+func TestTokenEvidence(t *testing.T) {
+	ctx := t.Context()
+	testServer, err := setupServer(map[string]any{"sub": "subvalue", "name": "namevalue", "azp": "clientID"}, true)
+	require.NoError(t, err)
+	conn, err := newConnector(Config{Issuer: testServer.URL, Scopes: []string{"openid"}, GetUserInfo: true})
+	require.NoError(t, err)
+	res, err := http.Get(testServer.URL + "/token")
+	require.NoError(t, err)
+	defer res.Body.Close()
+	var tokenResponse map[string]any
+	require.NoError(t, json.NewDecoder(res.Body).Decode(&tokenResponse))
+
+	evidence, err := conn.TokenEvidence(ctx, "urn:ietf:params:oauth:token-type:id_token", tokenResponse["id_token"].(string))
+	require.NoError(t, err)
+	require.Equal(t, "subvalue", evidence.Identity.UserID)
+	require.Equal(t, []string{"clientID"}, evidence.Audience)
+	require.Equal(t, "clientID", evidence.AuthorizedParty)
+	require.WithinDuration(t, time.Now().Add(time.Hour), evidence.Expiry, time.Minute)
+
+	_, err = conn.TokenEvidence(ctx, "urn:ietf:params:oauth:token-type:access_token", tokenResponse["access_token"].(string))
+	require.ErrorIs(t, err, connector.ErrTokenTypeUnsupported)
+	_, err = conn.TokenEvidence(ctx, "urn:ietf:params:oauth:token-type:id_token", "not-a-token")
+	require.Error(t, err)
+}
+
 // TestTokenIdentityRootCAsWithOverride is a regression test for the override
 // branch of getProvider dropping the rootCAs-aware HTTP client.
 //

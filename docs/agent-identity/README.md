@@ -19,3 +19,4 @@ and authorization server. The plan and its work packages are tracked in
 | Client ID Metadata Documents: resolver and interactive flow | [#7](https://github.com/mayflower/dex/issues/7), [#21](https://github.com/mayflower/dex/issues/21) | [client-metadata.md](client-metadata.md) |
 | Authorization lifecycle: disablement and revocation | [#8](https://github.com/mayflower/dex/issues/8) | [lifecycle.md](lifecycle.md) |
 | Device authorization bound to the client and API resource | [#22](https://github.com/mayflower/dex/issues/22) | [device-flow.md](device-flow.md) |
+| Token exchange for API resources with explicit ceilings | [#23](https://github.com/mayflower/dex/issues/23) | [token-exchange.md](token-exchange.md) |

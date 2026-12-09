@@ -592,6 +592,31 @@ func (c *oidcConnector) TokenIdentity(ctx context.Context, subjectTokenType, sub
 	return c.createIdentity(ctx, identity, token, exchangeCaller)
 }
 
+// TokenEvidence verifies an upstream ID token for a token exchange and
+// returns its identity with its audience and expiry. Only ID tokens carry a
+// verifiable audience; access tokens (verified through userinfo) are
+// ErrTokenTypeUnsupported.
+func (c *oidcConnector) TokenEvidence(ctx context.Context, subjectTokenType, subjectToken string) (connector.TokenEvidence, error) {
+	if subjectTokenType != "urn:ietf:params:oauth:token-type:id_token" {
+		return connector.TokenEvidence{}, connector.ErrTokenTypeUnsupported
+	}
+	idToken, err := c.exchangeVerifier.Verify(context.WithValue(ctx, oauth2.HTTPClient, c.httpClient), subjectToken)
+	if err != nil {
+		return connector.TokenEvidence{}, verifyError(ctx, "oidc: failed to verify token", err)
+	}
+	var azp struct {
+		AuthorizedParty string `json:"azp"`
+	}
+	if err := idToken.Claims(&azp); err != nil {
+		return connector.TokenEvidence{}, fmt.Errorf("oidc: failed to decode claims: %v", err)
+	}
+	identity, err := c.TokenIdentity(ctx, subjectTokenType, subjectToken)
+	if err != nil {
+		return connector.TokenEvidence{}, err
+	}
+	return connector.TokenEvidence{Identity: identity, Audience: idToken.Audience, AuthorizedParty: azp.AuthorizedParty, Expiry: idToken.Expiry}, nil
+}
+
 // verifyError wraps err from a token verification with msg. A failure to fetch
 // the issuer's signing keys becomes a connector.UpstreamUnavailableError,
 // unless ctx was canceled, because then the request ended and not the upstream.

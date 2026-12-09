@@ -31,6 +31,7 @@ Each grant declares what it requires:
 | `client_credentials` | Authenticated confidential client |
 | `authorization_code`, `refresh_token`, `password`, `token-exchange` | Authenticated confidential client, or an identified public client |
 | ID-JAG issuance (`token-exchange` with `requested_token_type=…id-jag`) | Authenticated confidential client |
+| Resource token exchange (`token-exchange` with `resource`, [token-exchange.md](token-exchange.md)) | Authenticated confidential client |
 | `device_code` polling | Authenticated confidential client, or an identified public client; only the client the device code was issued to ([device-flow.md](device-flow.md)) |
 | `/device/code` | Authenticated confidential client, or an identified public client |
 | Device callback (browser) | No client credentials; the client authenticates when it polls |

@@ -1899,6 +1899,13 @@ func testResourceCRUD(t *testing.T, s storage.Storage) {
 		Grants: []storage.ResourceGrant{
 			{ClientID: "svc-a", GrantTypes: []string{"client_credentials"}, Scopes: []string{"orders.read"}},
 			{ClientID: "svc-b", GrantTypes: []string{"client_credentials"}, Scopes: []string{"orders.read", "orders.write"}},
+			{
+				ClientID: "gateway", GrantTypes: []string{storage.TokenExchangeGrantType}, Scopes: []string{"orders.read"},
+				TokenExchange: []storage.TokenExchangeSource{
+					{Resource: "https://frontend.example.com/api", ScopeMappings: []storage.TokenExchangeScopeMapping{{Source: "fe.orders", Target: []string{"orders.read"}}}},
+					{ConnectorID: "corp", Audiences: []string{"gateway-upstream"}, Scopes: []string{"orders.read"}},
+				},
+			},
 		},
 	}
 	require.NoError(t, r.Validate())

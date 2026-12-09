@@ -9,6 +9,7 @@ import (
 
 	"github.com/dexidp/dex/connector"
 	"github.com/dexidp/dex/server/audit"
+	"github.com/dexidp/dex/server/clientlookup"
 	"github.com/dexidp/dex/server/connectors"
 	"github.com/dexidp/dex/server/lifecycle"
 	"github.com/dexidp/dex/server/oauth2"
@@ -16,17 +17,34 @@ import (
 	"github.com/dexidp/dex/storage"
 )
 
-// tokenExchange serves the RFC 8693 token-exchange grant: a subject token
-// (ID or access token) verified by a connector is exchanged for a new token.
-// Its response carries a single requested token plus issued_token_type, so it
-// builds its own response from the issuer primitives instead of the standard
-// Issue mint.
+// tokenExchange serves the RFC 8693 token-exchange grant. It has three
+// distinct branches, chosen by the request and never tried one after the
+// other:
+//
+//   - ID-JAG issuance (requested_token_type id-jag), see idJAG;
+//   - resource exchange (a resource indicator): a subject token is exchanged
+//     for an RFC 9068 access token for a registered resource, under the
+//     resource grant's explicit exchange sources (see exchangeResource);
+//   - identity exchange (no resource): a subject token verified by a
+//     connector is exchanged for a Dex ID or access token for the client.
+//
+// Its response carries a single requested token plus issued_token_type, so
+// it builds its own response from the issuer primitives instead of the
+// standard Issue mint.
 type tokenExchange struct {
 	issuer *tokens.Issuer
 	logger *slog.Logger
 	idJAG  *idJAG // nil when ID-JAG issuance is disabled
 	// lifecycle checks the exchanged identity's authorization controls.
 	lifecycle *lifecycle.Checker
+	storage   storage.Storage
+	// clients resolves the client a subject access token was issued to.
+	clients *clientlookup.Lookup
+	now     func() time.Time
+}
+
+func (g *tokenExchange) isIDJAG(req *Request) bool {
+	return g.idJAG != nil && req.RequestedTokenType == oauth2.TokenTypeIDJAG
 }
 
 func (g *tokenExchange) GrantType() string {
@@ -44,23 +62,58 @@ func (g *tokenExchange) ScopePolicy() ScopePolicy {
 }
 
 // ResourceMode forwards the resource indicator of an ID-JAG request into the
-// ID-JAG's resource claim, for the resource's own authorization server. Token
-// exchange for Dex tokens cannot issue resource-bound tokens yet.
+// ID-JAG's resource claim, for the resource's own authorization server. Any
+// other request with a resource indicator is a resource exchange: the shared
+// phase authorizes the resource and scopes for the client's token-exchange
+// grant, and exchangeResource narrows them to what the subject token allows.
 func (g *tokenExchange) ResourceMode(req *Request) ResourceMode {
-	if g.idJAG != nil && req.RequestedTokenType == oauth2.TokenTypeIDJAG {
+	if g.isIDJAG(req) {
 		return ResourceForwarded
 	}
-	return ResourceUnsupported
+	return ResourceIssued
 }
 
-// ConnectorID reads the required connector_id parameter (an RFC 8693 extension).
+// ConnectorID reads the connector_id parameter (an RFC 8693 extension). A
+// resource exchange of a Dex access token names no connector: the token is
+// verified here and the connector of its subject is resolved, so the
+// client's allowed connectors and the connector's grant types apply to it as
+// to every other exchange.
 func (g *tokenExchange) ConnectorID(ctx context.Context, req *Request, client storage.Client) (string, *oauth2.Error) {
-	return req.ConnectorID, nil
+	if g.isIDJAG(req) || req.Target == nil {
+		return req.ConnectorID, nil
+	}
+	// Refused before any subject token is looked at, so the endpoint is no
+	// token-validity oracle for unauthenticated clients.
+	if oerr := resourceExchangeClient(req); oerr != nil {
+		return "", oerr
+	}
+	if req.ConnectorID != "" {
+		return req.ConnectorID, nil
+	}
+	claims, oerr := g.verifyAccessSubject(ctx, req)
+	if oerr != nil {
+		return "", oerr
+	}
+	_, connID, err := tokens.ParseSubject(claims.Subject)
+	if err != nil {
+		return "", exchangeInvalid("The subject token is invalid.")
+	}
+	req.exchangeSubject = claims
+	return connID, nil
 }
 
 func (g *tokenExchange) Authorize(ctx context.Context, req *Request, client storage.Client, conn connectors.Connector) (Responder, error) {
-	if g.idJAG != nil && req.RequestedTokenType == oauth2.TokenTypeIDJAG {
+	// Delegation (an actor acting for the subject) is not implemented in
+	// any branch; an actor token is refused rather than ignored, which would
+	// issue a token as if the subject had acted alone.
+	if req.ActorToken != "" || req.ActorTokenType != "" {
+		return nil, &oauth2.Error{Type: oauth2.InvalidRequest, Description: "actor_token is not supported: delegated token exchange is not implemented.", Status: http.StatusBadRequest}
+	}
+	if g.isIDJAG(req) {
 		return g.idJAG.Authorize(ctx, req, client)
+	}
+	if req.Target != nil {
+		return g.exchangeResource(ctx, req, client, conn)
 	}
 
 	switch req.SubjectTokenType {

@@ -14,6 +14,23 @@ func copyResource(r storage.Resource) storage.Resource {
 	for _, g := range r.Grants {
 		g.GrantTypes = slices.Clone(g.GrantTypes)
 		g.Scopes = slices.Clone(g.Scopes)
+		if g.TokenExchange != nil {
+			sources := make([]storage.TokenExchangeSource, 0, len(g.TokenExchange))
+			for _, src := range g.TokenExchange {
+				src.Audiences = slices.Clone(src.Audiences)
+				src.Scopes = slices.Clone(src.Scopes)
+				if src.ScopeMappings != nil {
+					mappings := make([]storage.TokenExchangeScopeMapping, 0, len(src.ScopeMappings))
+					for _, m := range src.ScopeMappings {
+						m.Target = slices.Clone(m.Target)
+						mappings = append(mappings, m)
+					}
+					src.ScopeMappings = mappings
+				}
+				sources = append(sources, src)
+			}
+			g.TokenExchange = sources
+		}
 		grants = append(grants, g)
 	}
 	if r.Grants != nil {

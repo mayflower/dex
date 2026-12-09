@@ -20,7 +20,15 @@ func toAPIResource(r storage.Resource) *api.Resource {
 		AccessTokenLifetimeSeconds: int64(r.AccessTokenLifetime / time.Second),
 	}
 	for _, g := range r.Grants {
-		out.Grants = append(out.Grants, &api.ResourceGrant{ClientId: g.ClientID, GrantTypes: g.GrantTypes, Scopes: g.Scopes})
+		ag := &api.ResourceGrant{ClientId: g.ClientID, GrantTypes: g.GrantTypes, Scopes: g.Scopes}
+		for _, src := range g.TokenExchange {
+			as := &api.TokenExchangeSource{Resource: src.Resource, ConnectorId: src.ConnectorID, Audiences: src.Audiences, Scopes: src.Scopes}
+			for _, m := range src.ScopeMappings {
+				as.ScopeMappings = append(as.ScopeMappings, &api.TokenExchangeScopeMapping{Source: m.Source, Target: m.Target})
+			}
+			ag.TokenExchange = append(ag.TokenExchange, as)
+		}
+		out.Grants = append(out.Grants, ag)
 	}
 	return out
 }
@@ -41,7 +49,21 @@ func fromAPIResource(r *api.Resource) (storage.Resource, error) {
 		if g == nil {
 			return storage.Resource{}, status.Error(codes.InvalidArgument, "empty resource grant")
 		}
-		out.Grants = append(out.Grants, storage.ResourceGrant{ClientID: g.ClientId, GrantTypes: g.GrantTypes, Scopes: g.Scopes})
+		sg := storage.ResourceGrant{ClientID: g.ClientId, GrantTypes: g.GrantTypes, Scopes: g.Scopes}
+		for _, src := range g.TokenExchange {
+			if src == nil {
+				return storage.Resource{}, status.Error(codes.InvalidArgument, "empty token exchange source")
+			}
+			ss := storage.TokenExchangeSource{Resource: src.Resource, ConnectorID: src.ConnectorId, Audiences: src.Audiences, Scopes: src.Scopes}
+			for _, m := range src.ScopeMappings {
+				if m == nil {
+					return storage.Resource{}, status.Error(codes.InvalidArgument, "empty token exchange scope mapping")
+				}
+				ss.ScopeMappings = append(ss.ScopeMappings, storage.TokenExchangeScopeMapping{Source: m.Source, Target: m.Target})
+			}
+			sg.TokenExchange = append(sg.TokenExchange, ss)
+		}
+		out.Grants = append(out.Grants, sg)
 	}
 	if r.AccessTokenLifetimeSeconds < 0 {
 		return storage.Resource{}, status.Error(codes.InvalidArgument, "access_token_lifetime_seconds must not be negative")

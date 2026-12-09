@@ -35,7 +35,7 @@ resources:
     accessTokenLifetime: 5m                  # 1m … 24h; default 10m; independent of expiry.idTokens
     grants:
       - clientID: billing-service            # exactly one client; no wildcards
-        grantTypes: [client_credentials]     # client_credentials, authorization_code, urn:ietf:params:oauth:grant-type:device_code
+        grantTypes: [client_credentials]     # client_credentials, authorization_code, urn:ietf:params:oauth:grant-type:device_code, urn:ietf:params:oauth:grant-type:token-exchange (token-exchange.md)
         scopes: [orders.read]                # subset of the resource's scopes
       - clientID: orders-web                 # a user-facing client, through the code flow
         grantTypes: [authorization_code]
@@ -55,7 +55,8 @@ Validation rejects:
 - identity scopes as resource scopes (`openid`, `profile`, `email`, `groups`,
   `offline_access`, `federated:id`, cross-client scopes);
 - duplicates, wildcard clients, and grant scopes the resource does not define;
-- grant types that cannot issue resource-bound tokens yet;
+- grant types that cannot issue resource-bound tokens;
+- malformed token-exchange sources ([token-exchange.md](token-exchange.md#configuration));
 - lifetimes outside the allowed range.
 
 ## Requesting a token
@@ -84,7 +85,8 @@ authentication:
 | Unknown resource, or no grant for this client and grant type | `invalid_target` (indistinguishable, so resources cannot be enumerated) |
 | No scope, a scope outside the client's grant, or an identity scope | `invalid_scope` |
 | Public client, missing or wrong credentials | `401 invalid_client` |
-| `resource` with a grant that cannot issue resource-bound tokens yet (password, token exchange for Dex tokens) | `invalid_target` |
+| `resource` with a grant that cannot issue resource-bound tokens (password) | `invalid_target` |
+| `resource` with token exchange: exchanged under the grant's explicit exchange sources ([token-exchange.md](token-exchange.md)) | see there |
 | `resource` at `/device/code` without a device-flow grant for the client | `invalid_target` |
 
 Ignoring a resource indicator would issue a token without the audience

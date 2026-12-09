@@ -39,7 +39,23 @@ type APIAuthorization struct {
 	Lifetime time.Duration
 	// AuthTime is when the end user authenticated, zero when no user did.
 	AuthTime time.Time
+	// ExchangedFrom records, for a token obtained by token exchange, the
+	// Dex access tokens it was derived from (see ExchangeProvenance).
+	ExchangedFrom []ExchangeProvenance
 }
+
+// ExchangeProvenance identifies a Dex access token another token was
+// derived from by token exchange: its client, resource and issue time. A
+// derived token is active only while every token it records is: its
+// resource and client exist and no authorization control retired it.
+type ExchangeProvenance struct {
+	ClientID string `json:"client_id"`
+	Resource string `json:"aud"`
+	IssuedAt int64  `json:"iat"`
+}
+
+// MaxExchangeDepth bounds how many exchanges a token may descend from.
+const MaxExchangeDepth = 4
 
 // APIAccessTokenClaims are the claims of an RFC 9068 JWT access token.
 type APIAccessTokenClaims struct {
@@ -52,6 +68,8 @@ type APIAccessTokenClaims struct {
 	IssuedAt int64  `json:"iat"`
 	JWTID    string `json:"jti"`
 	AuthTime int64  `json:"auth_time,omitempty"`
+	// ExchangedFrom is the token's exchange provenance, oldest first.
+	ExchangedFrom []ExchangeProvenance `json:"exchanged_from,omitempty"`
 }
 
 // Scopes returns the granted scopes.
@@ -85,6 +103,10 @@ func (i *Issuer) SignAPIAccessToken(ctx context.Context, a APIAuthorization) (st
 		IssuedAt: now.Unix(),
 		JWTID:    uuid.NewString(),
 	}
+	if len(a.ExchangedFrom) > MaxExchangeDepth {
+		return "", APIAccessTokenClaims{}, errors.New("API access token descends from too many exchanges")
+	}
+	claims.ExchangedFrom = a.ExchangedFrom
 	if !a.AuthTime.IsZero() {
 		claims.AuthTime = a.AuthTime.Unix()
 	}
@@ -174,6 +196,14 @@ func (v *APIAccessTokenValidator) Validate(ctx context.Context, raw, resource st
 	if c.Subject == "" || c.JWTID == "" || c.Expiry == 0 || c.IssuedAt == 0 {
 		return nil, errors.New("missing required claim")
 	}
+	if len(c.ExchangedFrom) > MaxExchangeDepth {
+		return nil, errors.New("malformed exchange provenance")
+	}
+	for _, p := range c.ExchangedFrom {
+		if p.ClientID == "" || p.Resource == "" || p.IssuedAt == 0 {
+			return nil, errors.New("malformed exchange provenance")
+		}
+	}
 	now := time.Now
 	if v.Now != nil {
 		now = v.Now
@@ -210,4 +240,13 @@ func (s *stringOrList) UnmarshalJSON(b []byte) error {
 	}
 	*s = many
 	return nil
+}
+
+// ValidateAPIAccessToken validates an RFC 9068 access token this issuer
+// signed, for any resource, and returns its claims. Token exchange uses it
+// to verify a subject token; tokens of any other kind are
+// ErrNotAPIAccessToken.
+func (i *Issuer) ValidateAPIAccessToken(ctx context.Context, raw string) (*APIAccessTokenClaims, error) {
+	v := &APIAccessTokenValidator{Issuer: i.issuerURL.String(), Keys: &signer.KeySet{Signer: i.signer, AcceptAccessTokens: true}, Now: i.now}
+	return v.Validate(ctx, raw, "")
 }
