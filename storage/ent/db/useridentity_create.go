@@ -114,6 +114,12 @@ func (_c *UserIdentityCreate) SetConsents(v []byte) *UserIdentityCreate {
 	return _c
 }
 
+// SetResourceConsents sets the "resource_consents" field.
+func (_c *UserIdentityCreate) SetResourceConsents(v []byte) *UserIdentityCreate {
+	_c.mutation.SetResourceConsents(v)
+	return _c
+}
+
 // SetMfaSecrets sets the "mfa_secrets" field.
 func (_c *UserIdentityCreate) SetMfaSecrets(v []byte) *UserIdentityCreate {
 	_c.mutation.SetMfaSecrets(v)
@@ -332,6 +338,10 @@ func (_c *UserIdentityCreate) createSpec() (*UserIdentity, *sqlgraph.CreateSpec)
 	if value, ok := _c.mutation.Consents(); ok {
 		_spec.SetField(useridentity.FieldConsents, field.TypeBytes, value)
 		_node.Consents = value
+	}
+	if value, ok := _c.mutation.ResourceConsents(); ok {
+		_spec.SetField(useridentity.FieldResourceConsents, field.TypeBytes, value)
+		_node.ResourceConsents = value
 	}
 	if value, ok := _c.mutation.MfaSecrets(); ok {
 		_spec.SetField(useridentity.FieldMfaSecrets, field.TypeBytes, value)

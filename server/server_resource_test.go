@@ -192,7 +192,7 @@ func TestResourceBoundRejections(t *testing.T) {
 		{"unauthenticated", ccForm(resourceA, "api.read"), "", "", 401, "invalid_client"},
 		{"wrong secret", ccForm(resourceA, "api.read"), "svc", "wrong", 401, "invalid_client"},
 		{"not-yet-supported grant", url.Values{"grant_type": {"refresh_token"}, "refresh_token": {"x"}, "resource": {resourceA}}, "svc", "svc-secret", 400, "invalid_target"},
-		{"not-yet-supported grant: authorization_code", url.Values{"grant_type": {"authorization_code"}, "code": {"x"}, "redirect_uri": {"https://web.example/cb"}, "resource": {resourceA}}, "svc", "svc-secret", 400, "invalid_target"},
+		{"authorization code that does not exist", url.Values{"grant_type": {"authorization_code"}, "code": {"x"}, "redirect_uri": {"https://web.example/cb"}, "resource": {resourceA}}, "svc", "svc-secret", 400, "invalid_grant"},
 		{"token exchange for a Dex token", url.Values{"grant_type": {"urn:ietf:params:oauth:grant-type:token-exchange"}, "subject_token": {"x"}, "subject_token_type": {"urn:ietf:params:oauth:token-type:id_token"}, "connector_id": {"mock"}, "resource": {resourceA}}, "svc", "svc-secret", 400, "invalid_target"},
 	}
 	for _, tc := range cases {
@@ -209,22 +209,13 @@ func TestResourceBoundRejections(t *testing.T) {
 	require.NotEmpty(t, body["id_token"])
 }
 
-func TestResourceIndicatorRejectedForInteractiveFlows(t *testing.T) {
+func TestResourceIndicatorRejectedForDeviceFlow(t *testing.T) {
 	e := newResourceEnv(t)
 	require.NoError(t, e.server.storage.CreateClient(t.Context(), storage.Client{ID: "web", Secret: "web-secret", RedirectURIs: []string{"https://web.example/cb"}}))
-
-	q := url.Values{"client_id": {"web"}, "redirect_uri": {"https://web.example/cb"}, "response_type": {"code"}, "scope": {"openid"}, "state": {"s"}, "resource": {resourceA}}
-	rr := httptest.NewRecorder()
-	e.server.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/auth/mock?"+q.Encode(), nil))
-	require.Equal(t, http.StatusSeeOther, rr.Code, rr.Body.String())
-	loc, err := url.Parse(rr.Header().Get("Location"))
-	require.NoError(t, err)
-	require.Equal(t, "invalid_target", loc.Query().Get("error"))
-
 	form := url.Values{"client_id": {"web"}, "client_secret": {"web-secret"}, "scope": {"openid"}, "resource": {resourceA}}
 	req := httptest.NewRequest(http.MethodPost, "/device/code", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	rr = httptest.NewRecorder()
+	rr := httptest.NewRecorder()
 	e.server.ServeHTTP(rr, req)
 	require.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
 	require.Contains(t, rr.Body.String(), "invalid_target")

@@ -2,6 +2,7 @@ package authflow
 
 import (
 	"context"
+	"net/http"
 	"slices"
 	"strings"
 
@@ -34,4 +35,25 @@ func responseTypesAction(types []string) string {
 	sorted := slices.Clone(types)
 	slices.Sort(sorted)
 	return strings.Join(sorted, "+")
+}
+
+// auditAuthorizeRejected records an authorization request rejected back to the
+// client: the client is only claimed (attempted_client_id), and the resource
+// is recorded only when it is a valid identifier.
+func (h *Handler) auditAuthorizeRejected(ctx context.Context, r *http.Request, err error) {
+	rerr, ok := err.(*redirectedAuthErr)
+	if !ok {
+		return
+	}
+	ev := audit.Event{
+		Operation:         audit.OpAuthorize,
+		Outcome:           audit.Failure,
+		Reason:            rerr.Type,
+		AttemptedClientID: r.Form.Get("client_id"),
+		RequestedScopes:   strings.Fields(r.Form.Get("scope")),
+	}
+	if res := r.Form["resource"]; len(res) == 1 && storage.ValidResourceID(res[0]) {
+		ev.Resource = res[0]
+	}
+	h.Audit.Emit(ctx, ev)
 }

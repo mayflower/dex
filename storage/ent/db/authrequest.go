@@ -67,7 +67,9 @@ type AuthRequest struct {
 	// MaxAge holds the value of the "max_age" field.
 	MaxAge int `json:"max_age,omitempty"`
 	// AuthTime holds the value of the "auth_time" field.
-	AuthTime     time.Time `json:"auth_time,omitempty"`
+	AuthTime time.Time `json:"auth_time,omitempty"`
+	// Resource holds the value of the "resource" field.
+	Resource     string `json:"resource,omitempty"`
 	selectValues sql.SelectValues
 }
 
@@ -82,7 +84,7 @@ func (*AuthRequest) scanValues(columns []string) ([]any, error) {
 			values[i] = new(sql.NullBool)
 		case authrequest.FieldMaxAge:
 			values[i] = new(sql.NullInt64)
-		case authrequest.FieldID, authrequest.FieldClientID, authrequest.FieldRedirectURI, authrequest.FieldNonce, authrequest.FieldState, authrequest.FieldClaimsUserID, authrequest.FieldClaimsUsername, authrequest.FieldClaimsEmail, authrequest.FieldClaimsPreferredUsername, authrequest.FieldConnectorID, authrequest.FieldCodeChallenge, authrequest.FieldCodeChallengeMethod, authrequest.FieldPrompt:
+		case authrequest.FieldID, authrequest.FieldClientID, authrequest.FieldRedirectURI, authrequest.FieldNonce, authrequest.FieldState, authrequest.FieldClaimsUserID, authrequest.FieldClaimsUsername, authrequest.FieldClaimsEmail, authrequest.FieldClaimsPreferredUsername, authrequest.FieldConnectorID, authrequest.FieldCodeChallenge, authrequest.FieldCodeChallengeMethod, authrequest.FieldPrompt, authrequest.FieldResource:
 			values[i] = new(sql.NullString)
 		case authrequest.FieldExpiry, authrequest.FieldAuthTime:
 			values[i] = new(sql.NullTime)
@@ -263,6 +265,12 @@ func (_m *AuthRequest) assignValues(columns []string, values []any) error {
 			} else if value.Valid {
 				_m.AuthTime = value.Time
 			}
+		case authrequest.FieldResource:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field resource", values[i])
+			} else if value.Valid {
+				_m.Resource = value.String
+			}
 		default:
 			_m.selectValues.Set(columns[i], values[i])
 		}
@@ -377,6 +385,9 @@ func (_m *AuthRequest) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("auth_time=")
 	builder.WriteString(_m.AuthTime.Format(time.ANSIC))
+	builder.WriteString(", ")
+	builder.WriteString("resource=")
+	builder.WriteString(_m.Resource)
 	builder.WriteByte(')')
 	return builder.String()
 }

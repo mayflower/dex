@@ -13,7 +13,8 @@ been exercised are listed as **untested**, never as passed.
 - Upstream: [dexidp/dex `c38a23cb`](https://github.com/dexidp/dex/commit/c38a23cb687da4bbd5db3496ecdc521e53821146).
 - Fork changes included: shared client authentication (#18), protected
   introspection (#19), replay protection (#5), audit events (#14), assertion
-  trust (#4), resource-bound client-credentials tokens (#20).
+  trust (#4), resource-bound client-credentials tokens (#20), interactive
+  resource authorization and consent (#2).
 - Independent clients: `golang.org/x/oauth2` v0.38.0 and
   `github.com/coreos/go-oidc/v3` v3.22.0 (pinned in `go.mod`; every run prints
   the versions it used).
@@ -53,6 +54,9 @@ Evidence types:
 | Introspection by an authorized resource server; unauthenticated caller → 401 | RFC 7662 | fixture | single instance | `TestInteropIntrospection` | pass |
 | Resource-bound `client_credentials` token via `resource` parameter, validated locally against discovered JWKS; other resource rejects it; unknown resource → `invalid_target` | RFC 8707, RFC 9068 | independent (x/oauth2/clientcredentials, go-oidc key set) + Dex validator | single instance | `TestInteropResourceClientCredentials` | pass |
 | Resource-bound token: claims, token response and introspection agree; A's caller sees it, B's caller and a client-listing caller do not; userinfo, ID tokens, legacy access tokens and ID-JAGs separated; rejections (unknown resource, unconfigured scope, public/unauthenticated client, multiple resources, unsupported grants and flows) | RFC 8707, RFC 9068, RFC 7662 | Dex | single instance | `server/server_resource_test.go` | pass |
+| Resource-bound token through the authorization code flow with S256 PKCE, without and with `openid`: access token validated locally and by introspection with matching claims; ID token audience stays the client; redemption with another resource, wider scope, wrong verifier, other client or replayed code rejected; policy rechecked at redemption | RFC 6749, RFC 7636, RFC 8707, RFC 9068 | independent (x/oauth2, go-oidc) + Dex validator | single instance | `TestInteropResourceAuthorizationCode` | pass |
+| Consent per client and resource: approval page names the resource; consent reused for the same resource, not for an identically named scope of another resource or for more scope | #2 | independent (x/oauth2) | single instance, sessions enabled | `TestInteropResourceConsent` | pass |
+| Authorize on one replica, redeem on the other: exactly the approved resource and scopes | RFC 8707 | independent (x/oauth2, go-oidc) | two replicas: memory (simulated), Postgres 16, MySQL 8.0, ent (Postgres), etcd 3.5 | `TestInteropResourceAcrossReplicas` | pass |
 | Resource registry round trip | #20 | Dex | memory, SQLite, Postgres 16, MySQL 8.0, ent (SQLite/Postgres/MySQL 8.0), etcd 3.5, Kubernetes (kind) | `storage/conformance` `ResourceCRUD`, `server/apiserver/resources_test.go` | pass |
 | Discovery advertises only served grant types; disabled grant → `unsupported_grant_type`; no capability of unimplemented features | RFC 8414 | independent discovery + fixture probe | all grants / restricted grants | `TestInteropDiscoveryMatchesImplementation` | pass |
 | Per-client `allowedConnectors` | Dex | independent | single instance | `TestInteropUpstreamRestrictions` | pass |
@@ -72,7 +76,7 @@ untested until their issue adds passing rows.
 | --- | --- |
 | Confidential client with `private_key_jwt` (RFC 7523 / RFC 10070) | #6 |
 | MCP client identified by a Client ID Metadata Document (CIMD draft-03) | #7 |
-| Resource-bound tokens from interactive flows; MCP resource enforcing audience, scope and resource | #2, #3 |
+| Resource-bound refresh tokens; MCP resource enforcing audience, scope and resource | #3 |
 | Revocation, expiry and lifecycle of persisted grants and policies | #8 |
 | Dex as enterprise ID-JAG issuer, accepted by an independent resource AS | #9 |
 | Dex as resource AS accepting an external ID-JAG | #10 |

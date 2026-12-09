@@ -15,6 +15,7 @@ import (
 
 	conns "github.com/dexidp/dex/server/connectors"
 	"github.com/dexidp/dex/server/oauth2"
+	"github.com/dexidp/dex/server/resources"
 	"github.com/dexidp/dex/server/signer"
 	"github.com/dexidp/dex/server/tokens"
 	"github.com/dexidp/dex/storage"
@@ -251,11 +252,11 @@ func (h *Handler) parseAuthorizationRequest(r *http.Request) (*storage.AuthReque
 		return nil, "", newredirectedAuthErr(oauth2.RequestNotSupported, "Server does not support request parameter.")
 	}
 
-	// Resource indicators (RFC 8707) are not supported for interactive flows
-	// yet. Ignoring one would issue a token without the audience restriction
-	// the client asked for.
-	if q.Has("resource") {
-		return nil, "", newredirectedAuthErr(oauth2.InvalidTarget, "Resource indicators are not supported for this flow.")
+	// An RFC 8707 resource indicator turns the request into an API
+	// authorization through the code flow (see validateResourceRequest).
+	resource, oerr := resources.ParseIndicator(q["resource"])
+	if oerr != nil {
+		return nil, "", newredirectedAuthErr(oerr.Type, "%s", oerr.Description)
 	}
 
 	if codeChallenge != "" && !slices.Contains(h.PKCE.CodeChallengeMethodsSupported, codeChallengeMethod) {
@@ -281,7 +282,11 @@ func (h *Handler) parseAuthorizationRequest(r *http.Request) (*storage.AuthReque
 		default:
 			peerID, ok := tokens.ParseCrossClientScope(scope)
 			if !ok {
-				unrecognized = append(unrecognized, scope)
+				if resource == "" {
+					unrecognized = append(unrecognized, scope)
+				}
+				// With a resource, other scopes are the resource's API scopes,
+				// checked against its policy below.
 				continue
 			}
 
@@ -294,7 +299,7 @@ func (h *Handler) parseAuthorizationRequest(r *http.Request) (*storage.AuthReque
 			}
 		}
 	}
-	if !hasOpenIDScope {
+	if !hasOpenIDScope && resource == "" {
 		return nil, "", newredirectedAuthErr(oauth2.InvalidScope, `Missing required scope(s) ["openid"].`)
 	}
 	if len(unrecognized) > 0 {
@@ -350,6 +355,12 @@ func (h *Handler) parseAuthorizationRequest(r *http.Request) (*storage.AuthReque
 		}
 	}
 
+	if resource != "" {
+		if oerr := h.validateResourceRequest(ctx, client.ID, resource, scopes, responseTypes, codeChallenge, codeChallengeMethod); oerr != nil {
+			return nil, "", newredirectedAuthErr(oerr.Type, "%s", oerr.Description)
+		}
+	}
+
 	prompt, err := oauth2.ParsePrompt(q.Get("prompt"))
 	if err != nil {
 		return nil, "", newredirectedAuthErr(oauth2.InvalidRequest, "Invalid prompt parameter: %v", err)
@@ -389,6 +400,7 @@ func (h *Handler) parseAuthorizationRequest(r *http.Request) (*storage.AuthReque
 		Scopes:              scopes,
 		RedirectURI:         redirectURI,
 		ResponseTypes:       responseTypes,
+		Resource:            resource,
 		ConnectorID:         connectorID,
 		PKCE: storage.PKCE{
 			CodeChallenge:       codeChallenge,
@@ -396,4 +408,30 @@ func (h *Handler) parseAuthorizationRequest(r *http.Request) (*storage.AuthReque
 		},
 		HMACKey: storage.NewHMACKey(crypto.SHA256),
 	}, idTokenHintSubject, nil
+}
+
+// validateResourceRequest checks an authorization request for an API resource
+// before any user interaction: the shared resource policy must permit the
+// client the requested resource scopes through the code flow. A resource
+// request is a code-flow request with S256 PKCE; identity scopes need openid,
+// and offline_access is refused until resource-bound refresh tokens exist.
+func (h *Handler) validateResourceRequest(ctx context.Context, clientID, resource string, scopes, responseTypes []string, codeChallenge, codeChallengeMethod string) *oauth2.Error {
+	invalid := func(typ, desc string) *oauth2.Error {
+		return &oauth2.Error{Type: typ, Description: desc, Status: http.StatusBadRequest}
+	}
+	if len(responseTypes) != 1 || responseTypes[0] != oauth2.ResponseTypeCode {
+		return invalid(oauth2.InvalidRequest, "Resource indicators require response_type=code.")
+	}
+	if codeChallenge == "" || codeChallengeMethod != oauth2.PKCEMethodS256 {
+		return invalid(oauth2.InvalidRequest, "Resource indicators require PKCE with code_challenge_method=S256.")
+	}
+	identity, resourceScopes := resources.SplitScopes(scopes)
+	if slices.Contains(identity, tokens.ScopeOfflineAccess) {
+		return invalid(oauth2.InvalidScope, "offline_access is not supported for resource requests yet.")
+	}
+	if len(identity) > 0 && !tokens.HasOpenID(identity) {
+		return invalid(oauth2.InvalidScope, "Identity scopes require the openid scope.")
+	}
+	_, oerr := resources.Authorize(ctx, h.Storage, h.Logger, resource, clientID, oauth2.GrantTypeAuthorizationCode, resourceScopes)
+	return oerr
 }

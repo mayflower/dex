@@ -162,6 +162,20 @@ func (_c *AuthCodeCreate) SetNillableSessionID(v *string) *AuthCodeCreate {
 	return _c
 }
 
+// SetResource sets the "resource" field.
+func (_c *AuthCodeCreate) SetResource(v string) *AuthCodeCreate {
+	_c.mutation.SetResource(v)
+	return _c
+}
+
+// SetNillableResource sets the "resource" field if the given value is not nil.
+func (_c *AuthCodeCreate) SetNillableResource(v *string) *AuthCodeCreate {
+	if v != nil {
+		_c.SetResource(*v)
+	}
+	return _c
+}
+
 // SetID sets the "id" field.
 func (_c *AuthCodeCreate) SetID(v string) *AuthCodeCreate {
 	_c.mutation.SetID(v)
@@ -218,6 +232,10 @@ func (_c *AuthCodeCreate) defaults() {
 	if _, ok := _c.mutation.SessionID(); !ok {
 		v := authcode.DefaultSessionID
 		_c.mutation.SetSessionID(v)
+	}
+	if _, ok := _c.mutation.Resource(); !ok {
+		v := authcode.DefaultResource
+		_c.mutation.SetResource(v)
 	}
 }
 
@@ -278,6 +296,9 @@ func (_c *AuthCodeCreate) check() error {
 	}
 	if _, ok := _c.mutation.CodeChallengeMethod(); !ok {
 		return &ValidationError{Name: "code_challenge_method", err: errors.New(`db: missing required field "AuthCode.code_challenge_method"`)}
+	}
+	if _, ok := _c.mutation.Resource(); !ok {
+		return &ValidationError{Name: "resource", err: errors.New(`db: missing required field "AuthCode.resource"`)}
 	}
 	if v, ok := _c.mutation.ID(); ok {
 		if err := authcode.IDValidator(v); err != nil {
@@ -386,6 +407,10 @@ func (_c *AuthCodeCreate) createSpec() (*AuthCode, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.SessionID(); ok {
 		_spec.SetField(authcode.FieldSessionID, field.TypeString, value)
 		_node.SessionID = value
+	}
+	if value, ok := _c.mutation.Resource(); ok {
+		_spec.SetField(authcode.FieldResource, field.TypeString, value)
+		_node.Resource = value
 	}
 	return _node, _spec
 }

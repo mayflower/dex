@@ -302,6 +302,14 @@ func WithEvent(ctx context.Context, ev *Event) context.Context {
 // completed issuance on the event attached to ctx, if there is one. Callers
 // pass only identities verified by a connector, a stored grant or a verified
 // token.
+// RecordResource records the resource a decision concerns on the event
+// carried by ctx, for grants that learn it from a stored artifact.
+func RecordResource(ctx context.Context, resource string) {
+	if ev, ok := ctx.Value(eventKey{}).(*Event); ok && ev != nil {
+		ev.Resource = resource
+	}
+}
+
 func RecordIssuance(ctx context.Context, p Principal, granted []string) {
 	if ev, ok := ctx.Value(eventKey{}).(*Event); ok && ev != nil {
 		ev.Principal = &p

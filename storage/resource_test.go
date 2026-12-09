@@ -34,7 +34,7 @@ func TestResourceValidate(t *testing.T) {
 		"wildcard client":         func(r *Resource) { r.Grants[0].ClientID = "*" },
 		"duplicate client":        func(r *Resource) { r.Grants = append(r.Grants, r.Grants[0]) },
 		"no grant types":          func(r *Resource) { r.Grants[0].GrantTypes = nil },
-		"unsupported grant type":  func(r *Resource) { r.Grants[0].GrantTypes = []string{"authorization_code"} },
+		"unsupported grant type":  func(r *Resource) { r.Grants[0].GrantTypes = []string{"password"} },
 		"duplicate grant type":    func(r *Resource) { r.Grants[0].GrantTypes = []string{"client_credentials", "client_credentials"} },
 		"no scopes":               func(r *Resource) { r.Grants[0].Scopes = nil },
 		"scope not defined":       func(r *Resource) { r.Grants[0].Scopes = []string{"orders.delete"} },

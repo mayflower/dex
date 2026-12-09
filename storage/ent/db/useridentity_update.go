@@ -151,6 +151,18 @@ func (_u *UserIdentityUpdate) SetConsents(v []byte) *UserIdentityUpdate {
 	return _u
 }
 
+// SetResourceConsents sets the "resource_consents" field.
+func (_u *UserIdentityUpdate) SetResourceConsents(v []byte) *UserIdentityUpdate {
+	_u.mutation.SetResourceConsents(v)
+	return _u
+}
+
+// ClearResourceConsents clears the value of the "resource_consents" field.
+func (_u *UserIdentityUpdate) ClearResourceConsents() *UserIdentityUpdate {
+	_u.mutation.ClearResourceConsents()
+	return _u
+}
+
 // SetMfaSecrets sets the "mfa_secrets" field.
 func (_u *UserIdentityUpdate) SetMfaSecrets(v []byte) *UserIdentityUpdate {
 	_u.mutation.SetMfaSecrets(v)
@@ -317,6 +329,12 @@ func (_u *UserIdentityUpdate) sqlSave(ctx context.Context) (_node int, err error
 	if value, ok := _u.mutation.Consents(); ok {
 		_spec.SetField(useridentity.FieldConsents, field.TypeBytes, value)
 	}
+	if value, ok := _u.mutation.ResourceConsents(); ok {
+		_spec.SetField(useridentity.FieldResourceConsents, field.TypeBytes, value)
+	}
+	if _u.mutation.ResourceConsentsCleared() {
+		_spec.ClearField(useridentity.FieldResourceConsents, field.TypeBytes)
+	}
 	if value, ok := _u.mutation.MfaSecrets(); ok {
 		_spec.SetField(useridentity.FieldMfaSecrets, field.TypeBytes, value)
 	}
@@ -480,6 +498,18 @@ func (_u *UserIdentityUpdateOne) ClearClaimsGroups() *UserIdentityUpdateOne {
 // SetConsents sets the "consents" field.
 func (_u *UserIdentityUpdateOne) SetConsents(v []byte) *UserIdentityUpdateOne {
 	_u.mutation.SetConsents(v)
+	return _u
+}
+
+// SetResourceConsents sets the "resource_consents" field.
+func (_u *UserIdentityUpdateOne) SetResourceConsents(v []byte) *UserIdentityUpdateOne {
+	_u.mutation.SetResourceConsents(v)
+	return _u
+}
+
+// ClearResourceConsents clears the value of the "resource_consents" field.
+func (_u *UserIdentityUpdateOne) ClearResourceConsents() *UserIdentityUpdateOne {
+	_u.mutation.ClearResourceConsents()
 	return _u
 }
 
@@ -678,6 +708,12 @@ func (_u *UserIdentityUpdateOne) sqlSave(ctx context.Context) (_node *UserIdenti
 	}
 	if value, ok := _u.mutation.Consents(); ok {
 		_spec.SetField(useridentity.FieldConsents, field.TypeBytes, value)
+	}
+	if value, ok := _u.mutation.ResourceConsents(); ok {
+		_spec.SetField(useridentity.FieldResourceConsents, field.TypeBytes, value)
+	}
+	if _u.mutation.ResourceConsentsCleared() {
+		_spec.ClearField(useridentity.FieldResourceConsents, field.TypeBytes)
 	}
 	if value, ok := _u.mutation.MfaSecrets(); ok {
 		_spec.SetField(useridentity.FieldMfaSecrets, field.TypeBytes, value)

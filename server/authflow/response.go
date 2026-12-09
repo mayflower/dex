@@ -69,6 +69,7 @@ func (h *Handler) writeResponse(w http.ResponseWriter, r *http.Request, authReq 
 		Client:        identifiedClient(authReq),
 		Principal:     &audit.Principal{Subject: authReq.Claims.UserID, Connector: authReq.ConnectorID},
 		GrantedScopes: authReq.Scopes,
+		Resource:      authReq.Resource,
 	})
 
 	// "state" is returned only if the client sent one (RFC 6749 sections
@@ -180,6 +181,7 @@ func (h *Handler) issueCode(ctx context.Context, w http.ResponseWriter, r *http.
 		ConnectorID:   authReq.ConnectorID,
 		Nonce:         authReq.Nonce,
 		Scopes:        authReq.Scopes,
+		Resource:      authReq.Resource,
 		Claims:        authReq.Claims,
 		Expiry:        h.Now().Add(time.Minute * 30),
 		RedirectURI:   authReq.RedirectURI,

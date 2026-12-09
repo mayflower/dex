@@ -41,6 +41,9 @@ func (UserIdentity) Fields() []ent.Field {
 		field.JSON("claims_groups", []string{}).
 			Optional(),
 		field.Bytes("consents"),
+		// JSON-encoded clientID -> resource -> approved scopes.
+		field.Bytes("resource_consents").
+			Optional(),
 		field.Bytes("mfa_secrets").
 			Nillable().
 			Optional(),

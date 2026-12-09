@@ -85,6 +85,9 @@ func (AuthCode) Fields() []ent.Field {
 			SchemaType(textSchema).
 			Default("").
 			Optional(),
+		field.Text("resource").
+			SchemaType(textSchema).
+			Default(""),
 	}
 }
 

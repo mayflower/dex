@@ -104,6 +104,11 @@ func Consents(v []byte) predicate.UserIdentity {
 	return predicate.UserIdentity(sql.FieldEQ(FieldConsents, v))
 }
 
+// ResourceConsents applies equality check predicate on the "resource_consents" field. It's identical to ResourceConsentsEQ.
+func ResourceConsents(v []byte) predicate.UserIdentity {
+	return predicate.UserIdentity(sql.FieldEQ(FieldResourceConsents, v))
+}
+
 // MfaSecrets applies equality check predicate on the "mfa_secrets" field. It's identical to MfaSecretsEQ.
 func MfaSecrets(v []byte) predicate.UserIdentity {
 	return predicate.UserIdentity(sql.FieldEQ(FieldMfaSecrets, v))
@@ -577,6 +582,56 @@ func ConsentsLT(v []byte) predicate.UserIdentity {
 // ConsentsLTE applies the LTE predicate on the "consents" field.
 func ConsentsLTE(v []byte) predicate.UserIdentity {
 	return predicate.UserIdentity(sql.FieldLTE(FieldConsents, v))
+}
+
+// ResourceConsentsEQ applies the EQ predicate on the "resource_consents" field.
+func ResourceConsentsEQ(v []byte) predicate.UserIdentity {
+	return predicate.UserIdentity(sql.FieldEQ(FieldResourceConsents, v))
+}
+
+// ResourceConsentsNEQ applies the NEQ predicate on the "resource_consents" field.
+func ResourceConsentsNEQ(v []byte) predicate.UserIdentity {
+	return predicate.UserIdentity(sql.FieldNEQ(FieldResourceConsents, v))
+}
+
+// ResourceConsentsIn applies the In predicate on the "resource_consents" field.
+func ResourceConsentsIn(vs ...[]byte) predicate.UserIdentity {
+	return predicate.UserIdentity(sql.FieldIn(FieldResourceConsents, vs...))
+}
+
+// ResourceConsentsNotIn applies the NotIn predicate on the "resource_consents" field.
+func ResourceConsentsNotIn(vs ...[]byte) predicate.UserIdentity {
+	return predicate.UserIdentity(sql.FieldNotIn(FieldResourceConsents, vs...))
+}
+
+// ResourceConsentsGT applies the GT predicate on the "resource_consents" field.
+func ResourceConsentsGT(v []byte) predicate.UserIdentity {
+	return predicate.UserIdentity(sql.FieldGT(FieldResourceConsents, v))
+}
+
+// ResourceConsentsGTE applies the GTE predicate on the "resource_consents" field.
+func ResourceConsentsGTE(v []byte) predicate.UserIdentity {
+	return predicate.UserIdentity(sql.FieldGTE(FieldResourceConsents, v))
+}
+
+// ResourceConsentsLT applies the LT predicate on the "resource_consents" field.
+func ResourceConsentsLT(v []byte) predicate.UserIdentity {
+	return predicate.UserIdentity(sql.FieldLT(FieldResourceConsents, v))
+}
+
+// ResourceConsentsLTE applies the LTE predicate on the "resource_consents" field.
+func ResourceConsentsLTE(v []byte) predicate.UserIdentity {
+	return predicate.UserIdentity(sql.FieldLTE(FieldResourceConsents, v))
+}
+
+// ResourceConsentsIsNil applies the IsNil predicate on the "resource_consents" field.
+func ResourceConsentsIsNil() predicate.UserIdentity {
+	return predicate.UserIdentity(sql.FieldIsNull(FieldResourceConsents))
+}
+
+// ResourceConsentsNotNil applies the NotNil predicate on the "resource_consents" field.
+func ResourceConsentsNotNil() predicate.UserIdentity {
+	return predicate.UserIdentity(sql.FieldNotNull(FieldResourceConsents))
 }
 
 // MfaSecretsEQ applies the EQ predicate on the "mfa_secrets" field.

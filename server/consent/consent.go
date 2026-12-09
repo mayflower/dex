@@ -8,6 +8,7 @@ import (
 	"github.com/dexidp/dex/server/audit"
 	"github.com/dexidp/dex/server/internal"
 	"github.com/dexidp/dex/server/oauth2"
+	"github.com/dexidp/dex/server/resources"
 	"github.com/dexidp/dex/server/router"
 	"github.com/dexidp/dex/server/session"
 	"github.com/dexidp/dex/server/templates"
@@ -60,7 +61,17 @@ func Satisfied(ctx context.Context, store storage.Storage, skipApproval bool, au
 		return true
 	}
 	ui, err := store.GetUserIdentity(ctx, authReq.Claims.UserID, authReq.ConnectorID)
-	return err == nil && scopesCoveredByConsent(ui.Consents[authReq.ClientID], authReq.Scopes)
+	if err != nil {
+		return false
+	}
+	if authReq.Resource == "" {
+		return scopesCoveredByConsent(ui.Consents[authReq.ClientID], authReq.Scopes)
+	}
+	// API consent is per client and resource: an identically named scope of
+	// another resource is not covered.
+	identity, resourceScopes := resources.SplitScopes(authReq.Scopes)
+	return scopesCoveredByConsent(ui.Consents[authReq.ClientID], identity) &&
+		scopesCoveredByConsent(ui.ResourceConsents[authReq.ClientID][authReq.Resource], resourceScopes)
 }
 
 func (h *Handler) handleApproval(w http.ResponseWriter, r *http.Request) {
@@ -101,7 +112,20 @@ func (h *Handler) handleApproval(w http.ResponseWriter, r *http.Request) {
 			h.renderError(r, w, http.StatusInternalServerError, "Failed to retrieve client.")
 			return
 		}
-		if err := h.Templates.Approval(r, w, authReq.ID, authReq.Claims.Username, client.Name, authReq.Scopes); err != nil {
+		scopes := authReq.Scopes
+		var api *templates.ApprovalResource
+		if authReq.Resource != "" {
+			resource, err := h.Storage.GetResource(ctx, authReq.Resource)
+			if err != nil {
+				h.Logger.ErrorContext(ctx, "failed to get resource", "resource", authReq.Resource, "err", err)
+				h.renderError(r, w, http.StatusInternalServerError, "Failed to retrieve resource.")
+				return
+			}
+			var resourceScopes []string
+			scopes, resourceScopes = resources.SplitScopes(authReq.Scopes)
+			api = &templates.ApprovalResource{ID: resource.ID, Name: resource.Name, Scopes: resourceScopes}
+		}
+		if err := h.Templates.Approval(r, w, authReq.ID, authReq.Claims.Username, client.Name, scopes, api); err != nil {
 			h.Logger.ErrorContext(ctx, "server template error", "err", err)
 		}
 	case http.MethodPost:
@@ -109,6 +133,7 @@ func (h *Handler) handleApproval(w http.ResponseWriter, r *http.Request) {
 			Operation: audit.OpConsent,
 			Client:    &audit.Client{ID: authReq.ClientID},
 			Principal: &audit.Principal{Subject: authReq.Claims.UserID, Connector: authReq.ConnectorID},
+			Resource:  authReq.Resource,
 		}
 		if r.FormValue("approval") != "approve" {
 			consentEvent.Action, consentEvent.Outcome, consentEvent.Reason = "deny", audit.Failure, audit.ReasonAccessDenied
@@ -124,7 +149,21 @@ func (h *Handler) handleApproval(w http.ResponseWriter, r *http.Request) {
 				if old.Consents == nil {
 					old.Consents = make(map[string][]string)
 				}
-				old.Consents[authReq.ClientID] = authReq.Scopes
+				if authReq.Resource == "" {
+					old.Consents[authReq.ClientID] = authReq.Scopes
+					return old, nil
+				}
+				identity, resourceScopes := resources.SplitScopes(authReq.Scopes)
+				if len(identity) > 0 {
+					old.Consents[authReq.ClientID] = identity
+				}
+				if old.ResourceConsents == nil {
+					old.ResourceConsents = make(map[string]map[string][]string)
+				}
+				if old.ResourceConsents[authReq.ClientID] == nil {
+					old.ResourceConsents[authReq.ClientID] = make(map[string][]string)
+				}
+				old.ResourceConsents[authReq.ClientID][authReq.Resource] = resourceScopes
 				return old, nil
 			}); err != nil {
 				h.Logger.ErrorContext(ctx, "failed to update user identity consents", "err", err)

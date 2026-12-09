@@ -2,13 +2,13 @@ package grants
 
 import (
 	"context"
-	"errors"
+	"log/slog"
 	"net/http"
 	"slices"
-	"time"
 
 	"github.com/dexidp/dex/server/audit"
 	"github.com/dexidp/dex/server/oauth2"
+	"github.com/dexidp/dex/server/resources"
 	"github.com/dexidp/dex/server/tokens"
 	"github.com/dexidp/dex/storage"
 )
@@ -29,6 +29,10 @@ const (
 	// an artifact for another authorization server (the resource claim of an
 	// ID-JAG) and issues no Dex token for it.
 	ResourceForwarded
+	// ResourceSelected validates the indicator's syntax and leaves the
+	// selection to the grant, which redeems an artifact (an authorization
+	// code) whose resource was authorized earlier.
+	ResourceSelected
 )
 
 // ResourceIndicating is implemented by grants that accept RFC 8707 resource
@@ -38,24 +42,8 @@ type ResourceIndicating interface {
 }
 
 // ResourceTarget is the shared, default-deny authorization of a resource
-// indicator: the one registered resource the request names, and the requested
-// scopes, each permitted by the client's grant for that resource.
-type ResourceTarget struct {
-	Resource storage.Resource
-	Scopes   []string
-}
-
-// Lifetime is the access-token lifetime for the target.
-func (t *ResourceTarget) Lifetime() time.Duration {
-	if t.Resource.AccessTokenLifetime > 0 {
-		return t.Resource.AccessTokenLifetime
-	}
-	return tokens.DefaultAPIAccessTokenLifetime
-}
-
-func invalidTarget(desc string) *oauth2.Error {
-	return &oauth2.Error{Type: oauth2.InvalidTarget, Description: desc, Status: http.StatusBadRequest}
-}
+// indicator (see package resources).
+type ResourceTarget = resources.Target
 
 // authorizeResource runs the shared resource phase. It returns handled=false
 // when the request carries no resource indicator, or the grant forwards it, so
@@ -71,57 +59,31 @@ func (h *Handler) authorizeResource(ctx context.Context, grant Grant, req *Reque
 	switch mode {
 	case ResourceForwarded:
 		return false, nil
-	case ResourceIssued:
+	case ResourceIssued, ResourceSelected:
 	case ResourceUnsupported:
-		return true, invalidTarget("Resource indicators are not supported for this grant type.")
+		return true, resources.InvalidTarget("Resource indicators are not supported for this grant type.")
 	default:
-		return true, invalidTarget("Resource indicators are not supported for this grant type.")
+		return true, resources.InvalidTarget("Resource indicators are not supported for this grant type.")
 	}
 
-	// RFC 8707 allows several indicators; one token serves one resource here,
-	// so several are ambiguous rather than silently merged.
-	if len(req.Resource) != 1 {
-		return true, invalidTarget("Exactly one resource must be requested.")
-	}
-	id := req.Resource[0]
-	if !storage.ValidResourceID(id) {
-		return true, invalidTarget("resource must be an absolute URI without a fragment.")
+	id, oerr := resources.ParseIndicator(req.Resource)
+	if oerr != nil {
+		return true, oerr
 	}
 	ev.Resource = id
+	if mode == ResourceSelected {
+		// The grant redeems an artifact (an authorization code) that already
+		// fixes the resource; it checks the selection against it.
+		return false, nil
+	}
 	if req.Clientless {
-		return true, invalidTarget("Resource-bound access tokens require an OAuth client.")
+		return true, resources.InvalidTarget("Resource-bound access tokens require an OAuth client.")
 	}
-
-	// Unknown and not permitted are indistinguishable to the client.
-	notPermitted := invalidTarget("The requested resource is unknown or not permitted for this client.")
-	resource, err := h.Storage.GetResource(ctx, id)
-	if errors.Is(err, storage.ErrNotFound) {
-		return true, notPermitted
+	target, oerr := resources.Authorize(ctx, h.Storage, h.Logger, id, client.ID, grant.GrantType(), req.Scopes)
+	if oerr != nil {
+		return true, oerr
 	}
-	if err != nil {
-		h.Logger.ErrorContext(ctx, "failed to get resource", "resource", id, "err", err)
-		return true, &oauth2.Error{Type: oauth2.ServerError, Status: http.StatusInternalServerError}
-	}
-	rg, ok := resource.Grant(client.ID, grant.GrantType())
-	if !ok {
-		h.Logger.InfoContext(ctx, "resource denied: no grant for client", "resource", id, "client_id", client.ID, "grant_type", grant.GrantType())
-		return true, notPermitted
-	}
-
-	if len(req.Scopes) == 0 {
-		return true, &oauth2.Error{Type: oauth2.InvalidScope, Description: "A scope is required for a resource.", Status: http.StatusBadRequest}
-	}
-	var denied []string
-	for _, s := range req.Scopes {
-		if !slices.Contains(rg.Scopes, s) {
-			denied = append(denied, s)
-		}
-	}
-	if len(denied) > 0 {
-		return true, oauth2.Errorf(oauth2.InvalidScope, http.StatusBadRequest, "Scope(s) %q are not permitted for this resource.", denied)
-	}
-
-	req.Target = &ResourceTarget{Resource: resource, Scopes: slices.Clone(req.Scopes)}
+	req.Target = target
 	return true, nil
 }
 
@@ -140,4 +102,43 @@ func issueAPIAccessToken(ctx context.Context, issuer *tokens.Issuer, a tokens.AP
 		ExpiresIn:   int(claims.Expiry - claims.IssuedAt),
 		Scope:       claims.Scope,
 	}, nil
+}
+
+// issueResourceTokens issues the tokens of a user-delegated resource
+// authorization: an RFC 9068 access token for the resource and, when openid
+// was approved, an ID token whose audience stays the client. auth.Scopes
+// holds only the identity scopes.
+func issueResourceTokens(ctx context.Context, logger *slog.Logger, issuer *tokens.Issuer, auth tokens.Authorization, target *ResourceTarget, code string) (Responder, error) {
+	fail := func(msg string, err error) (Responder, error) {
+		logger.ErrorContext(ctx, msg, "err", err)
+		return nil, &oauth2.Error{Type: oauth2.ServerError, Status: http.StatusInternalServerError}
+	}
+	subject, err := tokens.GenSubject(auth.Claims.UserID, auth.ConnectorID)
+	if err != nil {
+		return fail("failed to build subject", err)
+	}
+	accessToken, claims, err := issuer.SignAPIAccessToken(ctx, tokens.APIAuthorization{
+		ClientID: auth.Client.ID,
+		Subject:  subject,
+		Resource: target.Resource.ID,
+		Scopes:   target.Scopes,
+		Lifetime: target.Lifetime(),
+		AuthTime: auth.AuthTime,
+	})
+	if err != nil {
+		return fail("failed to issue API access token", err)
+	}
+	resp := tokens.Response{
+		AccessToken: accessToken,
+		TokenType:   "Bearer",
+		ExpiresIn:   int(claims.Expiry - claims.IssuedAt),
+		Scope:       claims.Scope,
+	}
+	if tokens.HasOpenID(auth.Scopes) {
+		if resp.IDToken, _, err = issuer.SignIDToken(ctx, auth, accessToken, code); err != nil {
+			return fail("failed to issue ID token", err)
+		}
+	}
+	audit.RecordIssuance(ctx, audit.Principal{Subject: auth.Claims.UserID, Connector: auth.ConnectorID}, append(slices.Clone(auth.Scopes), target.Scopes...))
+	return resp, nil
 }

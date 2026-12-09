@@ -160,6 +160,11 @@ web:
 #       - clientID: billing-service
 #         grantTypes: [client_credentials]
 #         scopes: [orders.read]
+#       # A user-facing client: the user approves API access in the code flow
+#       # (resource indicator plus S256 PKCE at /auth).
+#       - clientID: orders-web
+#         grantTypes: [authorization_code]
+#         scopes: [orders.read, orders.write]
 
 # Static clients registered in Dex by default.
 #

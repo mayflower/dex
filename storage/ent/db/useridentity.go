@@ -36,6 +36,8 @@ type UserIdentity struct {
 	ClaimsGroups []string `json:"claims_groups,omitempty"`
 	// Consents holds the value of the "consents" field.
 	Consents []byte `json:"consents,omitempty"`
+	// ResourceConsents holds the value of the "resource_consents" field.
+	ResourceConsents []byte `json:"resource_consents,omitempty"`
 	// MfaSecrets holds the value of the "mfa_secrets" field.
 	MfaSecrets *[]byte `json:"mfa_secrets,omitempty"`
 	// WebauthnCredentials holds the value of the "webauthn_credentials" field.
@@ -54,7 +56,7 @@ func (*UserIdentity) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case useridentity.FieldClaimsGroups, useridentity.FieldConsents, useridentity.FieldMfaSecrets, useridentity.FieldWebauthnCredentials:
+		case useridentity.FieldClaimsGroups, useridentity.FieldConsents, useridentity.FieldResourceConsents, useridentity.FieldMfaSecrets, useridentity.FieldWebauthnCredentials:
 			values[i] = new([]byte)
 		case useridentity.FieldClaimsEmailVerified:
 			values[i] = new(sql.NullBool)
@@ -138,6 +140,12 @@ func (_m *UserIdentity) assignValues(columns []string, values []any) error {
 				return fmt.Errorf("unexpected type %T for field consents", values[i])
 			} else if value != nil {
 				_m.Consents = *value
+			}
+		case useridentity.FieldResourceConsents:
+			if value, ok := values[i].(*[]byte); !ok {
+				return fmt.Errorf("unexpected type %T for field resource_consents", values[i])
+			} else if value != nil {
+				_m.ResourceConsents = *value
 			}
 		case useridentity.FieldMfaSecrets:
 			if value, ok := values[i].(*[]byte); !ok {
@@ -231,6 +239,9 @@ func (_m *UserIdentity) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("consents=")
 	builder.WriteString(fmt.Sprintf("%v", _m.Consents))
+	builder.WriteString(", ")
+	builder.WriteString("resource_consents=")
+	builder.WriteString(fmt.Sprintf("%v", _m.ResourceConsents))
 	builder.WriteString(", ")
 	if v := _m.MfaSecrets; v != nil {
 		builder.WriteString("mfa_secrets=")

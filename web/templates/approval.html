@@ -12,8 +12,16 @@
       <li>{{ $scope }}</li>
       {{ end }}
     </ul>
-    {{ else }}
+    {{ else if not .Resource }}
     <div class="dex-subtle-text">{{ .Client }} has not requested any personal information</div>
+    {{ end }}
+    {{ with .Resource }}
+    <div class="dex-subtle-text">{{ $.Client }} would like to access {{ if .Name }}{{ .Name }} ({{ .ID }}){{ else }}{{ .ID }}{{ end }} with these permissions:</div>
+    <ul class="dex-list" data-resource="{{ .ID }}">
+      {{ range $scope := .Scopes }}
+      <li>{{ $scope }}</li>
+      {{ end }}
+    </ul>
     {{ end }}
   </div>
   <hr class="dex-separator">

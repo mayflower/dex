@@ -13,3 +13,4 @@ and authorization server. The plan and its work packages are tracked in
 | Interoperability matrix | [#15](https://github.com/mayflower/dex/issues/15) | [interop.md](interop.md) |
 | Assertion trust and principal resolution | [#4](https://github.com/mayflower/dex/issues/4) | [assertion-trust.md](assertion-trust.md) |
 | Resource-bound API access tokens | [#20](https://github.com/mayflower/dex/issues/20) | [resources.md](resources.md) |
+| Interactive resource authorization and consent | [#2](https://github.com/mayflower/dex/issues/2) | [resources.md](resources.md#interactive-authorization) |

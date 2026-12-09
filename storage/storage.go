@@ -386,8 +386,14 @@ type AuthRequest struct {
 	ResponseTypes []string
 	Scopes        []string
 	RedirectURI   string
-	Nonce         string
-	State         string
+
+	// Resource is the RFC 8707 resource the request was authorized for, or
+	// empty for an ordinary OIDC request. Scopes then hold the resource's
+	// API scopes next to any identity scopes.
+	Resource string
+
+	Nonce string
+	State string
 
 	// The client has indicated that the end user must be shown an approval prompt
 	// on all requests. The server cannot cache their initial action for subsequent
@@ -464,6 +470,10 @@ type AuthCode struct {
 
 	// Scopes authorized by the end user for the client.
 	Scopes []string
+
+	// Resource is the RFC 8707 resource the code was authorized for, or
+	// empty. Redemption can never select another resource.
+	Resource string
 
 	// Authentication data provided by an upstream source.
 	ConnectorID   string
@@ -567,10 +577,14 @@ type WebAuthnCredential struct {
 
 // UserIdentity represents persistent per-user identity data.
 type UserIdentity struct {
-	UserID              string
-	ConnectorID         string
-	Claims              Claims
-	Consents            map[string][]string             // clientID -> approved scopes
+	UserID      string
+	ConnectorID string
+	Claims      Claims
+	Consents    map[string][]string // clientID -> approved scopes
+	// ResourceConsents keeps API consent apart from identity consent:
+	// clientID -> resource -> approved resource scopes. Consent for one
+	// resource never covers an identically named scope of another.
+	ResourceConsents    map[string]map[string][]string
 	MFASecrets          map[string]*MFASecret           // authenticatorID -> secret
 	WebAuthnCredentials map[string][]WebAuthnCredential // authenticatorID -> credentials
 	CreatedAt           time.Time
