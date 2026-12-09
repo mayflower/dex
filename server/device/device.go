@@ -17,6 +17,7 @@ import (
 	"github.com/dexidp/dex/server/clientauth"
 	"github.com/dexidp/dex/server/connectors"
 	"github.com/dexidp/dex/server/grants"
+	"github.com/dexidp/dex/server/lifecycle"
 	"github.com/dexidp/dex/server/oauth2"
 	"github.com/dexidp/dex/server/router"
 	"github.com/dexidp/dex/server/templates"
@@ -50,6 +51,9 @@ type Handler struct {
 	Now              func() time.Time
 	RequestsValidFor time.Duration
 	Logger           *slog.Logger
+	// Lifecycle checks authorization controls before the callback redeems
+	// the code. Nil checks nothing.
+	Lifecycle *lifecycle.Checker
 
 	// Issuer mints the tokens, and Connectors resolves the connector, for the
 	// auth-code exchange the device flow shares with the authorization_code grant
@@ -446,9 +450,25 @@ func (h *Handler) completeDeviceAuthorization(w http.ResponseWriter, r *http.Req
 
 	// ExchangeAuthCode consumes the code (its atomic single-use gate) and returns
 	// what to issue; the tokens are minted here.
-	auth, withRefresh, err := grants.ExchangeAuthCode(ctx, h.Storage, h.Connectors, h.Logger, authCode, client)
+	auth, withRefresh, err := grants.ExchangeAuthCode(ctx, h.Storage, h.Connectors, h.Logger, h.Lifecycle, authCode, client)
 	if err != nil {
 		h.Logger.ErrorContext(ctx, "could not exchange auth code for client", "client_id", deviceReq.ClientID, "err", err)
+		var oerr *oauth2.Error
+		if errors.As(err, &oerr) && oerr.Type != oauth2.ServerError {
+			// Refused (an authorization control, a consumed code): end the
+			// device's polling with access_denied instead of leaving it
+			// pending until the code expires.
+			deny := func(old storage.DeviceToken) (storage.DeviceToken, error) {
+				if old.Status == oauth2.DeviceTokenPending {
+					old.Status = oauth2.DeviceTokenDenied
+				}
+				return old, nil
+			}
+			if uerr := h.Storage.UpdateDeviceToken(ctx, deviceReq.DeviceCode, deny); uerr != nil {
+				h.Logger.ErrorContext(ctx, "failed to deny device token", "err", uerr)
+			}
+			return "", &deviceFlowError{status: http.StatusForbidden, message: "This authorization has been refused."}
+		}
 		return "", &deviceFlowError{status: http.StatusInternalServerError, message: "Failed to exchange auth code."}
 	}
 	resp, err := h.Issuer.IssueResponse(ctx, auth, authCode.ID, withRefresh)

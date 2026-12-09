@@ -2,15 +2,18 @@ package userinfo
 
 import (
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"strings"
 
 	"github.com/coreos/go-oidc/v3/oidc"
 
+	"github.com/dexidp/dex/server/lifecycle"
 	"github.com/dexidp/dex/server/oauth2"
 	"github.com/dexidp/dex/server/router"
 	"github.com/dexidp/dex/server/signer"
+	"github.com/dexidp/dex/server/tokens"
 )
 
 // Handler serves the OIDC /userinfo endpoint.
@@ -18,6 +21,9 @@ type Handler struct {
 	Issuer string
 	Signer signer.Signer
 	Logger *slog.Logger
+	// Lifecycle rejects tokens whose authorization a control disabled or
+	// retired. Nil checks nothing.
+	Lifecycle *lifecycle.Checker
 }
 
 // Mount registers the userinfo route.
@@ -61,8 +67,28 @@ func (h *Handler) handle(w http.ResponseWriter, r *http.Request) {
 	// widen its audience.
 	var kind struct {
 		ClientID string `json:"client_id"`
+		AZP      string `json:"azp"`
 	}
 	if err := json.Unmarshal(claims, &kind); err != nil || kind.ClientID != "" {
+		w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token"`)
+		h.writeError(w, oauth2.InvalidToken, "Invalid bearer token.", http.StatusUnauthorized)
+		return
+	}
+
+	// An online check: a token whose authorization was disabled or revoked
+	// is invalid here, as at introspection.
+	userID, connID, err := tokens.ParseSubject(idToken.Subject)
+	if err != nil {
+		w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token"`)
+		h.writeError(w, oauth2.InvalidToken, "Invalid bearer token.", http.StatusUnauthorized)
+		return
+	}
+	clientID, _ := tokens.GetClientID(idToken.Audience, kind.AZP)
+	if err := h.Lifecycle.Active(ctx, lifecycle.Subject{ConnectorID: connID, UserID: userID, ClientID: clientID}, idToken.IssuedAt); err != nil {
+		if errors.Is(err, lifecycle.ErrUnavailable) {
+			h.writeError(w, oauth2.ServerError, "", http.StatusInternalServerError)
+			return
+		}
 		w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token"`)
 		h.writeError(w, oauth2.InvalidToken, "Invalid bearer token.", http.StatusUnauthorized)
 		return

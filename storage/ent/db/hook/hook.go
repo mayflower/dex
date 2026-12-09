@@ -45,6 +45,18 @@ func (f AuthSessionFunc) Mutate(ctx context.Context, m db.Mutation) (db.Value, e
 	return nil, fmt.Errorf("unexpected mutation type %T. expect *db.AuthSessionMutation", m)
 }
 
+// The AuthorizationControlFunc type is an adapter to allow the use of ordinary
+// function as AuthorizationControl mutator.
+type AuthorizationControlFunc func(context.Context, *db.AuthorizationControlMutation) (db.Value, error)
+
+// Mutate calls f(ctx, m).
+func (f AuthorizationControlFunc) Mutate(ctx context.Context, m db.Mutation) (db.Value, error) {
+	if mv, ok := m.(*db.AuthorizationControlMutation); ok {
+		return f(ctx, mv)
+	}
+	return nil, fmt.Errorf("unexpected mutation type %T. expect *db.AuthorizationControlMutation", m)
+}
+
 // The ConnectorFunc type is an adapter to allow the use of ordinary
 // function as Connector mutator.
 type ConnectorFunc func(context.Context, *db.ConnectorMutation) (db.Value, error)

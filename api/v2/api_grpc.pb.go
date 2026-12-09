@@ -55,6 +55,8 @@ const (
 	Dex_UpdateResource_FullMethodName               = "/api.Dex/UpdateResource"
 	Dex_DeleteResource_FullMethodName               = "/api.Dex/DeleteResource"
 	Dex_ListResources_FullMethodName                = "/api.Dex/ListResources"
+	Dex_UpdateAuthorizationControl_FullMethodName   = "/api.Dex/UpdateAuthorizationControl"
+	Dex_ListAuthorizationControls_FullMethodName    = "/api.Dex/ListAuthorizationControls"
 )
 
 // DexClient is the client API for Dex service.
@@ -138,6 +140,12 @@ type DexClient interface {
 	DeleteResource(ctx context.Context, in *DeleteResourceReq, opts ...grpc.CallOption) (*DeleteResourceResp, error)
 	// ListResources lists all protected resources.
 	ListResources(ctx context.Context, in *ListResourceReq, opts ...grpc.CallOption) (*ListResourceResp, error)
+	// UpdateAuthorizationControl disables, re-enables or revokes the
+	// authorization of an issuer partition, principal, client, user-client
+	// relationship or delegation.
+	UpdateAuthorizationControl(ctx context.Context, in *UpdateAuthorizationControlReq, opts ...grpc.CallOption) (*UpdateAuthorizationControlResp, error)
+	// ListAuthorizationControls lists all authorization controls.
+	ListAuthorizationControls(ctx context.Context, in *ListAuthorizationControlsReq, opts ...grpc.CallOption) (*ListAuthorizationControlsResp, error)
 }
 
 type dexClient struct {
@@ -508,6 +516,26 @@ func (c *dexClient) ListResources(ctx context.Context, in *ListResourceReq, opts
 	return out, nil
 }
 
+func (c *dexClient) UpdateAuthorizationControl(ctx context.Context, in *UpdateAuthorizationControlReq, opts ...grpc.CallOption) (*UpdateAuthorizationControlResp, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(UpdateAuthorizationControlResp)
+	err := c.cc.Invoke(ctx, Dex_UpdateAuthorizationControl_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *dexClient) ListAuthorizationControls(ctx context.Context, in *ListAuthorizationControlsReq, opts ...grpc.CallOption) (*ListAuthorizationControlsResp, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListAuthorizationControlsResp)
+	err := c.cc.Invoke(ctx, Dex_ListAuthorizationControls_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // DexServer is the server API for Dex service.
 // All implementations must embed UnimplementedDexServer
 // for forward compatibility.
@@ -589,6 +617,12 @@ type DexServer interface {
 	DeleteResource(context.Context, *DeleteResourceReq) (*DeleteResourceResp, error)
 	// ListResources lists all protected resources.
 	ListResources(context.Context, *ListResourceReq) (*ListResourceResp, error)
+	// UpdateAuthorizationControl disables, re-enables or revokes the
+	// authorization of an issuer partition, principal, client, user-client
+	// relationship or delegation.
+	UpdateAuthorizationControl(context.Context, *UpdateAuthorizationControlReq) (*UpdateAuthorizationControlResp, error)
+	// ListAuthorizationControls lists all authorization controls.
+	ListAuthorizationControls(context.Context, *ListAuthorizationControlsReq) (*ListAuthorizationControlsResp, error)
 	mustEmbedUnimplementedDexServer()
 }
 
@@ -706,6 +740,12 @@ func (UnimplementedDexServer) DeleteResource(context.Context, *DeleteResourceReq
 }
 func (UnimplementedDexServer) ListResources(context.Context, *ListResourceReq) (*ListResourceResp, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method ListResources not implemented")
+}
+func (UnimplementedDexServer) UpdateAuthorizationControl(context.Context, *UpdateAuthorizationControlReq) (*UpdateAuthorizationControlResp, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method UpdateAuthorizationControl not implemented")
+}
+func (UnimplementedDexServer) ListAuthorizationControls(context.Context, *ListAuthorizationControlsReq) (*ListAuthorizationControlsResp, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method ListAuthorizationControls not implemented")
 }
 func (UnimplementedDexServer) mustEmbedUnimplementedDexServer() {}
 func (UnimplementedDexServer) testEmbeddedByValue()             {}
@@ -1376,6 +1416,42 @@ func _Dex_ListResources_Handler(srv interface{}, ctx context.Context, dec func(i
 	return interceptor(ctx, in, info, handler)
 }
 
+func _Dex_UpdateAuthorizationControl_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(UpdateAuthorizationControlReq)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DexServer).UpdateAuthorizationControl(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Dex_UpdateAuthorizationControl_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DexServer).UpdateAuthorizationControl(ctx, req.(*UpdateAuthorizationControlReq))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Dex_ListAuthorizationControls_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListAuthorizationControlsReq)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DexServer).ListAuthorizationControls(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Dex_ListAuthorizationControls_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DexServer).ListAuthorizationControls(ctx, req.(*ListAuthorizationControlsReq))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // Dex_ServiceDesc is the grpc.ServiceDesc for Dex service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -1526,6 +1602,14 @@ var Dex_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ListResources",
 			Handler:    _Dex_ListResources_Handler,
+		},
+		{
+			MethodName: "UpdateAuthorizationControl",
+			Handler:    _Dex_UpdateAuthorizationControl_Handler,
+		},
+		{
+			MethodName: "ListAuthorizationControls",
+			Handler:    _Dex_ListAuthorizationControls_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

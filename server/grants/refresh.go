@@ -15,6 +15,7 @@ import (
 	"github.com/dexidp/dex/server/audit"
 	"github.com/dexidp/dex/server/connectors"
 	"github.com/dexidp/dex/server/internal"
+	"github.com/dexidp/dex/server/lifecycle"
 	"github.com/dexidp/dex/server/oauth2"
 	"github.com/dexidp/dex/server/resources"
 	"github.com/dexidp/dex/server/session"
@@ -27,6 +28,7 @@ import (
 // issues a fresh token set. Its response reuses the rotated refresh token rather
 // than minting a new one, so it mints its own instead of the standard Issue.
 type refresh struct {
+	lifecycle       *lifecycle.Checker
 	sessions        *session.Manager
 	storage         storage.Storage
 	issuer          *tokens.Issuer
@@ -89,6 +91,14 @@ func (g *refresh) Authorize(ctx context.Context, req *Request, client storage.Cl
 	}
 	if oerr != nil {
 		return nil, oerr
+	}
+
+	// The authorization must still be current. The refresh token's CreatedAt
+	// is its original grant, kept across rotation: a revocation retires the
+	// whole chain, and re-enabling the principal does not revive it.
+	if err := g.lifecycle.Active(ctx, lifecycle.Subject{ConnectorID: refreshToken.ConnectorID, UserID: refreshToken.Claims.UserID, ClientID: client.ID}, refreshToken.CreatedAt); err != nil {
+		g.logger.InfoContext(ctx, "refresh refused by authorization control", "client_id", client.ID, "err", err)
+		return nil, lifecycle.GrantError(err)
 	}
 
 	// Resolved before anything is rotated or read from the connector: a token whose

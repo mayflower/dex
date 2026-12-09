@@ -662,6 +662,64 @@ message ListResourceResp {
   repeated Resource resources = 1;
 }
 
+// AuthorizationTarget names what an authorization control applies to.
+message AuthorizationTarget {
+  // scope is one of "issuer" (issuer, optional tenant), "principal"
+  // (connector_id and subject), "client" (client_id), "user_client"
+  // (connector_id, subject and client_id) or "delegation" (delegation).
+  string scope = 1;
+  string issuer = 2;
+  string tenant = 3;
+  // connector_id is the principal's namespace: a connector, or
+  // "client_credentials" for a client acting for itself.
+  string connector_id = 4;
+  string subject = 5;
+  string client_id = 6;
+  string delegation = 7;
+  // principal_kind ("human" or "workload") names an unbound assertion
+  // principal by its trust context instead of connector_id: Dex derives
+  // the principal's namespace from principal_kind, issuer and tenant.
+  string principal_kind = 8;
+}
+
+// AuthorizationControl is the lifecycle state of one target.
+message AuthorizationControl {
+  AuthorizationTarget target = 1;
+  // disabled blocks new authority for the target.
+  bool disabled = 2;
+  // revoked_before (Unix seconds) retires every credential issued earlier.
+  int64 revoked_before = 3;
+  string reason = 4;
+  int64 updated_at = 5;
+}
+
+// AuthorizationAction changes an authorization control.
+enum AuthorizationAction {
+  AUTHORIZATION_ACTION_UNSPECIFIED = 0;
+  // DISABLE stops new authority and retires existing credentials.
+  AUTHORIZATION_ACTION_DISABLE = 1;
+  // ENABLE allows new authority again; earlier credentials stay retired.
+  AUTHORIZATION_ACTION_ENABLE = 2;
+  // REVOKE retires existing credentials without disabling the target.
+  AUTHORIZATION_ACTION_REVOKE = 3;
+}
+
+message UpdateAuthorizationControlReq {
+  AuthorizationTarget target = 1;
+  AuthorizationAction action = 2;
+  string reason = 3;
+}
+
+message UpdateAuthorizationControlResp {
+  AuthorizationControl control = 1;
+}
+
+message ListAuthorizationControlsReq {}
+
+message ListAuthorizationControlsResp {
+  repeated AuthorizationControl controls = 1;
+}
+
 // Dex represents the dex gRPC service.
 service Dex {
   // GetClient gets a client.
@@ -739,4 +797,10 @@ service Dex {
   rpc DeleteResource(DeleteResourceReq) returns (DeleteResourceResp) {};
   // ListResources lists all protected resources.
   rpc ListResources(ListResourceReq) returns (ListResourceResp) {};
+  // UpdateAuthorizationControl disables, re-enables or revokes the
+  // authorization of an issuer partition, principal, client, user-client
+  // relationship or delegation.
+  rpc UpdateAuthorizationControl(UpdateAuthorizationControlReq) returns (UpdateAuthorizationControlResp) {};
+  // ListAuthorizationControls lists all authorization controls.
+  rpc ListAuthorizationControls(ListAuthorizationControlsReq) returns (ListAuthorizationControlsResp) {};
 }

@@ -7,6 +7,7 @@ import (
 
 	"github.com/dexidp/dex/server/audit"
 	"github.com/dexidp/dex/server/connectors"
+	"github.com/dexidp/dex/server/lifecycle"
 	"github.com/dexidp/dex/server/oauth2"
 	"github.com/dexidp/dex/server/tokens"
 	"github.com/dexidp/dex/storage"
@@ -15,8 +16,9 @@ import (
 // clientCredentials serves the client_credentials grant: a confidential client
 // obtains tokens for itself, with no user involved.
 type clientCredentials struct {
-	issuer *tokens.Issuer
-	logger *slog.Logger
+	issuer    *tokens.Issuer
+	logger    *slog.Logger
+	lifecycle *lifecycle.Checker
 }
 
 func (g *clientCredentials) GrantType() string {
@@ -62,6 +64,11 @@ func (g *clientCredentials) Authorize(ctx context.Context, req *Request, client 
 	// this guard keeps the grant safe if its policy is ever relaxed.
 	if client.Public || !req.ClientAuth.Authenticated {
 		return nil, &oauth2.Error{Type: oauth2.UnauthorizedClient, Description: "Public clients cannot use client_credentials grant.", Status: http.StatusBadRequest}
+	}
+	// The client acts for itself: it is the principal.
+	if err := g.lifecycle.Authorize(ctx, lifecycle.Subject{UserID: client.ID, ClientID: client.ID}); err != nil {
+		g.logger.InfoContext(ctx, "client_credentials refused by authorization control", "client_id", client.ID, "err", err)
+		return nil, lifecycle.GrantError(err)
 	}
 
 	// A resource-bound request gets an RFC 9068 access token for the

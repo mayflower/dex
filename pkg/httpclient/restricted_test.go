@@ -100,11 +100,14 @@ func TestRestrictedClient(t *testing.T) {
 			}
 			return []netip.Addr{netip.MustParseAddr("10.0.0.1")}, nil
 		}})
-		// httptest's certificate is valid for example.com.
-		resp, err := c.Get("https://example.com:" + u.Port() + "/")
+		// httptest's certificate is valid for example.com. The first
+		// connection is not kept alive, so the second request dials anew.
+		req, err := http.NewRequest(http.MethodGet, "https://example.com:"+u.Port()+"/", nil)
+		require.NoError(t, err)
+		req.Close = true
+		resp, err := c.Do(req)
 		require.NoError(t, err)
 		resp.Body.Close()
-		c.CloseIdleConnections()
 		_, err = c.Get("https://example.com:" + u.Port() + "/")
 		require.ErrorIs(t, err, ErrDisallowedDestination)
 		require.Equal(t, int32(2), lookups.Load())

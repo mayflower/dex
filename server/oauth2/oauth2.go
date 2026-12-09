@@ -66,6 +66,10 @@ const (
 	DeviceTokenComplete = "complete"
 	DeviceTokenSlowDown = "slow_down"
 	DeviceTokenExpired  = "expired_token"
+	// DeviceTokenDenied is the stored status of a device authorization the
+	// server refused after approval (an authorization control); polling
+	// then answers access_denied (RFC 8628 §3.5).
+	DeviceTokenDenied = "access_denied"
 )
 
 // Special redirect URIs for native and device clients.

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/dexidp/dex/storage/ent/db/authcode"
+	"github.com/dexidp/dex/storage/ent/db/authorizationcontrol"
 	"github.com/dexidp/dex/storage/ent/db/authrequest"
 	"github.com/dexidp/dex/storage/ent/db/authsession"
 	"github.com/dexidp/dex/storage/ent/db/connector"
@@ -128,6 +129,12 @@ func init() {
 	authsessionDescID := authsessionFields[0].Descriptor()
 	// authsession.IDValidator is a validator for the "id" field. It is called by the builders before save.
 	authsession.IDValidator = authsessionDescID.Validators[0].(func(string) error)
+	authorizationcontrolFields := schema.AuthorizationControl{}.Fields()
+	_ = authorizationcontrolFields
+	// authorizationcontrolDescID is the schema descriptor for id field.
+	authorizationcontrolDescID := authorizationcontrolFields[0].Descriptor()
+	// authorizationcontrol.IDValidator is a validator for the "id" field. It is called by the builders before save.
+	authorizationcontrol.IDValidator = authorizationcontrolDescID.Validators[0].(func(string) error)
 	connectorFields := schema.Connector{}.Fields()
 	_ = connectorFields
 	// connectorDescType is the schema descriptor for type field.

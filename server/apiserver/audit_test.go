@@ -80,6 +80,14 @@ func TestAuditInterceptor(t *testing.T) {
 	require.NoError(t, err)
 	_, err = client.RevokeRefresh(ctx, &api.RevokeRefreshReq{UserId: subject, ClientId: "app"})
 	require.NoError(t, err)
+	_, err = client.UpdateAuthorizationControl(ctx, &api.UpdateAuthorizationControlReq{
+		Target: &api.AuthorizationTarget{Scope: "principal", ConnectorId: "mock", Subject: "user"}, Action: api.AuthorizationAction_AUTHORIZATION_ACTION_DISABLE,
+	})
+	require.NoError(t, err)
+	_, err = client.UpdateAuthorizationControl(ctx, &api.UpdateAuthorizationControlReq{Target: &api.AuthorizationTarget{Scope: "principal"}, Action: api.AuthorizationAction_AUTHORIZATION_ACTION_DISABLE})
+	require.Error(t, err)
+	_, err = client.ListAuthorizationControls(ctx, &api.ListAuthorizationControlsReq{})
+	require.NoError(t, err)
 
 	events := logs.events(t)
 	type summary struct{ action, outcome, reason string }
@@ -96,6 +104,8 @@ func TestAuditInterceptor(t *testing.T) {
 		{"DeleteClient", "failure", "not_found"},
 		{"UpdateClient", "failure", "invalid_argument"},
 		{"RevokeRefresh", "failure", "not_found"},
+		{"UpdateAuthorizationControl", "success", "ok"},
+		{"UpdateAuthorizationControl", "failure", "invalid_argument"},
 	}, got, "read-only calls are not recorded")
 
 	logs.mu.Lock()

@@ -10,6 +10,7 @@ import (
 	"github.com/dexidp/dex/connector"
 	"github.com/dexidp/dex/server/audit"
 	"github.com/dexidp/dex/server/connectors"
+	"github.com/dexidp/dex/server/lifecycle"
 	"github.com/dexidp/dex/server/oauth2"
 	"github.com/dexidp/dex/server/tokens"
 	"github.com/dexidp/dex/storage"
@@ -24,6 +25,8 @@ type tokenExchange struct {
 	issuer *tokens.Issuer
 	logger *slog.Logger
 	idJAG  *idJAG // nil when ID-JAG issuance is disabled
+	// lifecycle checks the exchanged identity's authorization controls.
+	lifecycle *lifecycle.Checker
 }
 
 func (g *tokenExchange) GrantType() string {
@@ -89,6 +92,11 @@ func (g *tokenExchange) Authorize(ctx context.Context, req *Request, client stor
 	if err != nil {
 		g.logger.ErrorContext(ctx, "failed to verify subject token", "err", err)
 		return nil, &oauth2.Error{Type: oauth2.AccessDenied, Status: http.StatusUnauthorized}
+	}
+
+	if err := g.lifecycle.Authorize(ctx, lifecycle.Subject{ConnectorID: req.ConnectorID, UserID: identity.UserID, ClientID: client.ID}); err != nil {
+		g.logger.InfoContext(ctx, "token exchange refused by authorization control", "client_id", client.ID, "err", err)
+		return nil, lifecycle.GrantError(err)
 	}
 
 	email := identity.Email

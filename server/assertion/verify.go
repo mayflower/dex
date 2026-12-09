@@ -274,6 +274,13 @@ func resolve(spec ProfileSpec, entry *TrustedIssuer, sub, tenant string, claims 
 	return p, nil
 }
 
+// PrincipalNamespace is the synthetic subject namespace of an unbound
+// principal of kind under issuer and tenant: the ConnectorID its Principal
+// carries. Administrative tools use it to name such a principal.
+func PrincipalNamespace(kind PrincipalKind, issuer, tenant string) string {
+	return namespace(kind, issuer, tenant)
+}
+
 // namespace derives the synthetic subject namespace of an unbound principal
 // from a length-prefixed digest of kind, issuer and tenant, so equal subjects
 // under different issuers, tenants or kinds never share a principal.

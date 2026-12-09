@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -13,6 +14,7 @@ import (
 	"time"
 
 	"github.com/dexidp/dex/server/oauth2"
+	"github.com/dexidp/dex/server/tokens"
 	"github.com/dexidp/dex/storage"
 )
 
@@ -37,7 +39,10 @@ func TestDeviceTokenResponse(t *testing.T) {
 	}
 
 	// Older Dex versions stored the token response indented, and poll still has to decode it.
-	storedTokenResponse := "{\n  \"access_token\": \"foobar\",\n  \"token_type\": \"bearer\",\n  \"expires_in\": 300,\n  \"id_token\": \"idtoken\"\n}"
+	// The stored response holds the token minted at approval; its subject,
+	// client and iat are checked against authorization controls on release.
+	accessToken := deviceTestAccessToken(t, t0)
+	storedTokenResponse := "{\n  \"access_token\": \"" + accessToken + "\",\n  \"token_type\": \"bearer\",\n  \"expires_in\": 300,\n  \"id_token\": \"idtoken\"\n}"
 
 	tests := []struct {
 		testName               string
@@ -135,7 +140,7 @@ func TestDeviceTokenResponse(t *testing.T) {
 				PollIntervalSeconds: 0,
 			},
 			testDeviceCode:         "foo",
-			expectedServerResponse: `{"access_token":"foobar","token_type":"bearer","expires_in":300,"id_token":"idtoken"}`,
+			expectedServerResponse: `{"access_token":"` + accessToken + `","token_type":"bearer","expires_in":300,"id_token":"idtoken"}`,
 			expectedResponseCode:   http.StatusOK,
 		},
 		{
@@ -155,7 +160,7 @@ func TestDeviceTokenResponse(t *testing.T) {
 			testDeviceCode:         "foo",
 			testCodeVerifier:       codeVerifier,
 			testDeviceRequest:      baseDeviceRequest,
-			expectedServerResponse: `{"access_token":"foobar","token_type":"bearer","expires_in":300,"id_token":"idtoken"}`,
+			expectedServerResponse: `{"access_token":"` + accessToken + `","token_type":"bearer","expires_in":300,"id_token":"idtoken"}`,
 			expectedResponseCode:   http.StatusOK,
 		},
 		{
@@ -324,4 +329,20 @@ func expectJSONErrorResponse(testCase string, body []byte, expectedError string,
 	if jsonMap["error"] != expectedError {
 		t.Errorf("Test Case %s expected error %v, received %v", testCase, expectedError, jsonMap["error"])
 	}
+}
+
+// deviceTestAccessToken is an unsigned JWT with the claims Dex reads from a
+// stored device token on release.
+func deviceTestAccessToken(t *testing.T, iat time.Time) string {
+	t.Helper()
+	sub, err := tokens.GenSubject("user", "mock")
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload, err := json.Marshal(map[string]any{"sub": sub, "aud": "test", "iat": iat.Unix()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	enc := base64.RawURLEncoding.EncodeToString
+	return enc([]byte(`{"alg":"none"}`)) + "." + enc(payload) + ".sig"
 }

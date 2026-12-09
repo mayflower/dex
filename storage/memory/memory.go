@@ -29,6 +29,7 @@ func New(logger *slog.Logger) storage.Storage {
 		deviceTokens:    make(map[string]storage.DeviceToken),
 		replayEntries:   make(map[string]storage.ReplayEntry),
 		resources:       make(map[string]storage.Resource),
+		authzControls:   make(map[string]storage.AuthorizationControl),
 		logger:          logger,
 	}
 }
@@ -60,6 +61,7 @@ type memStorage struct {
 	deviceTokens    map[string]storage.DeviceToken
 	replayEntries   map[string]storage.ReplayEntry
 	resources       map[string]storage.Resource
+	authzControls   map[string]storage.AuthorizationControl
 
 	keys storage.Keys
 

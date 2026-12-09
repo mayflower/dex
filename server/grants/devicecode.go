@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/dexidp/dex/server/connectors"
+	"github.com/dexidp/dex/server/lifecycle"
 	"github.com/dexidp/dex/server/oauth2"
 	"github.com/dexidp/dex/server/tokens"
 	"github.com/dexidp/dex/storage"
@@ -18,9 +19,10 @@ import (
 // It issues nothing itself — a Minter returning the stored token — and drives the
 // authorization_pending / slow_down polling protocol.
 type deviceCode struct {
-	storage storage.Storage
-	now     func() time.Time
-	logger  *slog.Logger
+	lifecycle *lifecycle.Checker
+	storage   storage.Storage
+	now       func() time.Time
+	logger    *slog.Logger
 }
 
 func (g *deviceCode) GrantType() string {
@@ -95,7 +97,21 @@ func (g *deviceCode) Authorize(ctx context.Context, req *Request, client storage
 			g.logger.ErrorContext(ctx, "failed to decode stored device token response", "err", err)
 			return nil, &oauth2.Error{Type: oauth2.ServerError, Status: http.StatusInternalServerError}
 		}
+		// The tokens were minted at approval; they are released only while
+		// the authorization is still current.
+		issued, err := tokens.ParseIssuedToken(resp.AccessToken)
+		if err != nil {
+			g.logger.ErrorContext(ctx, "failed to read stored device token", "err", err)
+			return nil, &oauth2.Error{Type: oauth2.ServerError, Status: http.StatusInternalServerError}
+		}
+		if err := g.lifecycle.Active(ctx, lifecycle.Subject{ConnectorID: issued.ConnectorID, UserID: issued.UserID, ClientID: issued.ClientID}, issued.IssuedAt); err != nil {
+			g.logger.InfoContext(ctx, "device token release refused by authorization control", "client_id", issued.ClientID, "err", err)
+			return nil, lifecycle.GrantError(err)
+		}
 		return resp, nil
+
+	case oauth2.DeviceTokenDenied:
+		return nil, &oauth2.Error{Type: oauth2.AccessDenied, Description: "The authorization was refused.", Status: http.StatusBadRequest}
 
 	default:
 		return nil, &oauth2.Error{Type: oauth2.InvalidRequest, Description: "Invalid Device code.", Status: http.StatusBadRequest}

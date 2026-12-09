@@ -8,6 +8,7 @@ package authflow
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/url"
 	"slices"
@@ -15,6 +16,7 @@ import (
 	"time"
 
 	"github.com/dexidp/dex/server/audit"
+	"github.com/dexidp/dex/server/lifecycle"
 	"github.com/dexidp/dex/server/oauth2"
 	"github.com/dexidp/dex/server/tokens"
 	"github.com/dexidp/dex/storage"
@@ -24,9 +26,36 @@ import (
 // it mints the code (and, for implicit/hybrid flows, the tokens) and redirects
 // the browser back to the client, or renders the out-of-band page.
 func (h *Handler) writeResponse(w http.ResponseWriter, r *http.Request, authReq storage.AuthRequest) {
-	h.Sessions.UpdateTokenIssuedAt(r, authReq.ClientID)
-
 	ctx := r.Context()
+	// No code or token for a principal, client or relationship an
+	// authorization control disabled. The code is checked again when it is
+	// redeemed; implicit and hybrid tokens are issued right here. Checked
+	// before anything is recorded or consumed.
+	if err := h.Lifecycle.Authorize(ctx, lifecycle.Subject{ConnectorID: authReq.ConnectorID, UserID: authReq.Claims.UserID, ClientID: authReq.ClientID}); err != nil {
+		h.Logger.InfoContext(ctx, "authorization refused by authorization control", "client_id", authReq.ClientID, "err", err)
+		reason := oauth2.AccessDenied
+		if errors.Is(err, lifecycle.ErrUnavailable) {
+			reason = oauth2.ServerError
+		}
+		h.Audit.Emit(ctx, audit.Event{
+			Operation: audit.OpAuthorize,
+			Action:    responseTypesAction(authReq.ResponseTypes),
+			Outcome:   audit.Failure,
+			Reason:    reason,
+			Client:    identifiedClient(authReq),
+			Principal: &audit.Principal{Subject: authReq.Claims.UserID, Connector: authReq.ConnectorID},
+			Resource:  authReq.Resource,
+		})
+		if errors.Is(err, lifecycle.ErrUnavailable) {
+			h.renderError(r, w, http.StatusInternalServerError, "Internal server error.")
+			return
+		}
+		h.denyDevice(ctx, authReq)
+		h.renderError(r, w, http.StatusForbidden, "This authorization has been disabled.")
+		return
+	}
+
+	h.Sessions.UpdateTokenIssuedAt(r, authReq.ClientID)
 	if h.Now().After(authReq.Expiry) {
 		h.renderError(r, w, http.StatusBadRequest, "User session has expired.")
 		return
@@ -183,7 +212,7 @@ func (h *Handler) issueCode(ctx context.Context, w http.ResponseWriter, r *http.
 		Scopes:        authReq.Scopes,
 		Resource:      authReq.Resource,
 		Claims:        authReq.Claims,
-		Expiry:        h.Now().Add(time.Minute * 30),
+		Expiry:        h.Now().Add(tokens.AuthCodeLifetime),
 		RedirectURI:   authReq.RedirectURI,
 		ConnectorData: authReq.ConnectorData,
 		PKCE:          authReq.PKCE,
@@ -259,4 +288,27 @@ func (h *Handler) issueIDToken(ctx context.Context, w http.ResponseWriter, r *ht
 // writeError writes an OAuth2 error response for the token-bearing flows.
 func (h *Handler) writeError(w http.ResponseWriter, typ string, description string, statusCode int) {
 	oauth2.WriteErrorResponse(h.Logger, w, typ, description, statusCode)
+}
+
+// denyDevice ends a device flow refused at the authorization response: the
+// device's polling answers access_denied instead of authorization_pending
+// until the code expires. The device flow's auth request carries the user
+// code as its state.
+func (h *Handler) denyDevice(ctx context.Context, authReq storage.AuthRequest) {
+	if authReq.RedirectURI != h.IssuerURL.AbsPath(oauth2.DeviceCallbackURI) || authReq.State == "" {
+		return
+	}
+	devReq, err := h.Storage.GetDeviceRequest(ctx, authReq.State)
+	if err != nil || devReq.ClientID != authReq.ClientID {
+		return
+	}
+	err = h.Storage.UpdateDeviceToken(ctx, devReq.DeviceCode, func(old storage.DeviceToken) (storage.DeviceToken, error) {
+		if old.Status == oauth2.DeviceTokenPending {
+			old.Status = oauth2.DeviceTokenDenied
+		}
+		return old, nil
+	})
+	if err != nil {
+		h.Logger.ErrorContext(ctx, "failed to deny device token", "err", err)
+	}
 }

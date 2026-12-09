@@ -294,6 +294,23 @@ func customResourceDefinitions(apiVersion string) []k8sapi.CustomResourceDefinit
 				},
 			},
 		},
+		{
+			ObjectMeta: k8sapi.ObjectMeta{
+				Name: "authorizationcontrols.dex.coreos.com",
+			},
+			TypeMeta: crdMeta,
+			Spec: k8sapi.CustomResourceDefinitionSpec{
+				Group:    apiGroup,
+				Version:  version,
+				Versions: versions,
+				Scope:    scope,
+				Names: k8sapi.CustomResourceDefinitionNames{
+					Plural:   "authorizationcontrols",
+					Singular: "authorizationcontrol",
+					Kind:     "AuthorizationControl",
+				},
+			},
+		},
 	}
 }
 
@@ -1223,5 +1240,56 @@ func toStorageResource(r OAuthResource) storage.Resource {
 		Scopes:              r.Scopes,
 		AccessTokenLifetime: time.Duration(r.AccessTokenLifetime),
 		Grants:              r.Grants,
+	}
+}
+
+// AuthorizationControl is a mirrored struct from storage with JSON struct tags
+// and Kubernetes type metadata. Its name is a hash of the control ID.
+type AuthorizationControl struct {
+	k8sapi.TypeMeta   `json:",inline"`
+	k8sapi.ObjectMeta `json:"metadata,omitempty"`
+
+	ID            string                      `json:"id,omitempty"`
+	Target        storage.AuthorizationTarget `json:"target"`
+	Disabled      bool                        `json:"disabled,omitempty"`
+	RevokedBefore time.Time                   `json:"revokedBefore"`
+	Reason        string                      `json:"reason,omitempty"`
+	UpdatedAt     time.Time                   `json:"updatedAt"`
+}
+
+// AuthorizationControlList is a list of AuthorizationControls.
+type AuthorizationControlList struct {
+	k8sapi.TypeMeta `json:",inline"`
+	k8sapi.ListMeta `json:"metadata,omitempty"`
+	Controls        []AuthorizationControl `json:"items"`
+}
+
+func (cli *client) fromStorageAuthorizationControl(c storage.AuthorizationControl) AuthorizationControl {
+	return AuthorizationControl{
+		TypeMeta: k8sapi.TypeMeta{
+			Kind:       kindAuthzControl,
+			APIVersion: cli.apiVersion,
+		},
+		ObjectMeta: k8sapi.ObjectMeta{
+			Name:      cli.idToName(c.ID),
+			Namespace: cli.namespace,
+		},
+		ID:            c.ID,
+		Target:        c.Target,
+		Disabled:      c.Disabled,
+		RevokedBefore: c.RevokedBefore,
+		Reason:        c.Reason,
+		UpdatedAt:     c.UpdatedAt,
+	}
+}
+
+func toStorageAuthorizationControl(c AuthorizationControl) storage.AuthorizationControl {
+	return storage.AuthorizationControl{
+		ID:            c.ID,
+		Target:        c.Target,
+		Disabled:      c.Disabled,
+		RevokedBefore: c.RevokedBefore,
+		Reason:        c.Reason,
+		UpdatedAt:     c.UpdatedAt,
 	}
 }

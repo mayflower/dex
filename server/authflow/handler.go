@@ -8,6 +8,7 @@ import (
 
 	"github.com/dexidp/dex/server/audit"
 	"github.com/dexidp/dex/server/connectors"
+	"github.com/dexidp/dex/server/lifecycle"
 	"github.com/dexidp/dex/server/oauth2"
 	"github.com/dexidp/dex/server/router"
 	"github.com/dexidp/dex/server/session"
@@ -53,6 +54,9 @@ type Handler struct {
 	DefaultMFAChain []string
 	// SkipApproval disables the consent screen server-wide (see consent.Satisfied).
 	SkipApproval bool
+	// Lifecycle refuses the response for disabled authorizations. Nil checks
+	// nothing.
+	Lifecycle *lifecycle.Checker
 }
 
 // Mount registers the login routes. The /auth endpoint is both the entry

@@ -16,6 +16,7 @@ import (
 	"github.com/dexidp/dex/server/audit"
 	"github.com/dexidp/dex/server/clientauth"
 	"github.com/dexidp/dex/server/internal"
+	"github.com/dexidp/dex/server/lifecycle"
 	"github.com/dexidp/dex/server/oauth2"
 	"github.com/dexidp/dex/server/router"
 	"github.com/dexidp/dex/server/session"
@@ -184,6 +185,9 @@ type Handler struct {
 	Storage       storage.Storage
 	Logger        *slog.Logger
 	RefreshPolicy *tokens.RefreshStrategy
+	// Lifecycle reports tokens retired by authorization controls as
+	// inactive. Nil checks nothing.
+	Lifecycle *lifecycle.Checker
 
 	// Sessions resolves whether the browser session a token was issued under is
 	// still alive. Nil when sessions are disabled, in which case no token carries
@@ -275,6 +279,10 @@ func (h *Handler) introspectRefreshToken(ctx context.Context, token string) (*In
 		}
 		h.Logger.ErrorContext(ctx, "failed to get refresh token", "err", err)
 		return nil, newIntrospectInternalServerError()
+	}
+
+	if err := h.current(ctx, lifecycle.Subject{ConnectorID: refresh.ConnectorID, UserID: refresh.Claims.UserID, ClientID: refresh.ClientID}, refresh.CreatedAt); err != nil {
+		return nil, err
 	}
 
 	subjectString, sErr := tokens.GenSubject(refresh.Claims.UserID, refresh.ConnectorID)
@@ -369,6 +377,13 @@ func (h *Handler) introspectAPIAccessToken(ctx context.Context, token string) (*
 			return nil, true, newIntrospectInternalServerError()
 		}
 	}
+	userID, connID, err := tokens.ParseSubject(claims.Subject)
+	if err != nil {
+		return nil, true, newIntrospectInactiveTokenError()
+	}
+	if err := h.current(ctx, lifecycle.Subject{ConnectorID: connID, UserID: userID, ClientID: claims.ClientID}, time.Unix(claims.IssuedAt, 0)); err != nil {
+		return nil, true, err
+	}
 	return &Introspection{
 		Active:     true,
 		Scope:      claims.Scope,
@@ -423,6 +438,13 @@ func (h *Handler) introspectAccessToken(ctx context.Context, token string) (*Int
 
 	if !h.sessionAlive(ctx, client, idToken.Subject, claims.SessionID) {
 		return nil, newIntrospectInactiveTokenError()
+	}
+	userID, connID, err := tokens.ParseSubject(idToken.Subject)
+	if err != nil {
+		return nil, newIntrospectInactiveTokenError()
+	}
+	if err := h.current(ctx, lifecycle.Subject{ConnectorID: connID, UserID: userID, ClientID: client.ID}, idToken.IssuedAt); err != nil {
+		return nil, err
 	}
 
 	return &Introspection{
@@ -639,4 +661,19 @@ func introspectInactiveErr(w http.ResponseWriter) {
 	json.NewEncoder(w).Encode(struct {
 		Active bool `json:"active"`
 	}{Active: false})
+}
+
+// current reports a token whose authorization a control disabled or retired
+// as inactive (RFC 7662 §2.2). Unreadable controls are a server error: the
+// answer is never "active" without the check.
+func (h *Handler) current(ctx context.Context, s lifecycle.Subject, issuedAt time.Time) error {
+	err := h.Lifecycle.Active(ctx, s, issuedAt)
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, lifecycle.ErrUnavailable):
+		return newIntrospectInternalServerError()
+	default:
+		return newIntrospectInactiveTokenError()
+	}
 }

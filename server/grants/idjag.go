@@ -13,6 +13,7 @@ import (
 
 	"github.com/dexidp/dex/server/audit"
 	"github.com/dexidp/dex/server/internal"
+	"github.com/dexidp/dex/server/lifecycle"
 	"github.com/dexidp/dex/server/oauth2"
 	"github.com/dexidp/dex/server/session"
 	"github.com/dexidp/dex/server/tokens"
@@ -80,15 +81,18 @@ type idJAG struct {
 	config   IDJAGConfig
 	issuer   *tokens.Issuer
 	sessions *session.Manager
-	metrics  *IDJAGMetrics
-	logger   *slog.Logger
+	// lifecycle checks the subject's authorization controls; set by the
+	// token exchange grant.
+	lifecycle *lifecycle.Checker
+	metrics   *IDJAGMetrics
+	logger    *slog.Logger
 }
 
-func newIDJAG(config *IDJAGConfig, issuer *tokens.Issuer, sessions *session.Manager, metrics *IDJAGMetrics, logger *slog.Logger) *idJAG {
+func newIDJAG(config *IDJAGConfig, issuer *tokens.Issuer, sessions *session.Manager, metrics *IDJAGMetrics, logger *slog.Logger, lc *lifecycle.Checker) *idJAG {
 	if config == nil {
 		return nil
 	}
-	g := &idJAG{config: *config, issuer: issuer, sessions: sessions, metrics: metrics, logger: logger}
+	g := &idJAG{config: *config, issuer: issuer, sessions: sessions, metrics: metrics, logger: logger, lifecycle: lc}
 	if g.config.ValidFor == 0 {
 		g.config.ValidFor = 5 * time.Minute
 	}
@@ -158,6 +162,10 @@ func (g *idJAG) Authorize(ctx context.Context, req *Request, client storage.Clie
 	// client bound to it.
 	if subjectClaims.SessionID != "" && client.RefreshBoundToSession() && !g.sessions.Alive(ctx, subjectClaims.SessionID) {
 		return nil, reject("session_ended", &oauth2.Error{Type: oauth2.InvalidRequest, Description: "Invalid subject_token.", Status: http.StatusBadRequest})
+	}
+
+	if err := g.lifecycle.Active(ctx, lifecycle.Subject{ConnectorID: subject.ConnId, UserID: subject.UserId, ClientID: client.ID}, idToken.IssuedAt); err != nil {
+		return nil, reject("authorization_control", lifecycle.GrantError(err), "err", err)
 	}
 
 	audience := req.Audience[0]

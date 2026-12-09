@@ -15,6 +15,9 @@ type AuthRequest func(*sql.Selector)
 // AuthSession is the predicate function for authsession builders.
 type AuthSession func(*sql.Selector)
 
+// AuthorizationControl is the predicate function for authorizationcontrol builders.
+type AuthorizationControl func(*sql.Selector)
+
 // Connector is the predicate function for connector builders.
 type Connector func(*sql.Selector)
 

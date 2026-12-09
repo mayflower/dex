@@ -10,6 +10,7 @@ import (
 	"github.com/dexidp/dex/api/v2"
 	"github.com/dexidp/dex/pkg/featureflags"
 	"github.com/dexidp/dex/server/connectors"
+	"github.com/dexidp/dex/server/lifecycle"
 	"github.com/dexidp/dex/storage"
 )
 
@@ -24,6 +25,9 @@ func (d dexAPI) CreateConnector(ctx context.Context, req *api.CreateConnectorReq
 
 	if req.Connector.Id == "" {
 		return nil, errors.New("no id supplied")
+	}
+	if lifecycle.ReservedConnectorID(req.Connector.Id) {
+		return nil, fmt.Errorf("connector id %q is reserved", req.Connector.Id)
 	}
 
 	if req.Connector.Type == "" {

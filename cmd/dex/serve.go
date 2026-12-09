@@ -46,6 +46,7 @@ import (
 	"github.com/dexidp/dex/server/authflow"
 	"github.com/dexidp/dex/server/connectors"
 	"github.com/dexidp/dex/server/grants"
+	"github.com/dexidp/dex/server/lifecycle"
 	"github.com/dexidp/dex/server/mfa"
 	"github.com/dexidp/dex/server/session"
 	"github.com/dexidp/dex/server/signer"
@@ -279,6 +280,10 @@ func runServe(options serveOptions) error {
 		}
 		if c.Config == nil {
 			return fmt.Errorf("invalid config: no config field for connector %q", c.ID)
+		}
+		// These IDs name principal namespaces of authorization controls.
+		if lifecycle.ReservedConnectorID(c.ID) {
+			return fmt.Errorf("invalid config: connector ID %q is reserved", c.ID)
 		}
 		for _, gt := range c.GrantTypes {
 			if !connectors.ConnectorGrantTypes[gt] {

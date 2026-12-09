@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"hash"
 	"io"
+	"strings"
+	"time"
 
 	jose "github.com/go-jose/go-jose/v4"
 
@@ -143,4 +145,63 @@ func GenSubject(userID string, connID string) (string, error) {
 	}
 
 	return internal.Marshal(sub)
+}
+
+// ParseSubject decodes an ID token subject into its user and connector IDs.
+func ParseSubject(sub string) (userID, connID string, err error) {
+	var s internal.IDTokenSubject
+	if err := internal.Unmarshal(sub, &s); err != nil {
+		return "", "", err
+	}
+	return s.UserId, s.ConnId, nil
+}
+
+// IssuedSubject is whom a token Dex issued was issued for.
+type IssuedSubject struct {
+	UserID      string
+	ConnectorID string
+	ClientID    string
+	IssuedAt    time.Time
+}
+
+// ParseIssuedToken reads the subject, client and issue time of a JWT Dex
+// issued, from its payload. The signature is not verified: use it only for
+// tokens read back from Dex's own storage.
+func ParseIssuedToken(raw string) (IssuedSubject, error) {
+	parts := strings.Split(raw, ".")
+	if len(parts) != 3 {
+		return IssuedSubject{}, fmt.Errorf("not a compact JWT")
+	}
+	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		return IssuedSubject{}, err
+	}
+	var claims struct {
+		Subject  string          `json:"sub"`
+		Audience json.RawMessage `json:"aud"`
+		AZP      string          `json:"azp"`
+		ClientID string          `json:"client_id"`
+		IssuedAt int64           `json:"iat"`
+	}
+	if err := json.Unmarshal(payload, &claims); err != nil {
+		return IssuedSubject{}, err
+	}
+	userID, connID, err := ParseSubject(claims.Subject)
+	if err != nil {
+		return IssuedSubject{}, err
+	}
+	clientID := claims.ClientID
+	if clientID == "" {
+		var aud Audience
+		var one string
+		if json.Unmarshal(claims.Audience, &one) == nil {
+			aud = Audience{one}
+		} else if err := json.Unmarshal(claims.Audience, (*[]string)(&aud)); err != nil {
+			return IssuedSubject{}, err
+		}
+		if clientID, err = GetClientID(aud, claims.AZP); err != nil {
+			return IssuedSubject{}, err
+		}
+	}
+	return IssuedSubject{UserID: userID, ConnectorID: connID, ClientID: clientID, IssuedAt: time.Unix(claims.IssuedAt, 0)}, nil
 }

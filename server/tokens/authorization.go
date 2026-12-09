@@ -80,3 +80,7 @@ func (r Response) Write(w http.ResponseWriter) error {
 	w.Write(data)
 	return nil
 }
+
+// AuthCodeLifetime is how long an authorization code is valid. A code's
+// issue time is its expiry minus this lifetime.
+const AuthCodeLifetime = 30 * time.Minute

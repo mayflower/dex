@@ -8,6 +8,7 @@ import (
 
 	"github.com/dexidp/dex/server/audit"
 	"github.com/dexidp/dex/server/connectors"
+	"github.com/dexidp/dex/server/lifecycle"
 	"github.com/dexidp/dex/server/oauth2"
 	"github.com/dexidp/dex/server/resources"
 	"github.com/dexidp/dex/server/tokens"
@@ -22,6 +23,7 @@ type authorizationCode struct {
 	connectors *connectors.Cache
 	now        func() time.Time
 	logger     *slog.Logger
+	lifecycle  *lifecycle.Checker
 }
 
 func (g *authorizationCode) GrantType() string {
@@ -71,7 +73,7 @@ func (g *authorizationCode) Authorize(ctx context.Context, req *Request, client 
 		return g.redeemResource(ctx, req, client, authCode)
 	}
 
-	auth, withRefresh, err := ExchangeAuthCode(ctx, g.storage, g.connectors, g.logger, authCode, client)
+	auth, withRefresh, err := ExchangeAuthCode(ctx, g.storage, g.connectors, g.logger, g.lifecycle, authCode, client)
 	if err != nil {
 		return nil, err
 	}
@@ -109,7 +111,7 @@ func (g *authorizationCode) redeemResource(ctx context.Context, req *Request, cl
 		return nil, &oauth2.Error{Type: oauth2.InvalidGrant, Description: "The authorization is no longer permitted.", Status: http.StatusBadRequest}
 	}
 
-	auth, withRefresh, err := ExchangeAuthCode(ctx, g.storage, g.connectors, g.logger, authCode, client)
+	auth, withRefresh, err := ExchangeAuthCode(ctx, g.storage, g.connectors, g.logger, g.lifecycle, authCode, client)
 	if err != nil {
 		return nil, err
 	}
@@ -139,7 +141,15 @@ func (g *authorizationCode) redeemResource(ctx context.Context, req *Request, cl
 // and is rejected — a code yields tokens at most once. Consuming it before
 // minting means a signing failure afterwards leaves the code spent, which is the
 // right trade: replay safety over a retry on a rare signer outage.
-func ExchangeAuthCode(ctx context.Context, s storage.Storage, conns *connectors.Cache, logger *slog.Logger, authCode storage.AuthCode, client storage.Client) (tokens.Authorization, bool, error) {
+func ExchangeAuthCode(ctx context.Context, s storage.Storage, conns *connectors.Cache, logger *slog.Logger, lc *lifecycle.Checker, authCode storage.AuthCode, client storage.Client) (tokens.Authorization, bool, error) {
+	// The authorization must still be current: neither its principal, its
+	// client nor their relationship disabled, and the code not issued before
+	// a revocation. Checked before the code is consumed.
+	if err := lc.Active(ctx, lifecycle.Subject{ConnectorID: authCode.ConnectorID, UserID: authCode.Claims.UserID, ClientID: client.ID},
+		authCode.Expiry.Add(-tokens.AuthCodeLifetime)); err != nil {
+		logger.InfoContext(ctx, "authorization code refused by authorization control", "client_id", client.ID, "err", err)
+		return tokens.Authorization{}, false, lifecycle.GrantError(err)
+	}
 	if err := s.DeleteAuthCode(ctx, authCode.ID); err != nil {
 		if err == storage.ErrNotFound {
 			return tokens.Authorization{}, false, &oauth2.Error{Type: oauth2.InvalidGrant, Description: "Invalid or expired code parameter.", Status: http.StatusBadRequest}

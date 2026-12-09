@@ -558,4 +558,13 @@ var migrations = []migration{
 			`alter table client add column client_authentication bytea;`,
 		},
 	},
+	{
+		stmts: []string{
+			`
+			create table authorization_control (
+				id text not null primary key,
+				data bytea not null -- JSON storage.AuthorizationControl
+			);`,
+		},
+	},
 }
