@@ -88,7 +88,8 @@ func (g *authorizationCode) ResourceMode(*Request) ResourceMode {
 // may only select the approved resource and never broadens the approved
 // scopes; the current resource policy is checked again before the code is
 // consumed. It issues an RFC 9068 access token for the resource, an ID token
-// for the client when openid was approved, and no refresh token.
+// for the client when openid was approved, and a resource-bound refresh token
+// when offline_access was approved.
 func (g *authorizationCode) redeemResource(ctx context.Context, req *Request, client storage.Client, authCode storage.AuthCode) (Responder, error) {
 	if authCode.Resource == "" {
 		return nil, resources.InvalidTarget("The code was not authorized for a resource.")
@@ -108,12 +109,23 @@ func (g *authorizationCode) redeemResource(ctx context.Context, req *Request, cl
 		return nil, &oauth2.Error{Type: oauth2.InvalidGrant, Description: "The authorization is no longer permitted.", Status: http.StatusBadRequest}
 	}
 
-	auth, _, err := ExchangeAuthCode(ctx, g.storage, g.connectors, g.logger, authCode, client)
+	auth, withRefresh, err := ExchangeAuthCode(ctx, g.storage, g.connectors, g.logger, authCode, client)
 	if err != nil {
 		return nil, err
 	}
+	var refreshToken string
+	if withRefresh {
+		// The refresh token stores the approved resource and scopes: the
+		// ceiling of every later refresh.
+		refreshAuth := auth
+		refreshAuth.Resource = target.Resource.ID
+		if refreshToken, err = g.issuer.Refresh.Create(ctx, refreshAuth); err != nil {
+			g.logger.ErrorContext(ctx, "failed to create refresh token", "err", err)
+			return nil, &oauth2.Error{Type: oauth2.ServerError, Status: http.StatusInternalServerError}
+		}
+	}
 	auth.Scopes = identity
-	return issueResourceTokens(ctx, g.logger, g.issuer, auth, target, authCode.ID)
+	return issueResourceTokens(ctx, g.logger, g.issuer, auth, target, authCode.ID, refreshToken)
 }
 
 // ExchangeAuthCode consumes a validated authorization code and returns the

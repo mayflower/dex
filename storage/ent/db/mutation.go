@@ -10000,6 +10000,7 @@ type RefreshTokenMutation struct {
 	connector_data            *[]byte
 	token                     *string
 	obsolete_token            *string
+	resource                  *string
 	created_at                *time.Time
 	last_used                 *time.Time
 	clearedFields             map[string]struct{}
@@ -10651,6 +10652,42 @@ func (m *RefreshTokenMutation) ResetObsoleteToken() {
 	m.obsolete_token = nil
 }
 
+// SetResource sets the "resource" field.
+func (m *RefreshTokenMutation) SetResource(s string) {
+	m.resource = &s
+}
+
+// Resource returns the value of the "resource" field in the mutation.
+func (m *RefreshTokenMutation) Resource() (r string, exists bool) {
+	v := m.resource
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldResource returns the old "resource" field's value of the RefreshToken entity.
+// If the RefreshToken object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *RefreshTokenMutation) OldResource(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldResource is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldResource requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldResource: %w", err)
+	}
+	return oldValue.Resource, nil
+}
+
+// ResetResource resets all changes to the "resource" field.
+func (m *RefreshTokenMutation) ResetResource() {
+	m.resource = nil
+}
+
 // SetCreatedAt sets the "created_at" field.
 func (m *RefreshTokenMutation) SetCreatedAt(t time.Time) {
 	m.created_at = &t
@@ -10757,7 +10794,7 @@ func (m *RefreshTokenMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *RefreshTokenMutation) Fields() []string {
-	fields := make([]string, 0, 15)
+	fields := make([]string, 0, 16)
 	if m.client_id != nil {
 		fields = append(fields, refreshtoken.FieldClientID)
 	}
@@ -10796,6 +10833,9 @@ func (m *RefreshTokenMutation) Fields() []string {
 	}
 	if m.obsolete_token != nil {
 		fields = append(fields, refreshtoken.FieldObsoleteToken)
+	}
+	if m.resource != nil {
+		fields = append(fields, refreshtoken.FieldResource)
 	}
 	if m.created_at != nil {
 		fields = append(fields, refreshtoken.FieldCreatedAt)
@@ -10837,6 +10877,8 @@ func (m *RefreshTokenMutation) Field(name string) (ent.Value, bool) {
 		return m.Token()
 	case refreshtoken.FieldObsoleteToken:
 		return m.ObsoleteToken()
+	case refreshtoken.FieldResource:
+		return m.Resource()
 	case refreshtoken.FieldCreatedAt:
 		return m.CreatedAt()
 	case refreshtoken.FieldLastUsed:
@@ -10876,6 +10918,8 @@ func (m *RefreshTokenMutation) OldField(ctx context.Context, name string) (ent.V
 		return m.OldToken(ctx)
 	case refreshtoken.FieldObsoleteToken:
 		return m.OldObsoleteToken(ctx)
+	case refreshtoken.FieldResource:
+		return m.OldResource(ctx)
 	case refreshtoken.FieldCreatedAt:
 		return m.OldCreatedAt(ctx)
 	case refreshtoken.FieldLastUsed:
@@ -10979,6 +11023,13 @@ func (m *RefreshTokenMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetObsoleteToken(v)
+		return nil
+	case refreshtoken.FieldResource:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetResource(v)
 		return nil
 	case refreshtoken.FieldCreatedAt:
 		v, ok := value.(time.Time)
@@ -11102,6 +11153,9 @@ func (m *RefreshTokenMutation) ResetField(name string) error {
 		return nil
 	case refreshtoken.FieldObsoleteToken:
 		m.ResetObsoleteToken()
+		return nil
+	case refreshtoken.FieldResource:
+		m.ResetResource()
 		return nil
 	case refreshtoken.FieldCreatedAt:
 		m.ResetCreatedAt()

@@ -21,6 +21,9 @@
       {{ range $scope := .Scopes }}
       <li>{{ $scope }}</li>
       {{ end }}
+      {{ if .Offline }}
+      <li data-offline-access>Keep this access while you are not signed in</li>
+      {{ end }}
     </ul>
     {{ end }}
   </div>

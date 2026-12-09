@@ -78,6 +78,19 @@ func SplitScopes(scopes []string) (identity, resource []string) {
 	return identity, resource
 }
 
+// ConsentScopes splits the scopes of a resource request for consent:
+// identity scopes are consented per client, resource scopes and
+// offline_access per client and resource. Offline access to one resource is
+// not offline access to another.
+func ConsentScopes(scopes []string) (identity, resource []string) {
+	identity, resource = SplitScopes(scopes)
+	if i := slices.Index(identity, tokens.ScopeOfflineAccess); i >= 0 {
+		identity = slices.Delete(identity, i, i+1)
+		resource = append(resource, tokens.ScopeOfflineAccess)
+	}
+	return identity, resource
+}
+
 // Authorize applies the default-deny resource policy: the resource must be
 // registered, grant clientID the grant type, and permit every requested
 // resource scope. Unknown and not-permitted resources are indistinguishable
@@ -110,4 +123,37 @@ func Authorize(ctx context.Context, store storage.Storage, logger *slog.Logger, 
 		return nil, oauth2.Errorf(oauth2.InvalidScope, http.StatusBadRequest, "Scope(s) %q are not permitted for this resource.", denied)
 	}
 	return &Target{Resource: resource, Scopes: slices.Clone(scopes)}, nil
+}
+
+// Permitted applies the current policy to an existing authorization, such as
+// a refresh token's approved scopes: it returns the target with the subset of
+// scopes the resource still grants clientID through grantType. The target is
+// nil when the resource is gone, no longer grants the client, or permits none
+// of the scopes. Only a storage failure is an error. It never adds a scope,
+// so the result is at most the stored authorization.
+func Permitted(ctx context.Context, store storage.Storage, logger *slog.Logger, id, clientID, grantType string, scopes []string) (*Target, error) {
+	resource, err := store.GetResource(ctx, id)
+	if errors.Is(err, storage.ErrNotFound) {
+		logger.InfoContext(ctx, "resource authorization lapsed: resource removed", "resource", id, "client_id", clientID)
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	rg, ok := resource.Grant(clientID, grantType)
+	if !ok {
+		logger.InfoContext(ctx, "resource authorization lapsed: no grant for client", "resource", id, "client_id", clientID, "grant_type", grantType)
+		return nil, nil
+	}
+	var permitted []string
+	for _, s := range scopes {
+		if slices.Contains(rg.Scopes, s) && !slices.Contains(permitted, s) {
+			permitted = append(permitted, s)
+		}
+	}
+	if len(permitted) == 0 {
+		logger.InfoContext(ctx, "resource authorization lapsed: no scope permitted", "resource", id, "client_id", clientID)
+		return nil, nil
+	}
+	return &Target{Resource: resource, Scopes: permitted}, nil
 }

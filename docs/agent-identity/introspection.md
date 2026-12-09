@@ -30,6 +30,9 @@ Tracking: [mayflower/dex#1](https://github.com/mayflower/dex/issues/1) · Implem
    - resource-bound access tokens ([resources.md](resources.md)): the token's
      resource must be listed in `accessTokenResources`. Listing the originating
      client does not reveal them.
+   - resource-bound refresh tokens: like other refresh tokens,
+     `refreshTokenClients` only. `accessTokenResources` never reveals refresh
+     tokens. The response adds `resource` and `scope`.
 
    A caller is **not** implicitly allowed to see its own tokens; list its own
    client ID if it needs that.

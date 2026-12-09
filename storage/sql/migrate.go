@@ -546,4 +546,11 @@ var migrations = []migration{
 			`alter table user_identity add column resource_consents bytea;`,
 		},
 	},
+	{
+		stmts: []string{
+			// Existing refresh tokens keep an empty resource: they never
+			// become resource grants.
+			`alter table refresh_token add column resource text not null default '';`,
+		},
+	},
 }

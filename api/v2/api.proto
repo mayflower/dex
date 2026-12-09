@@ -296,6 +296,9 @@ message RefreshTokenRef {
   string client_id = 2;
   int64 created_at = 5;
   int64 last_used = 6;
+  // The RFC 8707 resource the refresh token is bound to, empty for OIDC
+  // refresh tokens.
+  string resource = 7;
 }
 
 // ListRefreshReq is a request to enumerate the refresh tokens of a user.

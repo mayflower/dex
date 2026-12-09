@@ -161,7 +161,8 @@ web:
 #         grantTypes: [client_credentials]
 #         scopes: [orders.read]
 #       # A user-facing client: the user approves API access in the code flow
-#       # (resource indicator plus S256 PKCE at /auth).
+#       # (resource indicator plus S256 PKCE at /auth; offline_access adds a
+#       # resource-bound refresh token).
 #       - clientID: orders-web
 #         grantTypes: [authorization_code]
 #         scopes: [orders.read, orders.write]

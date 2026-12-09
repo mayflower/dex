@@ -354,6 +354,9 @@ type ApprovalResource struct {
 	ID     string
 	Name   string
 	Scopes []string
+	// Offline is set when the client asks to keep this access through a
+	// refresh token.
+	Offline bool
 }
 
 // Approval renders the consent screen. scopes are identity scopes, shown with

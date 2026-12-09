@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"slices"
 
 	"github.com/dexidp/dex/server/audit"
 	"github.com/dexidp/dex/server/internal"
@@ -69,7 +70,7 @@ func Satisfied(ctx context.Context, store storage.Storage, skipApproval bool, au
 	}
 	// API consent is per client and resource: an identically named scope of
 	// another resource is not covered.
-	identity, resourceScopes := resources.SplitScopes(authReq.Scopes)
+	identity, resourceScopes := resources.ConsentScopes(authReq.Scopes)
 	return scopesCoveredByConsent(ui.Consents[authReq.ClientID], identity) &&
 		scopesCoveredByConsent(ui.ResourceConsents[authReq.ClientID][authReq.Resource], resourceScopes)
 }
@@ -123,7 +124,11 @@ func (h *Handler) handleApproval(w http.ResponseWriter, r *http.Request) {
 			}
 			var resourceScopes []string
 			scopes, resourceScopes = resources.SplitScopes(authReq.Scopes)
-			api = &templates.ApprovalResource{ID: resource.ID, Name: resource.Name, Scopes: resourceScopes}
+			// Offline access is consented per resource, so it is shown with
+			// the resource rather than with the identity scopes.
+			offline := slices.Contains(scopes, tokens.ScopeOfflineAccess)
+			scopes = slices.DeleteFunc(scopes, func(s string) bool { return s == tokens.ScopeOfflineAccess })
+			api = &templates.ApprovalResource{ID: resource.ID, Name: resource.Name, Scopes: resourceScopes, Offline: offline}
 		}
 		if err := h.Templates.Approval(r, w, authReq.ID, authReq.Claims.Username, client.Name, scopes, api); err != nil {
 			h.Logger.ErrorContext(ctx, "server template error", "err", err)
@@ -153,7 +158,7 @@ func (h *Handler) handleApproval(w http.ResponseWriter, r *http.Request) {
 					old.Consents[authReq.ClientID] = authReq.Scopes
 					return old, nil
 				}
-				identity, resourceScopes := resources.SplitScopes(authReq.Scopes)
+				identity, resourceScopes := resources.ConsentScopes(authReq.Scopes)
 				if len(identity) > 0 {
 					old.Consents[authReq.ClientID] = identity
 				}

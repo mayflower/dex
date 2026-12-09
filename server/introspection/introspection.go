@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
@@ -89,6 +90,11 @@ type Introspection struct {
 
 	// Extra is arbitrary data set from the token claims.
 	Extra IntrospectionExtra `json:"ext,omitempty"`
+
+	// Resource is the RFC 8707 resource a refresh token is bound to. It
+	// describes the token and grants the caller nothing: refresh-token
+	// visibility stays with refreshTokenClients.
+	Resource string `json:"resource,omitempty"`
 
 	// resource is the governed resource of a resource-bound access token,
 	// empty for other tokens. Visibility reads it; it is not serialized
@@ -280,9 +286,18 @@ func (h *Handler) introspectRefreshToken(ctx context.Context, token string) (*In
 		expiry = refresh.CreatedAt.Add(lifetime).Unix()
 	}
 
+	// A resource-bound refresh token reports its stored authorization: the
+	// resource and the approved scopes, the ceiling of every refresh.
+	var scope string
+	if refresh.Resource != "" {
+		scope = strings.Join(refresh.Scopes, " ")
+	}
+
 	return &Introspection{
 		Active:    true,
 		ClientID:  refresh.ClientID,
+		Resource:  refresh.Resource,
+		Scope:     scope,
 		IssuedAt:  refresh.CreatedAt.Unix(),
 		NotBefore: refresh.CreatedAt.Unix(),
 		Expiry:    expiry,

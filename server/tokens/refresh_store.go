@@ -39,6 +39,7 @@ func (rt *RefreshStore) Create(ctx context.Context, auth Authorization) (string,
 		Claims:        auth.Claims,
 		Nonce:         auth.Nonce,
 		ConnectorData: auth.ConnectorData,
+		Resource:      auth.Resource,
 		CreatedAt:     rt.now(),
 		LastUsed:      rt.now(),
 	}
@@ -66,6 +67,7 @@ func (rt *RefreshStore) Create(ctx context.Context, auth Authorization) (string,
 		CreatedAt: refresh.CreatedAt,
 		LastUsed:  refresh.LastUsed,
 		SessionID: auth.SessionID,
+		Resource:  auth.Resource,
 	}
 
 	session, err := rt.storage.GetOfflineSessions(ctx, refresh.Claims.UserID, refresh.ConnectorID)

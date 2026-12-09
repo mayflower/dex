@@ -14,7 +14,7 @@ been exercised are listed as **untested**, never as passed.
 - Fork changes included: shared client authentication (#18), protected
   introspection (#19), replay protection (#5), audit events (#14), assertion
   trust (#4), resource-bound client-credentials tokens (#20), interactive
-  resource authorization and consent (#2).
+  resource authorization and consent (#2), resource-bound refresh tokens (#3).
 - Independent clients: `golang.org/x/oauth2` v0.38.0 and
   `github.com/coreos/go-oidc/v3` v3.22.0 (pinned in `go.mod`; every run prints
   the versions it used).
@@ -57,6 +57,10 @@ Evidence types:
 | Resource-bound token through the authorization code flow with S256 PKCE, without and with `openid`: access token validated locally and by introspection with matching claims; ID token audience stays the client; redemption with another resource, wider scope, wrong verifier, other client or replayed code rejected; policy rechecked at redemption | RFC 6749, RFC 7636, RFC 8707, RFC 9068 | independent (x/oauth2, go-oidc) + Dex validator | single instance | `TestInteropResourceAuthorizationCode` | pass |
 | Consent per client and resource: approval page names the resource; consent reused for the same resource, not for an identically named scope of another resource or for more scope | #2 | independent (x/oauth2) | single instance, sessions enabled | `TestInteropResourceConsent` | pass |
 | Authorize on one replica, redeem on the other: exactly the approved resource and scopes | RFC 8707 | independent (x/oauth2, go-oidc) | two replicas: memory (simulated), Postgres 16, MySQL 8.0, ent (Postgres), etcd 3.5 | `TestInteropResourceAcrossReplicas` | pass |
+| Resource-bound refresh token from the browser flow: refresh keeps resource and scopes (x/oauth2 token source and explicit `resource`); narrowing allowed, widening, another resource and several resources rejected; policy removal narrows, total removal and lost grant deny without rotation; rotated token rejected; OIDC refresh token cannot become a resource grant; deleted client rejected; introspection shows resource and scope only to `refreshTokenClients` | RFC 6749 §6, RFC 8707, RFC 7662 | independent (x/oauth2) + Dex validator | single instance | `TestInteropResourceRefresh` | pass |
+| Resource refresh on alternating replicas and concurrent refreshes of one token on both: no token exceeds the approved scope; rotation keeps the stored resource | RFC 6749 §6, RFC 8707 | independent (x/oauth2, go-oidc) | two replicas: memory (simulated), Postgres 16, MySQL 8.0, ent (Postgres), etcd 3.5 | `TestInteropResourceRefreshAcrossReplicas` | pass |
+| Resource authorization context round trip: auth request, code, per-resource consent, refresh token across rotation, offline-session reference; legacy rows stay without a resource | #2, #3 | Dex | memory, SQLite, Postgres 16, MySQL 8.0, ent (SQLite/Postgres/MySQL 8.0), etcd 3.5, Kubernetes (kind) | `storage/conformance` `ResourceAuthorizationContext` | pass |
+| Resource refresh follows the browser session for session-bound clients and outlives it for standalone clients; offline access consented per resource | #3 | Dex | single instance, sessions enabled | `TestResourceRefreshFollowsSession`, `TestResourceOfflineConsent` | pass |
 | Resource registry round trip | #20 | Dex | memory, SQLite, Postgres 16, MySQL 8.0, ent (SQLite/Postgres/MySQL 8.0), etcd 3.5, Kubernetes (kind) | `storage/conformance` `ResourceCRUD`, `server/apiserver/resources_test.go` | pass |
 | Discovery advertises only served grant types; disabled grant → `unsupported_grant_type`; no capability of unimplemented features | RFC 8414 | independent discovery + fixture probe | all grants / restricted grants | `TestInteropDiscoveryMatchesImplementation` | pass |
 | Per-client `allowedConnectors` | Dex | independent | single instance | `TestInteropUpstreamRestrictions` | pass |
@@ -76,7 +80,7 @@ untested until their issue adds passing rows.
 | --- | --- |
 | Confidential client with `private_key_jwt` (RFC 7523 / RFC 10070) | #6 |
 | MCP client identified by a Client ID Metadata Document (CIMD draft-03) | #7 |
-| Resource-bound refresh tokens; MCP resource enforcing audience, scope and resource | #3 |
+| MCP resource enforcing audience, scope and resource with a CIMD client | #7 |
 | Revocation, expiry and lifecycle of persisted grants and policies | #8 |
 | Dex as enterprise ID-JAG issuer, accepted by an independent resource AS | #9 |
 | Dex as resource AS accepting an external ID-JAG | #10 |

@@ -107,8 +107,8 @@ func issueAPIAccessToken(ctx context.Context, issuer *tokens.Issuer, a tokens.AP
 // issueResourceTokens issues the tokens of a user-delegated resource
 // authorization: an RFC 9068 access token for the resource and, when openid
 // was approved, an ID token whose audience stays the client. auth.Scopes
-// holds only the identity scopes.
-func issueResourceTokens(ctx context.Context, logger *slog.Logger, issuer *tokens.Issuer, auth tokens.Authorization, target *ResourceTarget, code string) (Responder, error) {
+// holds only the identity scopes. refreshToken, when set, is returned as is.
+func issueResourceTokens(ctx context.Context, logger *slog.Logger, issuer *tokens.Issuer, auth tokens.Authorization, target *ResourceTarget, code, refreshToken string) (Responder, error) {
 	fail := func(msg string, err error) (Responder, error) {
 		logger.ErrorContext(ctx, msg, "err", err)
 		return nil, &oauth2.Error{Type: oauth2.ServerError, Status: http.StatusInternalServerError}
@@ -129,10 +129,11 @@ func issueResourceTokens(ctx context.Context, logger *slog.Logger, issuer *token
 		return fail("failed to issue API access token", err)
 	}
 	resp := tokens.Response{
-		AccessToken: accessToken,
-		TokenType:   "Bearer",
-		ExpiresIn:   int(claims.Expiry - claims.IssuedAt),
-		Scope:       claims.Scope,
+		AccessToken:  accessToken,
+		TokenType:    "Bearer",
+		ExpiresIn:    int(claims.Expiry - claims.IssuedAt),
+		Scope:        claims.Scope,
+		RefreshToken: refreshToken,
 	}
 	if tokens.HasOpenID(auth.Scopes) {
 		if resp.IDToken, _, err = issuer.SignIDToken(ctx, auth, accessToken, code); err != nil {

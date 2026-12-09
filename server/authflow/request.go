@@ -413,8 +413,8 @@ func (h *Handler) parseAuthorizationRequest(r *http.Request) (*storage.AuthReque
 // validateResourceRequest checks an authorization request for an API resource
 // before any user interaction: the shared resource policy must permit the
 // client the requested resource scopes through the code flow. A resource
-// request is a code-flow request with S256 PKCE; identity scopes need openid,
-// and offline_access is refused until resource-bound refresh tokens exist.
+// request is a code-flow request with S256 PKCE. Identity scopes need openid;
+// offline_access does not, since it asks for a resource-bound refresh token.
 func (h *Handler) validateResourceRequest(ctx context.Context, clientID, resource string, scopes, responseTypes []string, codeChallenge, codeChallengeMethod string) *oauth2.Error {
 	invalid := func(typ, desc string) *oauth2.Error {
 		return &oauth2.Error{Type: typ, Description: desc, Status: http.StatusBadRequest}
@@ -426,9 +426,7 @@ func (h *Handler) validateResourceRequest(ctx context.Context, clientID, resourc
 		return invalid(oauth2.InvalidRequest, "Resource indicators require PKCE with code_challenge_method=S256.")
 	}
 	identity, resourceScopes := resources.SplitScopes(scopes)
-	if slices.Contains(identity, tokens.ScopeOfflineAccess) {
-		return invalid(oauth2.InvalidScope, "offline_access is not supported for resource requests yet.")
-	}
+	identity = slices.DeleteFunc(identity, func(s string) bool { return s == tokens.ScopeOfflineAccess })
 	if len(identity) > 0 && !tokens.HasOpenID(identity) {
 		return invalid(oauth2.InvalidScope, "Identity scopes require the openid scope.")
 	}

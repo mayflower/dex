@@ -2,7 +2,8 @@
 
 Tracking: [mayflower/dex#1](https://github.com/mayflower/dex/issues/1) · Implemented in
 [mayflower/dex#20](https://github.com/mayflower/dex/issues/20) (client credentials) and
-[mayflower/dex#2](https://github.com/mayflower/dex/issues/2) (authorization code and consent).
+[mayflower/dex#2](https://github.com/mayflower/dex/issues/2) (authorization code and consent) and
+[mayflower/dex#3](https://github.com/mayflower/dex/issues/3) (refresh tokens).
 
 Dex can issue access tokens for a registered **protected resource** (an API).
 A confidential service client names the resource with an
@@ -13,8 +14,9 @@ locally against Dex's JWKS, or through protected introspection.
 
 Two grants issue resource-bound tokens: `client_credentials` for a service
 acting as itself, and `authorization_code` for a user delegating API access
-to a client ([Interactive authorization](#interactive-authorization)).
-Refresh, device and exchange slices reuse the same contract later.
+to a client ([Interactive authorization](#interactive-authorization)), with
+resource-bound refresh tokens ([Refresh tokens](#refresh-tokens)). Device and
+exchange slices reuse the same contract later.
 
 ## Registering a resource
 
@@ -80,7 +82,7 @@ authentication:
 | Unknown resource, or no grant for this client and grant type | `invalid_target` (indistinguishable, so resources cannot be enumerated) |
 | No scope, a scope outside the client's grant, or an identity scope | `invalid_scope` |
 | Public client, missing or wrong credentials | `401 invalid_client` |
-| `resource` with a grant that cannot issue resource-bound tokens yet (refresh, device, password, token exchange for Dex tokens) | `invalid_target` |
+| `resource` with a grant that cannot issue resource-bound tokens yet (device, password, token exchange for Dex tokens) | `invalid_target` |
 | `resource` at `/device/code` | `invalid_target` |
 
 Ignoring a resource indicator would issue a token without the audience
@@ -126,19 +128,19 @@ policy as the token endpoint. Errors are redirected to the client:
 | `response_type` other than exactly `code` | `invalid_request` |
 | Missing PKCE, or a method other than `S256` | `invalid_request` |
 | Identity scopes (`email`, `profile`, …) without `openid` | `invalid_scope` |
-| `offline_access` | `invalid_scope` (resource-bound refresh tokens are not supported yet) |
 | A resource scope without `resource` | `invalid_scope` (unchanged OIDC behavior) |
 
 The requested scopes are split. **Identity scopes** (`openid`, `profile`,
 `email`, `groups`, …) govern the ID token, whose audience remains the client.
 **Resource scopes** become the access token's `scope`. `openid` is optional:
-without it, Dex issues only the access token.
+without it, Dex issues only the access token. `offline_access` asks for a
+resource-bound refresh token and does not need `openid`.
 
 **Consent is per user, client and resource.** The approval page names the
 resource and lists its requested permissions separately from the identity
-scopes. Approving stores the resource scopes under the client and resource,
-so a consent for `read` on one resource never covers a scope of the same
-name on another. Asking for more scope on the same resource asks again.
+scopes. Approving stores the resource scopes, and `offline_access`, under the
+client and resource. A consent for `read` (or offline access) on one resource
+never covers a scope of the same name on another. Asking for more scope on the same resource asks again.
 Revoking a client's consent (`RevokeConsent`) removes both its identity and
 its resource consent.
 
@@ -153,10 +155,75 @@ its resource consent.
   `invalid_grant`.
 - The code is single use, and PKCE and client binding apply as usual.
 - The response carries the access token for the resource, an ID token only if
-  `openid` was approved, and no refresh token.
+  `openid` was approved, and a refresh token only if `offline_access` was
+  approved (and the connector supports refresh).
 
 The access token's `sub` is the user's subject, the same value as in the ID
 token. `auth_time` records the user's authentication.
+
+## Refresh tokens
+
+A refresh token from a resource authorization stores the **approved resource
+and scopes**. They are the ceiling of every refresh and do not change when
+the token rotates. A refresh returns a new access token for the same
+resource, an ID token if `openid` is among the refreshed scopes, and the
+rotated refresh token. The response's `scope` is the access token's scope.
+
+```http
+POST /token
+Authorization: Basic …
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=refresh_token&refresh_token=…
+```
+
+| Refresh request | Result |
+| --- | --- |
+| No `resource`, no `scope` | The stored resource and scopes |
+| `resource` equal to the stored resource | Same as omitting it |
+| Another resource, or more than one | `invalid_target` |
+| `scope` that is a subset of the stored scopes | A narrower token for this response only; the stored ceiling is unchanged |
+| `scope` with a scope that was not approved | `invalid_scope` |
+| `scope` without any resource scope | `invalid_scope` |
+| `resource` with a refresh token issued without one (an OIDC or legacy refresh token) | `invalid_target`: a refresh token never becomes a resource grant, even when its client has since been granted the resource |
+
+**The current policy applies at every refresh.** Dex intersects the requested
+resource scopes with the client's current `authorization_code` grant for the
+resource:
+
+- **Permission removed:** the refresh succeeds with the remaining scopes and
+  reports them in `scope`. The access token carries only those.
+- **No scope remains:** the refresh fails with `invalid_grant`, and the token
+  is not rotated. The same applies when the resource is deleted or the client
+  loses its `authorization_code` grant.
+- **Permission restored:** later refreshes regain it, but never beyond the
+  stored approval. A scope the user never approved needs a new authorization.
+
+The policy check runs before rotation. Every refresh reads the policy itself,
+so concurrent refreshes of one token cannot restore a removed scope.
+`resources.Permitted` is the policy hook that revocation and disablement
+(#8) extend.
+
+The existing refresh semantics are unchanged:
+
+- rotation, the reuse interval and reuse detection;
+- connector refresh, or cached identity when sessions are enabled;
+- session binding: a client with `refreshTokenLifetime: session` loses its
+  refresh token when the browser session ends; a standalone client keeps it;
+- a deleted client cannot refresh (`invalid_client`).
+
+Dex keeps **one refresh token per user, connector and client**, as before. A
+new authorization for the same client replaces the previous refresh token,
+whatever its resource. The admin API's `ListRefresh` reports each token's
+`resource`.
+
+**Introspection:** a resource-bound refresh token is visible only to callers
+that list its client in `refreshTokenClients`, never through
+`accessTokenResources`. The response adds `resource` and `scope` (the stored
+approval).
+
+**Upgrade:** existing refresh tokens are stored without a resource. They keep
+their OIDC behavior and cannot be turned into resource grants.
 
 ## The token (RFC 9068)
 
@@ -223,7 +290,8 @@ staticClients:
 Token decisions record the requested resource (`resource`) together with the
 requested and granted scopes ([audit.md](audit.md)). Denials (`invalid_target`,
 `invalid_scope`) record the resource but no granted scopes. In the code flow,
-`authorize` and `consent` events carry the resource. A rejected authorization
+`authorize` and `consent` events carry the resource. Refresh decisions record
+the stored resource, even when the request omits it. A rejected authorization
 request records the claimed client as `attempted_client_id`. A token event
 records the resource from the code, even when the token request omits it.
 Tokens, codes and secrets are never logged.

@@ -171,7 +171,6 @@ func TestInteropResourceAuthorizationCode(t *testing.T) {
 			"disallowed scope":           {e.conf, crmResource, []string{"crm.write"}, nil, "invalid_scope"},
 			"undefined scope":            {e.conf, crmResource, []string{"crm.delete"}, nil, "invalid_scope"},
 			"unauthorized client":        {other, crmResource, []string{"crm.read"}, nil, "invalid_target"},
-			"offline_access":             {e.conf, crmResource, []string{"openid", "offline_access", "crm.read"}, nil, "invalid_scope"},
 			"identity without openid":    {e.conf, crmResource, []string{"email", "crm.read"}, nil, "invalid_scope"},
 			"no API scope":               {e.conf, crmResource, []string{"openid"}, nil, "invalid_scope"},
 			"fragment":                   {e.conf, crmResource + "#x", []string{"crm.read"}, nil, "invalid_target"},
@@ -382,69 +381,97 @@ func replicaBackends(t *testing.T) map[string]func(t *testing.T) (storage.Storag
 	return backends
 }
 
-// TestInteropResourceAcrossReplicas authorizes on one replica and
-// redeems on the other: the resource and scopes survive the shared storage
-// exactly.
+// replicaPair is two Dex replicas over one shared storage behind a
+// round-robin balancer, with a client and a resource it may request through
+// the code flow.
+type replicaPair struct {
+	issuer, connID, clientID, resource string
+	storage                            storage.Storage
+	replicas                           []http.Handler
+	balancer                           *replicaTransport
+	ctx                                context.Context // carries the balancer for x/oauth2 and go-oidc
+	endpoint                           oauth2.Endpoint
+	validator                          *tokens.APIAccessTokenValidator
+}
+
+func newReplicaPair(t *testing.T, open func(t *testing.T) (storage.Storage, storage.Storage)) *replicaPair {
+	t.Helper()
+	ctx := t.Context()
+	sa, sb := open(t)
+	// One signer for both replicas: signing keys are not under test here.
+	sig, err := signer.NewMockSigner(testKey)
+	require.NoError(t, err)
+	suffix := uuid.NewString()[:8]
+	r := &replicaPair{connID: "mock-" + suffix, clientID: "crm-app-" + suffix, resource: "https://crm.example.com/" + suffix, storage: sa}
+
+	conn := mockConnector(r.connID)
+	conn.Config = []byte(`{}`)
+	httpA, a := newTestServerWith(t, []storage.Connector{conn}, func(c *Config) {
+		c.Storage, c.Signer, c.Now = sa, sig, time.Now
+	})
+	t.Cleanup(httpA.Close)
+	httpB, b := newTestServerWith(t, nil, func(c *Config) {
+		c.Storage, c.Signer, c.Issuer, c.Now = sb, sig, httpA.URL, time.Now
+	})
+	t.Cleanup(httpB.Close)
+	r.issuer = httpA.URL
+	// The databases are shared with the storage conformance suites, which
+	// list whole tables: remove everything this test creates.
+	t.Cleanup(func() {
+		ctx := context.Background()
+		if os, err := sa.GetOfflineSessions(ctx, mockUserID, r.connID); err == nil {
+			for _, ref := range os.Refresh {
+				_ = sa.DeleteRefresh(ctx, ref.ID)
+			}
+		}
+		_ = sa.DeleteOfflineSessions(ctx, mockUserID, r.connID)
+		_ = sa.DeleteUserIdentity(ctx, mockUserID, r.connID)
+		_ = sa.DeleteClient(ctx, r.clientID)
+		_ = sa.DeleteResource(ctx, r.resource)
+		_ = sa.DeleteConnector(ctx, r.connID)
+		_, _ = sa.GarbageCollect(ctx, time.Now().Add(time.Hour))
+	})
+	require.NoError(t, sa.CreateClient(ctx, storage.Client{ID: r.clientID, Secret: "s", RedirectURIs: []string{interopRedirect}}))
+	require.NoError(t, sa.CreateResource(ctx, storage.Resource{
+		ID: r.resource, Scopes: []string{"crm.read", "crm.write"},
+		Grants: []storage.ResourceGrant{{ClientID: r.clientID, GrantTypes: []string{"authorization_code"}, Scopes: []string{"crm.read", "crm.write"}}},
+	}))
+
+	// The balancer alternates, so the front channel and the token request
+	// hit different replicas.
+	r.replicas = []http.Handler{a, b}
+	r.balancer = &replicaTransport{replicas: r.replicas}
+	r.ctx = oidc.ClientContext(ctx, &http.Client{Transport: r.balancer})
+	provider, err := oidc.NewProvider(r.ctx, httpA.URL)
+	require.NoError(t, err)
+	r.endpoint = provider.Endpoint()
+	r.endpoint.AuthStyle = oauth2.AuthStyleInHeader
+	r.validator = &tokens.APIAccessTokenValidator{Issuer: httpA.URL, Keys: &signer.KeySet{Signer: sig, AcceptAccessTokens: true}}
+	return r
+}
+
+func (r *replicaPair) conf(scopes ...string) *oauth2.Config {
+	return &oauth2.Config{ClientID: r.clientID, ClientSecret: "s", Endpoint: r.endpoint, RedirectURL: interopRedirect, Scopes: scopes}
+}
+
+// TestInteropResourceAcrossReplicas authorizes on one replica and redeems on
+// the other: the resource and scopes survive the shared storage exactly.
 func TestInteropResourceAcrossReplicas(t *testing.T) {
 	logClientVersions(t)
 	for name, open := range replicaBackends(t) {
 		t.Run(name, func(t *testing.T) {
-			ctx := t.Context()
-			sa, sb := open(t)
-			// One signer for both replicas: signing keys are not under test here.
-			sig, err := signer.NewMockSigner(testKey)
-			require.NoError(t, err)
-			suffix := uuid.NewString()[:8]
-			connID, clientID := "mock-"+suffix, "crm-app-"+suffix
-			resource := "https://crm.example.com/" + suffix
-
-			conn := mockConnector(connID)
-			conn.Config = []byte(`{}`)
-			httpA, a := newTestServerWith(t, []storage.Connector{conn}, func(c *Config) {
-				c.Storage, c.Signer, c.Now = sa, sig, time.Now
-			})
-			defer httpA.Close()
-			httpB, b := newTestServerWith(t, nil, func(c *Config) {
-				c.Storage, c.Signer, c.Issuer, c.Now = sb, sig, httpA.URL, time.Now
-			})
-			defer httpB.Close()
-			// The databases are shared with the storage conformance suites,
-			// which list whole tables: remove everything this test creates.
-			t.Cleanup(func() {
-				ctx := context.Background()
-				_ = sa.DeleteClient(ctx, clientID)
-				_ = sa.DeleteResource(ctx, resource)
-				_ = sa.DeleteConnector(ctx, connID)
-				_ = sa.DeleteUserIdentity(ctx, mockUserID, connID)
-				_ = sa.DeleteOfflineSessions(ctx, mockUserID, connID)
-				_, _ = sa.GarbageCollect(ctx, time.Now().Add(time.Hour))
-			})
-			require.NoError(t, sa.CreateClient(ctx, storage.Client{ID: clientID, Secret: "s", RedirectURIs: []string{interopRedirect}}))
-			require.NoError(t, sa.CreateResource(ctx, storage.Resource{
-				ID: resource, Scopes: []string{"crm.read", "crm.write"},
-				Grants: []storage.ResourceGrant{{ClientID: clientID, GrantTypes: []string{"authorization_code"}, Scopes: []string{"crm.read", "crm.write"}}},
-			}))
-
-			// The balancer alternates, so the front channel and the token
-			// request hit different replicas.
-			balancer := &replicaTransport{replicas: []http.Handler{a, b}}
-			ctx2 := oidc.ClientContext(ctx, &http.Client{Transport: balancer})
-			provider, err := oidc.NewProvider(ctx2, httpA.URL)
-			require.NoError(t, err)
-			ep := provider.Endpoint()
-			ep.AuthStyle = oauth2.AuthStyleInHeader
-			conf := &oauth2.Config{ClientID: clientID, ClientSecret: "s", Endpoint: ep, RedirectURL: interopRedirect, Scopes: []string{"crm.read"}}
+			r := newReplicaPair(t, open)
+			conf := r.conf("crm.read")
 			verifier := oauth2.GenerateVerifier()
-			params := authorize(t, browser(balancer), conf.AuthCodeURL("st", oauth2.S256ChallengeOption(verifier),
-				oauth2.SetAuthURLParam("connector_id", connID), oauth2.SetAuthURLParam("resource", resource)))
-			tok, err := conf.Exchange(ctx2, params.Get("code"), oauth2.VerifierOption(verifier))
+			params := authorize(t, browser(r.balancer), conf.AuthCodeURL("st", oauth2.S256ChallengeOption(verifier),
+				oauth2.SetAuthURLParam("connector_id", r.connID), oauth2.SetAuthURLParam("resource", r.resource)))
+			tok, err := conf.Exchange(r.ctx, params.Get("code"), oauth2.VerifierOption(verifier))
 			require.NoError(t, err)
 
-			v := &tokens.APIAccessTokenValidator{Issuer: httpA.URL, Keys: &signer.KeySet{Signer: sig, AcceptAccessTokens: true}}
-			claims, err := v.Validate(ctx, tok.AccessToken, resource)
+			claims, err := r.validator.Validate(t.Context(), tok.AccessToken, r.resource)
 			require.NoError(t, err)
 			require.Equal(t, "crm.read", claims.Scope, "exactly the approved scope, not the client's whole grant")
-			require.Equal(t, clientID, claims.ClientID)
+			require.Equal(t, r.clientID, claims.ClientID)
 		})
 	}
 }
