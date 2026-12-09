@@ -8,9 +8,11 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
+	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
 
+	"github.com/dexidp/dex/server/audit"
 	"github.com/dexidp/dex/server/clientauth"
 	"github.com/dexidp/dex/server/internal"
 	"github.com/dexidp/dex/server/oauth2"
@@ -176,6 +178,9 @@ type Handler struct {
 	// still alive. Nil when sessions are disabled, in which case no token carries
 	// a sid and there is nothing to check.
 	Sessions *session.Manager
+
+	// Audit records each introspection decision. Nil disables auditing.
+	Audit *audit.Emitter
 }
 
 // Mount registers the introspection route.
@@ -369,23 +374,29 @@ func (h *Handler) introspectAccessToken(ctx context.Context, token string) (*Int
 
 func (h *Handler) handle(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	ev := audit.Event{Operation: audit.OpIntrospect, Outcome: audit.Failure, Started: time.Now()}
+	defer func() { h.Audit.Emit(ctx, ev) }()
 	// RFC 7662 §2.2 responses carry token metadata; none of them may be cached.
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Pragma", "no-cache")
 
 	if r.Method != http.MethodPost {
+		ev.Reason = oauth2.InvalidRequest
 		h.writeError(w, oauth2.InvalidRequest, fmt.Sprintf("HTTP method is \"%s\", expected \"POST\".", r.Method), http.StatusBadRequest)
 		return
 	}
 	if err := r.ParseForm(); err != nil {
+		ev.Reason = oauth2.InvalidRequest
 		h.writeError(w, oauth2.InvalidRequest, "Unable to parse HTTP body, make sure to send a properly formatted form request body.", http.StatusBadRequest)
 		return
 	}
 
 	// 1. Authenticate the caller (RFC 7662 §2.1). Public-client identification
 	// is not enough: the endpoint discloses token metadata.
-	caller, oerr := h.authenticateCaller(r)
+	callerAuth, oerr := h.authenticateCaller(r)
 	if oerr != nil {
+		ev.Reason = oerr.Type
+		ev.AttemptedClientID = clientauth.AttemptedClientID(r, r.PostForm)
 		if oerr.Status == http.StatusUnauthorized {
 			w.Header().Set("WWW-Authenticate", `Basic realm="dex"`)
 		}
@@ -393,9 +404,13 @@ func (h *Handler) handle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	caller := callerAuth.Client
+	ev.Client = &audit.Client{ID: caller.ID, Authenticated: callerAuth.Authenticated, Method: string(callerAuth.Method)}
+
 	// 2. Authorize the caller to use the endpoint at all. This is separate from
 	// which tokens it may see.
 	if !caller.CanCallIntrospection() {
+		ev.Reason = oauth2.UnauthorizedClient
 		h.Logger.InfoContext(ctx, "introspection denied: client has no introspection permission", "client_id", caller.ID)
 		h.writeError(w, oauth2.UnauthorizedClient, "Client is not permitted to use the introspection endpoint.", http.StatusForbidden)
 		return
@@ -413,6 +428,7 @@ func (h *Handler) handle(w http.ResponseWriter, r *http.Request) {
 		default:
 			// Token type is neither handled token types.
 			h.Logger.ErrorContext(ctx, "unknown token type", "token_type", tokenType)
+			ev.Outcome, ev.Action, ev.Reason = audit.Success, "inactive", audit.ReasonOK
 			introspectInactiveErr(w)
 			return
 		}
@@ -420,8 +436,13 @@ func (h *Handler) handle(w http.ResponseWriter, r *http.Request) {
 
 	if err != nil {
 		if intErr, ok := err.(*introspectionError); ok {
+			ev.Reason = intErr.typ
+			if intErr.typ == oauth2.InactiveToken {
+				ev.Outcome, ev.Action, ev.Reason = audit.Success, "inactive", audit.ReasonOK
+			}
 			h.writeError(w, intErr.typ, intErr.desc, intErr.code)
 		} else {
+			ev.Reason = oauth2.ServerError
 			h.Logger.ErrorContext(ctx, "an unknown error occurred", "err", err.Error())
 			h.writeError(w, oauth2.ServerError, "An unknown error occurred", http.StatusInternalServerError)
 		}
@@ -434,34 +455,40 @@ func (h *Handler) handle(w http.ResponseWriter, r *http.Request) {
 	// response does not reveal that it exists (RFC 7662 §2.2).
 	if !Visible(caller.Authorization.Introspection, introspect.verifiedToken(tokenType)) {
 		h.Logger.InfoContext(ctx, "introspection: token not visible to caller", "client_id", caller.ID, "token_client_id", introspect.ClientID, "token_use", introspect.TokenUse)
+		ev.Outcome, ev.Action, ev.Reason = audit.Success, "inactive", audit.ReasonOK
 		introspectInactiveErr(w)
 		return
 	}
 
 	rawJSON, jsonErr := json.Marshal(introspect)
 	if jsonErr != nil {
+		ev.Reason = oauth2.ServerError
 		h.Logger.ErrorContext(ctx, "failed to marshal introspection response", "err", jsonErr)
 		h.writeError(w, oauth2.ServerError, "", http.StatusInternalServerError)
 		return
 	}
 
 	w.Header().Set("Content-Type", "application/json")
-	w.Write(rawJSON)
+	if _, err := w.Write(rawJSON); err != nil {
+		ev.Reason = audit.ReasonWriteFailed
+		return
+	}
+	ev.Outcome, ev.Action, ev.Reason = audit.Success, "active", audit.ReasonOK
 }
 
 // authenticateCaller authenticates the client calling the endpoint through the
 // shared client authenticator.
-func (h *Handler) authenticateCaller(r *http.Request) (storage.Client, *oauth2.Error) {
+func (h *Handler) authenticateCaller(r *http.Request) (clientauth.Result, *oauth2.Error) {
 	creds, oerr := clientauth.Parse(r, r.PostForm)
 	if oerr != nil {
-		return storage.Client{}, oerr
+		return clientauth.Result{}, oerr
 	}
 	auth := &clientauth.Authenticator{Storage: h.Storage, Logger: h.Logger}
 	res, oerr := auth.Authenticate(r.Context(), creds, clientauth.Required)
 	if oerr != nil {
-		return storage.Client{}, oerr
+		return clientauth.Result{}, oerr
 	}
-	return res.Client, nil
+	return res, nil
 }
 
 // VerifiedToken is the normalized context of a token that introspection has

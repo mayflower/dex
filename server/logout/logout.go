@@ -15,6 +15,7 @@ import (
 	"github.com/coreos/go-oidc/v3/oidc"
 
 	"github.com/dexidp/dex/connector"
+	"github.com/dexidp/dex/server/audit"
 	"github.com/dexidp/dex/server/backchannel"
 	"github.com/dexidp/dex/server/connectors"
 	"github.com/dexidp/dex/server/internal"
@@ -44,6 +45,9 @@ type Handler struct {
 	// Backchannel tells the session's relying parties that it ended. The same
 	// notifier serves the gRPC API, which ends sessions too.
 	Backchannel *backchannel.Notifier
+
+	// Audit records session terminations. Nil disables auditing.
+	Audit *audit.Emitter
 }
 
 // renderError renders a user-facing HTML error page.
@@ -536,14 +540,24 @@ func (h *Handler) deleteAuthSession(ctx context.Context, session *storage.AuthSe
 	if session == nil || session.ID == "" {
 		return false
 	}
+	ev := audit.Event{
+		Operation: audit.OpLogout,
+		Action:    "session_terminate",
+		Principal: &audit.Principal{Subject: session.UserID, Connector: session.ConnectorID},
+	}
 	if err := h.Storage.DeleteAuthSession(ctx, session.ID); err != nil {
+		ev.Outcome, ev.Reason = audit.Failure, audit.ReasonNotFound
 		if !errors.Is(err, storage.ErrNotFound) {
 			h.Logger.ErrorContext(ctx, "logout: failed to delete auth session", "err", err)
+			ev.Reason = audit.ReasonServerError
 		}
+		h.Audit.Emit(ctx, ev)
 		return false
 	}
 	h.Logger.InfoContext(ctx, "logout successful",
 		"session_id", session.ID, "user_id", session.UserID)
+	ev.Outcome, ev.Reason = audit.Success, audit.ReasonOK
+	h.Audit.Emit(ctx, ev)
 	return true
 }
 

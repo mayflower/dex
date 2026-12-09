@@ -5,6 +5,9 @@ import (
 	"errors"
 	"fmt"
 
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+
 	"github.com/dexidp/dex/api/v2"
 	"github.com/dexidp/dex/storage"
 )
@@ -51,7 +54,7 @@ func (d dexAPI) CreateClient(ctx context.Context, req *api.CreateClientReq) (*ap
 	}
 	authorization := fromAPIAuthorization(req.Client.Authorization)
 	if err := authorization.Validate(); err != nil {
-		return nil, err
+		return nil, status.Error(codes.InvalidArgument, err.Error())
 	}
 
 	c := storage.Client{
@@ -90,11 +93,11 @@ func (d dexAPI) UpdateClient(ctx context.Context, req *api.UpdateClientReq) (*ap
 		return nil, err
 	}
 	if req.Authorization != nil && req.ClearAuthorization {
-		return nil, errors.New("update client: authorization and clear_authorization are mutually exclusive")
+		return nil, status.Error(codes.InvalidArgument, "update client: authorization and clear_authorization are mutually exclusive")
 	}
 	authorization := fromAPIAuthorization(req.Authorization)
 	if err := authorization.Validate(); err != nil {
-		return nil, err
+		return nil, status.Error(codes.InvalidArgument, err.Error())
 	}
 
 	err := d.s.UpdateClient(ctx, req.Id, func(old storage.Client) (storage.Client, error) {

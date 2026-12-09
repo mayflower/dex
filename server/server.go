@@ -14,6 +14,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 
 	"github.com/dexidp/dex/pkg/featureflags"
+	"github.com/dexidp/dex/server/audit"
 	"github.com/dexidp/dex/server/authflow"
 	"github.com/dexidp/dex/server/backchannel"
 	"github.com/dexidp/dex/server/connectors"
@@ -68,6 +69,9 @@ type Server struct {
 	// replay is the replica-safe replay guard shared by the assertion and
 	// proof profiles. It is backed by the configured storage.
 	replay *replay.Guard
+
+	// audit records authorization decisions. Shared with the gRPC API.
+	audit *audit.Emitter
 }
 
 // Connectors is the server's connector cache. The gRPC API needs it to
@@ -83,6 +87,10 @@ func (s *Server) Discovery() *discovery.Handler { return s.discovery }
 // API terminates sessions as well, and an RP cannot tell — and has no reason to
 // care — whether a session ended by logout or by an operator's hand.
 func (s *Server) Backchannel() *backchannel.Notifier { return s.backchannel }
+
+// Audit is the server's audit emitter. The gRPC API records its changes with
+// it too.
+func (s *Server) Audit() *audit.Emitter { return s.audit }
 
 // Replay is the server's replay guard.
 func (s *Server) Replay() *replay.Guard { return s.replay }
@@ -121,6 +129,7 @@ func newServer(ctx context.Context, c Config) (*Server, error) {
 			s.issuer.TypedAccessTokenClients[clientID] = true
 		}
 	}
+	s.audit = audit.New(s.logger, registerer(c.PrometheusRegistry), c.AuditPolicyRevision)
 	s.replay = replay.New(s.storage, s.logger, registerer(c.PrometheusRegistry), rc.now)
 	s.connectors = connectors.NewCache(s.storage, connectors.Resolver(s.storage, s.logger, ConnectorsConfig))
 	s.backchannel = &backchannel.Notifier{
@@ -285,6 +294,7 @@ func (s *Server) mount(routes router.Mux, c Config, rc resolvedConfig) {
 	for _, h := range []router.Handler{
 		s.discovery,
 		&grants.Handler{
+			Audit:               s.audit,
 			Issuer:              s.issuer,
 			Storage:             s.storage,
 			Connectors:          s.connectors,
@@ -305,6 +315,7 @@ func (s *Server) mount(routes router.Mux, c Config, rc resolvedConfig) {
 			Logger: s.logger,
 		},
 		&introspection.Handler{
+			Audit:         s.audit,
 			Issuer:        s.issuerURL.String(),
 			Signer:        c.Signer,
 			Storage:       s.storage,
@@ -330,6 +341,7 @@ func (s *Server) mount(routes router.Mux, c Config, rc resolvedConfig) {
 			Sessions:  sessions,
 		},
 		&authflow.Handler{
+			Audit:                  s.audit,
 			IssuerURL:              s.issuerURL,
 			Connectors:             s.connectors,
 			Storage:                s.storage,
@@ -358,6 +370,7 @@ func (s *Server) mount(routes router.Mux, c Config, rc resolvedConfig) {
 			Connectors:      s.connectors,
 		},
 		&consent.Handler{
+			Audit:        s.audit,
 			Storage:      s.storage,
 			Templates:    s.templates,
 			Logger:       s.logger,
@@ -366,6 +379,7 @@ func (s *Server) mount(routes router.Mux, c Config, rc resolvedConfig) {
 			SkipApproval: c.SkipApprovalScreen,
 		},
 		&logout.Handler{
+			Audit:       s.audit,
 			Storage:     s.storage,
 			Templates:   s.templates,
 			Logger:      s.logger,

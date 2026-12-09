@@ -12,6 +12,7 @@ import (
 	xoauth2 "golang.org/x/oauth2"
 
 	"github.com/dexidp/dex/connector"
+	"github.com/dexidp/dex/server/audit"
 	"github.com/dexidp/dex/server/connectors"
 	"github.com/dexidp/dex/server/internal"
 	"github.com/dexidp/dex/server/oauth2"
@@ -174,6 +175,7 @@ func (g *refresh) Authorize(ctx context.Context, req *Request, client storage.Cl
 	}
 
 	ts := tokens.TokenSet{AccessToken: accessToken, IDToken: idToken, RefreshToken: rawNewToken, Expiry: expiry}
+	audit.RecordIssuance(ctx, audit.Principal{Subject: auth.Claims.UserID, Connector: auth.ConnectorID}, auth.Scopes)
 	return ts.Response(g.now()), nil
 }
 

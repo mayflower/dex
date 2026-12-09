@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dexidp/dex/server/audit"
 	"github.com/dexidp/dex/server/connectors"
 	"github.com/dexidp/dex/server/oauth2"
 	"github.com/dexidp/dex/server/router"
@@ -24,6 +25,10 @@ import (
 // reference to the MFA or consent handlers; each step only redirects back to
 // /auth, never to another step.
 type Handler struct {
+	// Audit records login and authorization-response decisions. Nil disables
+	// auditing.
+	Audit *audit.Emitter
+
 	IssuerURL              oauth2.IssuerURL
 	Connectors             *connectors.Cache
 	Storage                storage.Storage

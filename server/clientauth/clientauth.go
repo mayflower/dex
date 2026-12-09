@@ -128,6 +128,19 @@ func Parse(r *http.Request, form url.Values) (Credentials, *oauth2.Error) {
 	return Credentials{ClientID: formID, Method: MethodNone}, nil
 }
 
+// AttemptedClientID returns the client identifier a request names, without
+// verifying it. It is meant only for audit records of failed requests, where
+// it is kept apart from authenticated identities; it never fails.
+func AttemptedClientID(r *http.Request, form url.Values) string {
+	if id, _, ok := r.BasicAuth(); ok {
+		if unescaped, err := url.QueryUnescape(id); err == nil {
+			return unescaped
+		}
+		return id
+	}
+	return form.Get("client_id")
+}
+
 // FromStored rebuilds credentials that an earlier request presented and an
 // endpoint stored, for an endpoint that completes the request later (the
 // device callback).

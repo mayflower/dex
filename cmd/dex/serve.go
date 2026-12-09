@@ -2,8 +2,10 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -401,6 +403,7 @@ func runServe(options serveOptions) error {
 		Logger:                     logger,
 		Now:                        now,
 		PrometheusRegistry:         prometheusRegistry,
+		AuditPolicyRevision:        policyRevision(configData),
 		HealthChecker:              healthChecker,
 		ContinueOnConnectorFailure: featureflags.ContinueOnConnectorFailure.Enabled(),
 		Signer:                     signerInstance,
@@ -641,6 +644,7 @@ func runServe(options serveOptions) error {
 			return fmt.Errorf("listening (grpc) on %s: %w", c.GRPC.Addr, err)
 		}
 
+		grpcOptions = append(grpcOptions, grpc.ChainUnaryInterceptor(apiserver.AuditInterceptor(serv.Audit())))
 		grpcSrv := grpc.NewServer(grpcOptions...)
 		api.RegisterDexServer(grpcSrv, apiserver.NewAPI(serverConfig.Storage, logger, version, serv.Connectors(), serv.Discovery(), serv.Backchannel()))
 
@@ -978,4 +982,13 @@ func buildMFAProviders(authenticators []MFAAuthenticator, issuerURL string, logg
 		}
 	}
 	return providers
+}
+
+// policyRevision identifies the effective configuration in audit events: the
+// first 16 hex characters of the configuration file's SHA-256. Environment
+// expansion and storage-managed objects are not covered; changes to those are
+// recorded as admin events.
+func policyRevision(configData []byte) string {
+	sum := sha256.Sum256(configData)
+	return "sha256:" + hex.EncodeToString(sum[:8])
 }

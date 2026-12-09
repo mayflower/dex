@@ -22,3 +22,9 @@ func WithRequestID(ctx context.Context) context.Context {
 func WithRemoteIP(ctx context.Context, ip string) context.Context {
 	return context.WithValue(ctx, RequestKeyRemoteIP, ip)
 }
+
+// RequestID returns the request ID attached to ctx, or "" if there is none.
+func RequestID(ctx context.Context) string {
+	v, _ := ctx.Value(RequestKeyRequestID).(string)
+	return v
+}
