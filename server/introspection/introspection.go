@@ -192,6 +192,10 @@ type Handler struct {
 
 	// Audit records each introspection decision. Nil disables auditing.
 	Audit *audit.Emitter
+
+	// ClientAuth authenticates the caller. Nil supports only the secret
+	// methods.
+	ClientAuth *clientauth.Authenticator
 }
 
 // Mount registers the introspection route.
@@ -482,6 +486,18 @@ func (h *Handler) handle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// The caller is authorized to call the endpoint: complete its
+	// authentication (consume a client assertion) before any answer, an
+	// inactive one included, is given.
+	if oerr := callerAuth.Finalize(ctx); oerr != nil {
+		ev.Reason = oerr.Type
+		if oerr.Status == http.StatusUnauthorized {
+			w.Header().Set("WWW-Authenticate", `Basic realm="dex"`)
+		}
+		h.writeError(w, oerr.Type, oerr.Description, oerr.Status)
+		return
+	}
+
 	// 3. Inspect the token.
 	var introspect *Introspection
 	token, tokenType, err := h.getTokenFromRequest(r)
@@ -549,7 +565,10 @@ func (h *Handler) authenticateCaller(r *http.Request) (clientauth.Result, *oauth
 	if oerr != nil {
 		return clientauth.Result{}, oerr
 	}
-	auth := &clientauth.Authenticator{Storage: h.Storage, Logger: h.Logger}
+	auth := h.ClientAuth
+	if auth == nil {
+		auth = &clientauth.Authenticator{Storage: h.Storage, Logger: h.Logger}
+	}
 	res, oerr := auth.Authenticate(r.Context(), creds, clientauth.Required)
 	if oerr != nil {
 		return clientauth.Result{}, oerr

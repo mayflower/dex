@@ -14,7 +14,8 @@ been exercised are listed as **untested**, never as passed.
 - Fork changes included: shared client authentication (#18), protected
   introspection (#19), replay protection (#5), audit events (#14), assertion
   trust (#4), resource-bound client-credentials tokens (#20), interactive
-  resource authorization and consent (#2), resource-bound refresh tokens (#3).
+  resource authorization and consent (#2), resource-bound refresh tokens (#3),
+  `private_key_jwt` client authentication (#6).
 - Independent clients: `golang.org/x/oauth2` v0.38.0 and
   `github.com/coreos/go-oidc/v3` v3.22.0 (pinned in `go.mod`; every run prints
   the versions it used).
@@ -62,6 +63,10 @@ Evidence types:
 | Resource authorization context round trip: auth request, code, per-resource consent, refresh token across rotation, offline-session reference; legacy rows stay without a resource | #2, #3 | Dex | memory, SQLite, Postgres 16, MySQL 8.0, ent (SQLite/Postgres/MySQL 8.0), etcd 3.5, Kubernetes (kind) | `storage/conformance` `ResourceAuthorizationContext` | pass |
 | Resource refresh follows the browser session for session-bound clients and outlives it for standalone clients; offline access consented per resource | #3 | Dex | single instance, sessions enabled | `TestResourceRefreshFollowsSession`, `TestResourceOfflineConsent` | pass |
 | Resource registry round trip | #20 | Dex | memory, SQLite, Postgres 16, MySQL 8.0, ent (SQLite/Postgres/MySQL 8.0), etcd 3.5, Kubernetes (kind) | `storage/conformance` `ResourceCRUD`, `server/apiserver/resources_test.go` | pass |
+| Confidential client with `private_key_jwt`: authorization code + PKCE redemption and refresh, `client_credentials` with an issuer-array audience; replayed assertion, token-endpoint audience, multiple audiences, unknown key and secret fallback → `invalid_client`; secret clients unaffected | RFC 7523, RFC 10070 §4 | independent (x/oauth2, x/oauth2/clientcredentials, go-oidc) with test-signed assertions | single instance | `TestInteropPrivateKeyJWT` | pass |
+| `private_key_jwt` assertion rules: algorithms (no `none`/HMAC), `typ` (ID-JAG, WAG, `at+jwt` rejected), `iss`/`sub`, sole issuer audience, `exp`/`nbf`/`iat`/`jti`, lifetime and size limits, `jku` ignored, key rotation via `jwksURI` with rate-limited refetch, redirects not followed, CIMD-03 §5 method derivation | RFC 7523, RFC 10070 §4, RFC 8725, CIMD draft-03 §5 | Dex (generated keys) | n/a | `server/clientauth` | pass (component level) |
+| `private_key_jwt` on introspection and the device flow; one assertion on two replicas accepted once | RFC 7662, RFC 8628, #5 | fixture | single instance; two replicas: memory (simulated), Postgres 16, MySQL 8.0, ent (Postgres), etcd 3.5 | `TestPrivateKeyJWTIntrospection`, `TestPrivateKeyJWTDeviceFlow`, `TestPrivateKeyJWTReplayAcrossReplicas` | pass |
+| Client authentication policy round trip | #6 | Dex | memory, SQLite, Postgres 16, MySQL 8.0, ent (SQLite/Postgres/MySQL 8.0), etcd 3.5, Kubernetes (kind) | `storage/conformance` `ClientAuthentication`, `TestClientAuthenticationAPI` | pass |
 | Discovery advertises only served grant types; disabled grant → `unsupported_grant_type`; no capability of unimplemented features | RFC 8414 | independent discovery + fixture probe | all grants / restricted grants | `TestInteropDiscoveryMatchesImplementation` | pass |
 | Per-client `allowedConnectors` | Dex | independent | single instance | `TestInteropUpstreamRestrictions` | pass |
 | Per-connector `grantTypes` (no refresh token without `refresh_token`) | Dex | independent | single instance | `TestInteropUpstreamRestrictions` | pass |
@@ -78,7 +83,6 @@ untested until their issue adds passing rows.
 
 | Role | Depends on |
 | --- | --- |
-| Confidential client with `private_key_jwt` (RFC 7523 / RFC 10070) | #6 |
 | MCP client identified by a Client ID Metadata Document (CIMD draft-03) | #7 |
 | MCP resource enforcing audience, scope and resource with a CIMD client | #7 |
 | Revocation, expiry and lifecycle of persisted grants and policies | #8 |

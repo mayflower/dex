@@ -910,3 +910,77 @@ func TestInvalidResources(t *testing.T) {
 		})
 	}
 }
+
+func TestUnmarshalConfigClientAuthentication(t *testing.T) {
+	rawConfig := []byte(`
+staticClients:
+- id: billing-service
+  name: 'Billing'
+  authentication:
+    methods: [private_key_jwt]
+    signingAlgs: [ES256]
+    jwks:
+      keys:
+      - kty: EC
+        crv: P-256
+        kid: k1
+        x: f83OJ3D2xF1Bg8vub9tLe1gHMzV76e8Tus9uPHvRVEU
+        "y": x_FEzRu9m36HLN_tue659LNpXW6pCyStikYjKIWI5a0  # quoted: YAML reads a bare y as a boolean
+- id: reporting
+  authentication:
+    methods: [private_key_jwt]
+    jwksURI: https://reporting.example.com/jwks.json
+`)
+	var c Config
+	require.NoError(t, yaml.Unmarshal(rawConfig, &c))
+	a := c.StaticClients[0].Authentication
+	require.NotNil(t, a)
+	require.Equal(t, []string{"private_key_jwt"}, a.Methods)
+	require.Equal(t, []string{"ES256"}, a.SigningAlgs)
+	set, err := storage.ParseClientJWKS(a.JWKS)
+	require.NoError(t, err)
+	require.Equal(t, "k1", set.Keys[0].KeyID)
+	require.Equal(t, "https://reporting.example.com/jwks.json", c.StaticClients[1].Authentication.JWKSURI)
+	for _, sc := range c.StaticClients {
+		require.NoError(t, sc.ValidateAuthentication())
+		require.Equal(t, []string{"private_key_jwt"}, sc.AuthMethods())
+		require.False(t, sc.NeedsSecret(), "a private_key_jwt-only client needs no secret")
+	}
+
+	// A secretEnv client's secret is read at startup; its secret methods
+	// validate.
+	configuration := Config{
+		Issuer:  "http://127.0.0.1:5556/dex",
+		Storage: Storage{Type: "sqlite3", Config: &sql.SQLite3{File: "examples/dex.db"}},
+		Web:     Web{HTTP: "127.0.0.1:5556"},
+		StaticClients: []staticClient{{Client: storage.Client{ID: "svc", SecretEnv: "SVC_SECRET", Authentication: &storage.ClientAuthentication{
+			Methods: []string{"client_secret_basic"},
+		}}}},
+	}
+	require.NoError(t, configuration.Validate())
+}
+
+func TestInvalidClientAuthentication(t *testing.T) {
+	for name, a := range map[string]*storage.ClientAuthentication{
+		"no keys":           {Methods: []string{"private_key_jwt"}},
+		"both key sources":  {Methods: []string{"private_key_jwt"}, JWKS: []byte(`{"keys":[]}`), JWKSURI: "https://x.example/jwks"},
+		"http jwks uri":     {Methods: []string{"private_key_jwt"}, JWKSURI: "http://x.example/jwks"},
+		"symmetric alg":     {Methods: []string{"private_key_jwt"}, JWKSURI: "https://x.example/jwks", SigningAlgs: []string{"HS256"}},
+		"secret no secret":  {Methods: []string{"client_secret_basic"}},
+		"unknown method":    {Methods: []string{"tls_client_auth"}},
+		"keys without jwt":  {Methods: []string{"client_secret_post"}, JWKSURI: "https://x.example/jwks"},
+		"none confidential": {Methods: []string{"none"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			configuration := Config{
+				Issuer:        "http://127.0.0.1:5556/dex",
+				Storage:       Storage{Type: "sqlite3", Config: &sql.SQLite3{File: "examples/dex.db"}},
+				Web:           Web{HTTP: "127.0.0.1:5556"},
+				StaticClients: []staticClient{{Client: storage.Client{ID: "svc", Authentication: a}}},
+			}
+			err := configuration.Validate()
+			require.Error(t, err)
+			require.Contains(t, err.Error(), `client "svc"`)
+		})
+	}
+}

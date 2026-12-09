@@ -42,6 +42,8 @@ type DeviceCodeResponse struct {
 
 // Handler serves the browser side of the device authorization grant.
 type Handler struct {
+	// ClientAuth authenticates clients. Nil supports only the secret methods.
+	ClientAuth       *clientauth.Authenticator
 	IssuerURL        oauth2.IssuerURL
 	Storage          storage.Storage
 	Templates        *templates.Templates
@@ -130,6 +132,9 @@ type deviceCodeRequest struct {
 }
 
 func (h *Handler) clientAuthenticator() *clientauth.Authenticator {
+	if h.ClientAuth != nil {
+		return h.ClientAuth
+	}
 	return &clientauth.Authenticator{Storage: h.Storage, Logger: h.Logger}
 }
 
@@ -251,8 +256,14 @@ func (h *Handler) handleDeviceCode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Issue a code only to a client that can complete the flow.
-	if _, oerr := h.clientAuthenticator().Authenticate(r.Context(), req.credentials, clientauth.PublicAllowed); oerr != nil {
+	// Issue a code only to a client that can complete the flow. A client
+	// assertion is consumed here; the device callback later re-checks the
+	// client without it (AuthenticateStored).
+	res, oerr := h.clientAuthenticator().Authenticate(r.Context(), req.credentials, clientauth.PublicAllowed)
+	if oerr == nil {
+		oerr = res.Finalize(r.Context())
+	}
+	if oerr != nil {
 		h.writeFlowError(r, w, oauth2FlowError(oerr))
 		return
 	}
@@ -422,7 +433,7 @@ func (h *Handler) completeDeviceAuthorization(w http.ResponseWriter, r *http.Req
 		return "", &deviceFlowError{status: http.StatusBadRequest, message: "Invalid or expired auth code."}
 	}
 
-	res, oerr := h.clientAuthenticator().Authenticate(ctx, clientauth.FromStored(deviceReq.ClientID, deviceReq.ClientSecret), clientauth.PublicAllowed)
+	res, oerr := h.clientAuthenticator().AuthenticateStored(ctx, deviceReq.ClientID, deviceReq.ClientSecret, clientauth.PublicAllowed)
 	if oerr != nil {
 		return "", oauth2FlowError(oerr)
 	}

@@ -233,6 +233,12 @@ type Client struct {
 	// Authorization holds the client's permissions at Dex's protected endpoints.
 	// Nil grants nothing: every permission in it is opt-in.
 	Authorization *ClientAuthorization `json:"authorization,omitempty"`
+
+	// Authentication is how the client authenticates (token endpoint
+	// authentication methods and, for private_key_jwt, its keys). Nil keeps
+	// the default: the secret methods for a client with a secret, none for a
+	// public client.
+	Authentication *ClientAuthentication `json:"authentication,omitempty"`
 }
 
 // ClientAuthorization is what a client is permitted to do at Dex's protected

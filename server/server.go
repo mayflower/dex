@@ -17,6 +17,7 @@ import (
 	"github.com/dexidp/dex/server/audit"
 	"github.com/dexidp/dex/server/authflow"
 	"github.com/dexidp/dex/server/backchannel"
+	"github.com/dexidp/dex/server/clientauth"
 	"github.com/dexidp/dex/server/connectors"
 	"github.com/dexidp/dex/server/consent"
 	"github.com/dexidp/dex/server/device"
@@ -291,9 +292,22 @@ func (s *Server) mount(routes router.Mux, c Config, rc resolvedConfig) {
 	// rest.
 	sessions := s.sessions
 
+	// One client authenticator for every endpoint: the token endpoint,
+	// introspection and the device flow verify credentials, including
+	// private_key_jwt assertions and their replay state, the same way.
+	clientAuth := &clientauth.Authenticator{
+		Storage: s.storage,
+		Logger:  s.logger,
+		Issuer:  s.issuerURL.String(),
+		Keys:    &clientauth.KeyResolver{Logger: s.logger, Now: rc.now, HTTPClient: c.ClientKeysHTTPClient},
+		Replay:  s.replay,
+		Now:     rc.now,
+	}
+
 	for _, h := range []router.Handler{
 		s.discovery,
 		&grants.Handler{
+			ClientAuth:          clientAuth,
 			Audit:               s.audit,
 			Issuer:              s.issuer,
 			Storage:             s.storage,
@@ -315,6 +329,7 @@ func (s *Server) mount(routes router.Mux, c Config, rc resolvedConfig) {
 			Logger: s.logger,
 		},
 		&introspection.Handler{
+			ClientAuth:    clientAuth,
 			Audit:         s.audit,
 			Issuer:        s.issuerURL.String(),
 			Signer:        c.Signer,
@@ -324,6 +339,7 @@ func (s *Server) mount(routes router.Mux, c Config, rc resolvedConfig) {
 			Sessions:      sessions,
 		},
 		&device.Handler{
+			ClientAuth:       clientAuth,
 			IssuerURL:        s.issuerURL,
 			Storage:          s.storage,
 			Templates:        s.templates,

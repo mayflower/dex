@@ -87,7 +87,7 @@ func TestParse(t *testing.T) {
 			wantErr: oauth2.InvalidRequest,
 		},
 		{
-			name:    "client assertion not supported",
+			name:    "malformed client assertion",
 			form:    url.Values{"client_id": {"a"}, "client_assertion_type": {"urn:ietf:params:oauth:client-assertion-type:jwt-bearer"}, "client_assertion": {"x.y.z"}},
 			wantErr: oauth2.InvalidClient,
 		},

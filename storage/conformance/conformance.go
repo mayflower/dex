@@ -3,6 +3,7 @@ package conformance
 
 import (
 	"crypto/ecdsa"
+	"encoding/json"
 	"errors"
 	"reflect"
 	"sort"
@@ -66,6 +67,7 @@ func RunTests(t *testing.T, newStorage func(t *testing.T) storage.Storage) {
 		{"ReplayEntry", testReplayEntry},
 		{"ResourceCRUD", testResourceCRUD},
 		{"ResourceAuthorizationContext", testResourceAuthorizationContext},
+		{"ClientAuthentication", testClientAuthentication},
 	})
 }
 
@@ -2007,4 +2009,47 @@ func testResourceAuthorizationContext(t *testing.T, s storage.Storage) {
 	for _, r := range []storage.RefreshToken{refresh, legacy} {
 		require.NoError(t, s.DeleteRefresh(ctx, r.ID))
 	}
+}
+
+// testClientAuthentication checks that a client's authentication policy
+// round-trips, is replaced and cleared by updates, and that clients stored
+// before it existed read back without one.
+func testClientAuthentication(t *testing.T, s storage.Storage) {
+	ctx := t.Context()
+	jwks := json.RawMessage(`{"keys":[{"kty":"EC","crv":"P-256","x":"f83OJ3D2xF1Bg8vub9tLe1gHMzV76e8Tus9uPHvRVEU","y":"x_FEzRu9m36HLN_tue659LNpXW6pCyStikYjKIWI5a0","kid":"k1"}]}`)
+	id := "client-auth-" + storage.NewID()
+	c := storage.Client{
+		ID: id, RedirectURIs: []string{"https://localhost/cb"}, Name: "key client",
+		Authentication: &storage.ClientAuthentication{
+			Methods: []string{storage.AuthMethodPrivateKeyJWT}, JWKS: jwks, SigningAlgs: []string{"ES256"},
+		},
+	}
+	require.NoError(t, c.ValidateAuthentication())
+	require.NoError(t, s.CreateClient(ctx, c))
+	got, err := s.GetClient(ctx, id)
+	require.NoError(t, err)
+	require.NotNil(t, got.Authentication)
+	require.Equal(t, c.Authentication.Methods, got.Authentication.Methods)
+	require.JSONEq(t, string(jwks), string(got.Authentication.JWKS))
+	require.Equal(t, []string{"ES256"}, got.Authentication.SigningAlgs)
+
+	require.NoError(t, s.UpdateClient(ctx, id, func(old storage.Client) (storage.Client, error) {
+		old.Authentication = &storage.ClientAuthentication{Methods: []string{storage.AuthMethodPrivateKeyJWT}, JWKSURI: "https://client.example.com/jwks"}
+		return old, nil
+	}))
+	got, err = s.GetClient(ctx, id)
+	require.NoError(t, err)
+	require.Equal(t, "https://client.example.com/jwks", got.Authentication.JWKSURI)
+	require.Empty(t, got.Authentication.JWKS)
+
+	require.NoError(t, s.UpdateClient(ctx, id, func(old storage.Client) (storage.Client, error) {
+		old.Authentication = nil
+		old.Secret = "secret"
+		return old, nil
+	}))
+	got, err = s.GetClient(ctx, id)
+	require.NoError(t, err)
+	require.Nil(t, got.Authentication)
+	require.Equal(t, []string{storage.AuthMethodClientSecretBasic, storage.AuthMethodClientSecretPost}, got.AuthMethods())
+	require.NoError(t, s.DeleteClient(ctx, id))
 }

@@ -25,6 +25,9 @@ func (d *Database) CreateClient(ctx context.Context, client storage.Client) erro
 	if client.ClientCredentialsClaims != nil {
 		create = create.SetClientCredentialsClaims(client.ClientCredentialsClaims)
 	}
+	if client.Authentication != nil {
+		create = create.SetClientAuthentication(client.Authentication)
+	}
 	if client.Authorization != nil {
 		create = create.SetClientAuthorization(client.Authorization)
 	}
@@ -101,6 +104,11 @@ func (d *Database) UpdateClient(ctx context.Context, id string, updater func(old
 		update = update.SetClientCredentialsClaims(newClient.ClientCredentialsClaims)
 	} else {
 		update = update.ClearClientCredentialsClaims()
+	}
+	if newClient.Authentication != nil {
+		update = update.SetClientAuthentication(newClient.Authentication)
+	} else {
+		update = update.ClearClientAuthentication()
 	}
 	if newClient.Authorization != nil {
 		update = update.SetClientAuthorization(newClient.Authorization)

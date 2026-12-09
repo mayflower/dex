@@ -149,8 +149,10 @@ type Grant interface {
 type ClientAuthPolicy int
 
 const (
-	// ClientAuthNone skips client authentication: the grant identifies the
-	// client by other means (device_code identifies it by the device code).
+	// ClientAuthNone does not require client authentication: the grant
+	// identifies the request by other means (device_code by the device
+	// code). Credentials the client does present (a secret or an assertion)
+	// are verified, never ignored.
 	ClientAuthNone ClientAuthPolicy = iota
 	// ClientAuthPublicAllowed authenticates a confidential client and
 	// identifies a registered public client that presents only its client_id.
@@ -198,6 +200,8 @@ type ScopePolicy struct {
 // resolution and writing the response or error — while each grant carries only
 // its own narrow dependencies. It mounts its own routes (router.Handler).
 type Handler struct {
+	// ClientAuth authenticates clients. Nil supports only the secret methods.
+	ClientAuth          *clientauth.Authenticator
 	Issuer              *tokens.Issuer
 	Storage             storage.Storage
 	Connectors          *connectors.Cache
@@ -310,6 +314,15 @@ func (h *Handler) dispatch(w http.ResponseWriter, r *http.Request, grantType str
 	client := storage.Client{}
 	switch policy {
 	case ClientAuthNone:
+		if req.Credentials.Secret != "" || req.Credentials.Assertion != "" {
+			res, oerr := h.clientAuthenticator().Authenticate(ctx, req.Credentials, clientauth.PublicAllowed)
+			if oerr != nil {
+				ev.AttemptedClientID = req.Credentials.ClientID
+				return fail(oerr)
+			}
+			req.ClientAuth = res
+			ev.Client = &audit.Client{ID: res.Client.ID, Authenticated: res.Authenticated, Method: string(res.Method)}
+		}
 	case ClientAuthClientless:
 		if req.Credentials.ClientID != "" || req.Credentials.Secret != "" {
 			ev.AttemptedClientID = req.Credentials.ClientID
@@ -357,6 +370,15 @@ func (h *Handler) dispatch(w http.ResponseWriter, r *http.Request, grantType str
 	}
 	conn, oerr := h.resolveConnector(ctx, connID, client, grant.GrantType())
 	if oerr != nil {
+		return fail(oerr)
+	}
+
+	// The request is authorized as far as the pipeline decides: complete the
+	// client authentication (consume a client assertion's replay state)
+	// before the grant changes any state, so a replayed assertion, or
+	// unavailable replay protection, never redeems a code or rotates a
+	// refresh token.
+	if oerr := req.ClientAuth.Finalize(ctx); oerr != nil {
 		return fail(oerr)
 	}
 
@@ -464,6 +486,11 @@ func (h *Handler) resolveConnector(ctx context.Context, connID string, client st
 }
 
 func (h *Handler) clientAuthenticator() *clientauth.Authenticator {
+	if h.ClientAuth != nil {
+		return h.ClientAuth
+	}
+	// Without a configured authenticator only the secret methods work;
+	// private_key_jwt fails closed.
 	return &clientauth.Authenticator{Storage: h.Storage, Logger: h.Logger}
 }
 

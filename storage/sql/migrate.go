@@ -553,4 +553,9 @@ var migrations = []migration{
 			`alter table refresh_token add column resource text not null default '';`,
 		},
 	},
+	{
+		stmts: []string{
+			`alter table client add column client_authentication bytea;`,
+		},
+	},
 }

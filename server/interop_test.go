@@ -291,12 +291,20 @@ func TestInteropDiscoveryMatchesImplementation(t *testing.T) {
 			resp.Body.Close()
 			require.Equal(t, "unsupported_grant_type", body["error"], "disabled grant type %q must fail as documented", gt)
 		}
-		// Capabilities whose features are not implemented yet (#6, #7, #13, #16).
+		// Capabilities whose features are not implemented yet (#7, #13, #16).
 		for _, key := range []string{"dpop_signing_alg_values_supported", "authorization_details_types_supported", "client_id_metadata_document_supported"} {
 			require.NotContains(t, doc, key)
 		}
 		for _, list := range []string{"token_endpoint_auth_methods_supported", "introspection_endpoint_auth_methods_supported"} {
-			require.ElementsMatch(t, []any{"client_secret_basic", "client_secret_post"}, doc[list], list)
+			require.ElementsMatch(t, []any{"client_secret_basic", "client_secret_post", "private_key_jwt"}, doc[list], list)
+		}
+		// Only asymmetric algorithms are published for private_key_jwt.
+		for _, list := range []string{"token_endpoint_auth_signing_alg_values_supported", "introspection_endpoint_auth_signing_alg_values_supported"} {
+			algs, _ := doc[list].([]any)
+			require.NotEmpty(t, algs, list)
+			for _, alg := range algs {
+				require.NotContains(t, []any{"none", "HS256", "HS384", "HS512"}, alg, list)
+			}
 		}
 		require.Contains(t, doc["code_challenge_methods_supported"], "S256")
 	}

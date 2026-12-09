@@ -241,7 +241,9 @@ func runServe(options serveOptions) error {
 				}
 				client.ID = os.Getenv(client.IDEnv)
 			}
-			if client.Secret == "" && client.SecretEnv == "" && !client.Public {
+			// A client restricted to methods without a secret (private_key_jwt)
+			// needs none.
+			if client.Secret == "" && client.SecretEnv == "" && !client.Public && client.NeedsSecret() {
 				return fmt.Errorf("invalid config: Secret or SecretEnv field is required for client %q", client.ID)
 			}
 			if client.SecretEnv != "" {

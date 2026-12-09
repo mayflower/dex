@@ -2,6 +2,7 @@ package apiserver
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 
@@ -33,6 +34,7 @@ func (d dexAPI) GetClient(ctx context.Context, req *api.GetClientReq) (*api.GetC
 			PostLogoutRedirectUris: c.PostLogoutRedirectURIs,
 			RefreshTokenLifetime:   c.RefreshTokenLifetime,
 			Authorization:          toAPIAuthorization(c.Authorization),
+			Authentication:         toAPIAuthentication(c.Authentication),
 		},
 	}, nil
 }
@@ -45,7 +47,10 @@ func (d dexAPI) CreateClient(ctx context.Context, req *api.CreateClientReq) (*ap
 	if req.Client.Id == "" {
 		req.Client.Id = storage.NewID()
 	}
-	if req.Client.Secret == "" && !req.Client.Public {
+	authentication := fromAPIAuthentication(req.Client.Authentication)
+	// A secret is generated only for a client that may use one: a client
+	// restricted to private_key_jwt gets none.
+	if req.Client.Secret == "" && !req.Client.Public && (storage.Client{Authentication: authentication}).NeedsSecret() {
 		req.Client.Secret = storage.NewID() + storage.NewID()
 	}
 
@@ -71,6 +76,10 @@ func (d dexAPI) CreateClient(ctx context.Context, req *api.CreateClientReq) (*ap
 		PostLogoutRedirectURIs: req.Client.PostLogoutRedirectUris,
 		RefreshTokenLifetime:   req.Client.RefreshTokenLifetime,
 		Authorization:          authorization,
+		Authentication:         authentication,
+	}
+	if err := c.ValidateAuthentication(); err != nil {
+		return nil, status.Error(codes.InvalidArgument, err.Error())
 	}
 	if err := d.s.CreateClient(ctx, c); err != nil {
 		if err == storage.ErrAlreadyExists {
@@ -95,6 +104,10 @@ func (d dexAPI) UpdateClient(ctx context.Context, req *api.UpdateClientReq) (*ap
 	if req.Authorization != nil && req.ClearAuthorization {
 		return nil, status.Error(codes.InvalidArgument, "update client: authorization and clear_authorization are mutually exclusive")
 	}
+	if req.Authentication != nil && req.ClearAuthentication {
+		return nil, status.Error(codes.InvalidArgument, "update client: authentication and clear_authentication are mutually exclusive")
+	}
+	authentication := fromAPIAuthentication(req.Authentication)
 	authorization := fromAPIAuthorization(req.Authorization)
 	if err := authorization.Validate(); err != nil {
 		return nil, status.Error(codes.InvalidArgument, err.Error())
@@ -136,11 +149,26 @@ func (d dexAPI) UpdateClient(ctx context.Context, req *api.UpdateClientReq) (*ap
 		if req.ClearAuthorization {
 			old.Authorization = nil
 		}
+		if req.Authentication != nil {
+			old.Authentication = authentication
+		}
+		if req.ClearAuthentication {
+			old.Authentication = nil
+		}
+		// Checked against the updated client: a policy can be invalidated
+		// by another field (a secret method needs a secret).
+		if err := old.ValidateAuthentication(); err != nil {
+			return old, errInvalidAuthentication{err}
+		}
 		return old, nil
 	})
 	if err != nil {
 		if err == storage.ErrNotFound {
 			return &api.UpdateClientResp{NotFound: true}, nil
+		}
+		var invalid errInvalidAuthentication
+		if errors.As(err, &invalid) {
+			return nil, status.Error(codes.InvalidArgument, invalid.err.Error())
 		}
 		d.logger.Error("failed to update the client", "err", err)
 		return nil, fmt.Errorf("update client: %v", err)
@@ -182,6 +210,7 @@ func (d dexAPI) ListClients(ctx context.Context, req *api.ListClientReq) (*api.L
 			PostLogoutRedirectUris: client.PostLogoutRedirectURIs,
 			RefreshTokenLifetime:   client.RefreshTokenLifetime,
 			Authorization:          toAPIAuthorization(client.Authorization),
+			Authentication:         toAPIAuthentication(client.Authentication),
 		}
 		clients = append(clients, &c)
 	}
@@ -219,6 +248,39 @@ func fromAPIAuthorization(a *api.ClientAuthorization) *storage.ClientAuthorizati
 			RefreshTokenClients:  p.RefreshTokenClients,
 			AccessTokenResources: p.AccessTokenResources,
 		}
+	}
+	return out
+}
+
+// errInvalidAuthentication aborts an update whose result has an invalid
+// authentication policy.
+type errInvalidAuthentication struct{ err error }
+
+func (e errInvalidAuthentication) Error() string { return e.err.Error() }
+
+func toAPIAuthentication(a *storage.ClientAuthentication) *api.ClientAuthentication {
+	if a == nil {
+		return nil
+	}
+	return &api.ClientAuthentication{
+		Methods:     a.Methods,
+		Jwks:        string(a.JWKS),
+		JwksUri:     a.JWKSURI,
+		SigningAlgs: a.SigningAlgs,
+	}
+}
+
+func fromAPIAuthentication(a *api.ClientAuthentication) *storage.ClientAuthentication {
+	if a == nil {
+		return nil
+	}
+	out := &storage.ClientAuthentication{
+		Methods:     a.Methods,
+		JWKSURI:     a.JwksUri,
+		SigningAlgs: a.SigningAlgs,
+	}
+	if a.Jwks != "" {
+		out.JWKS = json.RawMessage(a.Jwks)
 	}
 	return out
 }

@@ -16,8 +16,10 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/dexidp/dex/server/oauth2"
+	"github.com/dexidp/dex/server/replay"
 	"github.com/dexidp/dex/storage"
 )
 
@@ -33,7 +35,14 @@ const (
 	MethodSecretBasic Method = "client_secret_basic"
 	// MethodSecretPost is a client secret in the request body.
 	MethodSecretPost Method = "client_secret_post"
+	// MethodPrivateKeyJWT is a JWT signed with the client's private key
+	// (RFC 7523 §2.2, as updated by RFC 10070 §4).
+	MethodPrivateKeyJWT Method = "private_key_jwt"
 )
+
+// AssertionTypeJWTBearer is the client_assertion_type of a JWT client
+// assertion (RFC 7523 §2.2).
+const AssertionTypeJWTBearer = "urn:ietf:params:oauth:client-assertion-type:jwt-bearer"
 
 // Requirement is what an operation demands of the presenting client.
 type Requirement int
@@ -51,6 +60,9 @@ type Credentials struct {
 	ClientID string
 	Secret   string
 	Method   Method
+	// Assertion is the unverified client assertion of a private_key_jwt
+	// request. ClientID is then read from it and is unverified as well.
+	Assertion string
 }
 
 // Result is the outcome of a successful client authentication.
@@ -62,10 +74,30 @@ type Result struct {
 	// Authenticated reports whether a confidential client proved possession of
 	// its credential. It is false for every public client.
 	Authenticated bool
+
+	// replay is the pending replay state of a verified client assertion. It
+	// is consumed by Finalize.
+	replay *pendingReplay
 }
 
-// Parameters that carry a client assertion (RFC 7521 §4.2). They are not
-// accepted until a method that verifies them is configured.
+// Finalize completes a successful authentication at the final boundary of
+// the protected operation: after the operation's own authorization succeeded
+// and before its response is written. For private_key_jwt it atomically
+// consumes the assertion's replay state, so an assertion authenticates one
+// operation only, on any replica. Every endpoint that authenticates a client
+// must call it before returning a successful response; it is a no-op for the
+// other methods.
+//
+// A replayed or expired assertion fails with invalid_client; unavailable
+// replay protection fails closed with server_error.
+func (r Result) Finalize(ctx context.Context) *oauth2.Error {
+	if r.replay == nil {
+		return nil
+	}
+	return r.replay.consume(ctx)
+}
+
+// Parameters that carry a client assertion (RFC 7521 §4.2).
 const (
 	paramClientAssertion     = "client_assertion"
 	paramClientAssertionType = "client_assertion_type"
@@ -90,11 +122,11 @@ func Parse(r *http.Request, form url.Values) (Credentials, *oauth2.Error) {
 			return Credentials{}, invalidRequest("Parameter " + p + " must not be repeated.")
 		}
 	}
+	formID := form.Get("client_id")
 	if form.Has(paramClientAssertion) || form.Has(paramClientAssertionType) {
-		return Credentials{}, &oauth2.Error{Type: oauth2.InvalidClient, Description: "Unsupported client authentication method.", Status: http.StatusUnauthorized}
+		return parseAssertion(r, form, formID)
 	}
 
-	formID := form.Get("client_id")
 	formSecret := form.Get("client_secret")
 
 	if authz := r.Header.Get("Authorization"); authz != "" && hasScheme(authz, "Basic") {
@@ -138,7 +170,13 @@ func AttemptedClientID(r *http.Request, form url.Values) string {
 		}
 		return id
 	}
-	return form.Get("client_id")
+	if id := form.Get("client_id"); id != "" {
+		return id
+	}
+	if id, ok := unverifiedAssertionClient(form.Get(paramClientAssertion)); ok {
+		return id
+	}
+	return ""
 }
 
 // FromStored rebuilds credentials that an earlier request presented and an
@@ -159,6 +197,16 @@ func hasScheme(header, scheme string) bool {
 type Authenticator struct {
 	Storage storage.Storage
 	Logger  *slog.Logger
+
+	// Issuer is Dex's issuer identifier, the sole audience a client
+	// assertion may carry (RFC 10070 §4). Keys resolves client keys and
+	// Replay holds the assertion replay state. private_key_jwt fails closed
+	// unless all three are set.
+	Issuer string
+	Keys   *KeyResolver
+	Replay *replay.Guard
+	// Now is the clock for assertion validation; nil uses time.Now.
+	Now func() time.Time
 }
 
 // Authenticate resolves the client named by creds and verifies its credential.
@@ -183,7 +231,17 @@ func (a *Authenticator) Authenticate(ctx context.Context, creds Credentials, req
 		return Result{}, invalidClient()
 	}
 
+	// A client with an explicit authentication policy uses only the methods
+	// it lists: a credential of another kind fails, with no fallback. Public
+	// clients without a policy keep the tolerant default below.
+	if client.Authentication != nil && len(client.Authentication.Methods) > 0 && !client.AcceptsAuthMethod(string(creds.Method)) {
+		a.Logger.InfoContext(ctx, "client authentication method not allowed for client", "client_id", client.ID, "method", creds.Method)
+		return Result{}, invalidClient()
+	}
+
 	switch creds.Method {
+	case MethodPrivateKeyJWT:
+		return a.authenticateAssertion(ctx, client, creds.Assertion)
 	case MethodSecretBasic, MethodSecretPost:
 		if client.Secret == "" {
 			a.Logger.InfoContext(ctx, "client_secret presented for a client without a registered secret", "client_id", client.ID)
@@ -198,6 +256,10 @@ func (a *Authenticator) Authenticate(ctx context.Context, creds Credentials, req
 			// secret identifies it but proves nothing.
 			return a.identifyPublic(ctx, client, creds.Method, req)
 		}
+		if !client.AcceptsAuthMethod(string(creds.Method)) {
+			a.Logger.InfoContext(ctx, "client authentication method not allowed for client", "client_id", client.ID, "method", creds.Method)
+			return Result{}, invalidClient()
+		}
 		return Result{Client: client, Method: creds.Method, Authenticated: true}, nil
 	case MethodNone:
 		if !client.Public {
@@ -208,6 +270,35 @@ func (a *Authenticator) Authenticate(ctx context.Context, creds Credentials, req
 	default:
 		return Result{}, invalidClient()
 	}
+}
+
+// AuthenticateStored re-checks a client whose credentials an earlier request
+// presented and an endpoint stored, for an endpoint that completes that
+// request later (the device callback). A stored secret is verified again.
+// Without one, a confidential client passes only if it may use
+// private_key_jwt: its assertion was verified and consumed when the request
+// was accepted and is never presented again. Removing the method since then
+// fails the request. The stored request does not record the method it was
+// accepted with: a request a client made as a public client, before an
+// administrator reconfigured it as a private_key_jwt client, passes here
+// within the request's lifetime (five minutes by default).
+func (a *Authenticator) AuthenticateStored(ctx context.Context, clientID, secret string, req Requirement) (Result, *oauth2.Error) {
+	if secret != "" {
+		return a.Authenticate(ctx, FromStored(clientID, secret), req)
+	}
+	client, err := a.Storage.GetClient(ctx, clientID)
+	switch {
+	case err == nil:
+	case err == storage.ErrNotFound:
+		return Result{}, invalidClient()
+	default:
+		a.Logger.ErrorContext(ctx, "failed to get client", "err", err)
+		return Result{}, &oauth2.Error{Type: oauth2.ServerError, Status: http.StatusInternalServerError}
+	}
+	if !client.Public && client.AcceptsAuthMethod(storage.AuthMethodPrivateKeyJWT) {
+		return Result{Client: client, Method: MethodPrivateKeyJWT, Authenticated: true}, nil
+	}
+	return a.Authenticate(ctx, FromStored(clientID, ""), req)
 }
 
 func (a *Authenticator) identifyPublic(ctx context.Context, client storage.Client, method Method, req Requirement) (Result, *oauth2.Error) {

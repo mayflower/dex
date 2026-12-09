@@ -195,6 +195,15 @@ web:
 #         enabled: true
 #         accessTokenResources: [https://orders.example.com/api]
 #
+#   # A service authenticating with private_key_jwt (RFC 7523) instead of a
+#   # secret. Give either inline public keys (jwks) or a key URL (jwksURI).
+#   - id: billing-service
+#     name: 'Billing'
+#     authentication:
+#       methods: [private_key_jwt]
+#       jwksURI: https://billing.example.com/.well-known/jwks.json
+#       signingAlgs: [ES256]
+#
 #   # Example using environment variables
 #   # These fields are mutually exclusive with id and secret respectively.
 #   - idEnv: DEX_CLIENT_ID
