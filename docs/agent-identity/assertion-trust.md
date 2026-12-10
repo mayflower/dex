@@ -63,7 +63,9 @@ Configuration validation rejects:
    trust entry. Without an exact match the assertion is rejected; there is no
    fallback to another tenant or issuer.
 4. The entry's algorithm allowlist and its configured keys verify the
-   signature. Key URLs in the token (`jku`, `x5u`, `jwk`) are never used.
+   signature. A key's `kid`, `alg` and `use` must match when present, for
+   inline `jwks` as for `jwksURI`. Key URLs in the token (`jku`, `x5u`,
+   `jwk`) are never used.
 5. From the **verified** payload: exact `iss`, `aud` containing an expected
    audience, required `sub`/`jti`/`iat`/`exp`, time checks with one minute
    of leeway, the lifetime limit and the tenant value.

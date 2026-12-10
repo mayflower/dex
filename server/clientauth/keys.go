@@ -119,7 +119,7 @@ func (k *KeyResolver) Verify(ctx context.Context, auth *storage.ClientAuthentica
 		if err != nil {
 			return nil, fmt.Errorf("%w: %v", errKeysUnavailable, err)
 		}
-		return verifyWith(set.Keys, jws)
+		return VerifyWithKeys(set.Keys, jws)
 	}
 	return k.VerifyURI(ctx, auth.JWKSURI, jws)
 }
@@ -149,14 +149,14 @@ func (k *KeyResolver) VerifyURI(ctx context.Context, uri string, jws *jose.JSONW
 	if e.keys == nil {
 		return nil, errKeysUnavailable
 	}
-	payload, err := verifyWith(e.keys, jws)
+	payload, err := VerifyWithKeys(e.keys, jws)
 	if err == nil {
 		return payload, nil
 	}
 	// The keys may have been rotated: refetch once, rate-limited.
 	if k.now().Sub(e.attempted) >= k.minRefresh() {
 		k.fetch(ctx, uri, e)
-		payload, err = verifyWith(e.keys, jws)
+		payload, err = VerifyWithKeys(e.keys, jws)
 	}
 	if err != nil && e.fetched != e.attempted {
 		// The last fetch failed: the cached keys may be outdated, so the
@@ -263,10 +263,14 @@ func (k *KeyResolver) download(ctx context.Context, uri string) ([]jose.JSONWebK
 // verifyWith tries the candidate keys: those with the header's kid, or all
 // keys when the header names none. A key restricted to another algorithm or
 // use is skipped.
-func verifyWith(keys []jose.JSONWebKey, jws *jose.JSONWebSignature) ([]byte, error) {
+// VerifyWithKeys verifies jws with the first of keys that may sign it: a key
+// that declares a kid only for a header with that kid (or none); a key that
+// declares an alg only for that algorithm; a key that declares a use only
+// for "sig" (RFC 7517 §4.2, §4.4, §4.5; RFC 8725 §3.1).
+func VerifyWithKeys(keys []jose.JSONWebKey, jws *jose.JSONWebSignature) ([]byte, error) {
 	header := jws.Signatures[0].Header
 	for _, key := range keys {
-		if header.KeyID != "" && key.KeyID != header.KeyID {
+		if header.KeyID != "" && key.KeyID != "" && key.KeyID != header.KeyID {
 			continue
 		}
 		if key.Algorithm != "" && key.Algorithm != header.Algorithm {

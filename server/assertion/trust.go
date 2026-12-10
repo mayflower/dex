@@ -27,7 +27,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/coreos/go-oidc/v3/oidc"
 	"github.com/go-jose/go-jose/v4"
 
 	"github.com/dexidp/dex/server/clientauth"
@@ -330,14 +329,12 @@ func (s *Store) validate(ctx context.Context, e *TrustedIssuer) error {
 		if len(set.Keys) == 0 || len(set.Keys) > maxStaticKeys {
 			return fmt.Errorf("jwks must hold 1 to %d keys", maxStaticKeys)
 		}
-		static := &oidc.StaticKeySet{}
 		for _, k := range set.Keys {
 			if !k.Valid() || !k.IsPublic() {
 				return errors.New("jwks may hold only valid public keys")
 			}
-			static.PublicKeys = append(static.PublicKeys, k.Key)
 		}
-		e.keys = static
+		e.keys = staticKeySet(set.Keys)
 	case e.JWKSURI != "":
 		if !storage.ValidJWKSURI(e.JWKSURI) {
 			return errors.New("jwksURI must be an https URL (http only for loopback)")
@@ -394,6 +391,18 @@ func (r *remoteKeySet) VerifySignature(ctx context.Context, raw string) ([]byte,
 		return nil, err
 	}
 	return r.resolver.VerifyURI(ctx, r.uri, jws)
+}
+
+// staticKeySet verifies signatures with an entry's inline jwks, honoring
+// each key's kid, alg and use as a jwksURI's keys are.
+type staticKeySet []jose.JSONWebKey
+
+func (k staticKeySet) VerifySignature(_ context.Context, raw string) ([]byte, error) {
+	jws, err := jose.ParseSignedCompact(raw, allowedAlgorithms)
+	if err != nil {
+		return nil, err
+	}
+	return clientauth.VerifyWithKeys(k, jws)
 }
 
 // checkAmbiguity rejects a new entry that the router could not tell apart
