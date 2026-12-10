@@ -154,7 +154,10 @@ scopes. Approving stores the resource scopes, and `offline_access`, under the
 client and resource. A consent for `read` (or offline access) on one resource
 never covers a scope of the same name on another. Asking for more scope on the same resource asks again.
 Revoking a client's consent (`RevokeConsent`) removes both its identity and
-its resource consent.
+its resource consent. `skipApprovalScreen` does not skip this page: it
+skips only the approval of identity scopes. A user approves a resource's
+permissions at least once; a remembered consent for them (with sessions
+enabled) then skips the page.
 
 **Denied consent.** If the user denies the request, it ends, and the client
 receives `access_denied` at its redirect URI, with `state` and `iss`

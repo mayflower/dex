@@ -86,3 +86,21 @@ func TestAuthorizationControlAPI(t *testing.T) {
 	_, err = s.GetAuthorizationControl(ctx, storage.AuthorizationTarget{Scope: "client", ClientID: "gone"}.ID())
 	require.ErrorIs(t, err, storage.ErrNotFound)
 }
+
+// TestDeleteStaticClient: a client from the configuration file cannot be
+// deleted, and the refused call revokes nothing it was issued.
+func TestDeleteStaticClient(t *testing.T) {
+	logger := newLogger(t)
+	ctx := t.Context()
+	base := memory.New(logger)
+	s := storage.WithStaticConnectors(storage.WithStaticClients(base, []storage.Client{{ID: "static-app", Secret: "s"}}), nil)
+	client := newAPI(t, s, logger)
+	defer client.Close()
+
+	_, err := client.DeleteClient(ctx, &api.DeleteClientReq{Id: "static-app"})
+	require.Equal(t, codes.FailedPrecondition, status.Code(err))
+	_, err = base.GetAuthorizationControl(ctx, storage.AuthorizationTarget{Scope: "client", ClientID: "static-app"}.ID())
+	require.ErrorIs(t, err, storage.ErrNotFound, "nothing was revoked")
+	_, err = s.GetClient(ctx, "static-app")
+	require.NoError(t, err)
+}

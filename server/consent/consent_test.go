@@ -105,3 +105,18 @@ func TestSatisfiedNeverForDevice(t *testing.T) {
 	require.True(t, Satisfied(ctx, store, true, req, client))
 	require.True(t, Satisfied(ctx, store, false, req, client))
 }
+
+// TestSatisfiedResourceNotSkipped: skipApprovalScreen does not skip the
+// approval of an API resource; the user approves it once.
+func TestSatisfiedResourceNotSkipped(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	store := memory.New(logger)
+	ctx := t.Context()
+	require.NoError(t, store.CreateUserIdentity(ctx, storage.UserIdentity{UserID: "u", ConnectorID: "c", Consents: map[string][]string{}}))
+	client := clientlookup.Client{Client: storage.Client{ID: "app"}}
+	req := &storage.AuthRequest{ClientID: "app", RedirectURI: "https://app.example.com/cb", Scopes: []string{"crm.write"}, Resource: "https://crm.example.com/api", Claims: storage.Claims{UserID: "u"}, ConnectorID: "c"}
+	require.False(t, Satisfied(ctx, store, true, req, client))
+	plain := *req
+	plain.Resource = ""
+	require.True(t, Satisfied(ctx, store, true, &plain, client), "an OIDC request keeps the server-wide skip")
+}

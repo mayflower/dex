@@ -184,6 +184,11 @@ func (d dexAPI) DeleteClient(ctx context.Context, req *api.DeleteClientReq) (*ap
 	// place, and again after it (with the settle window), so tokens issued
 	// in between or by requests still in flight are retired too.
 	target := storage.AuthorizationTarget{Scope: storage.ControlClient, ClientID: req.Id}
+	// A client from the configuration file cannot be deleted: refuse before
+	// anything is revoked, or the failed call would end all its grants.
+	if storage.IsStaticClient(d.s, req.Id) {
+		return nil, status.Errorf(codes.FailedPrecondition, "client %q is defined in the configuration file and cannot be deleted", req.Id)
+	}
 	revoke := func(lc *lifecycle.Checker) error {
 		if _, err := lc.Apply(ctx, target, lifecycle.Revoke, "client deleted"); err != nil {
 			d.logger.Error("failed to revoke the deleted client's authorizations", "err", err)

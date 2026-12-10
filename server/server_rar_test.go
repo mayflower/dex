@@ -704,7 +704,8 @@ func TestRARDiscoveryAndAudit(t *testing.T) {
 	require.Len(t, authorize, 1)
 	require.Equal(t, []any{taskType}, authorize[0]["granted_authorization_details"])
 	page, _ = e.authorizeDetails(t, c, e.conf, []string{"tasks.read"}, "")
-	require.Equal(t, http.StatusSeeOther, page.StatusCode)
+	// The resource's approval page, without details.
+	approve(t, c, page)
 	authorize = log.only(t, "authorize")
 	require.Len(t, authorize, 2)
 	require.NotContains(t, authorize[1], "granted_authorization_details")

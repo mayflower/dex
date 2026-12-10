@@ -116,6 +116,12 @@ func TestInteropAuthorizationLifecycle(t *testing.T) {
 		oauth2.SetAuthURLParam("connector_id", "mock"), oauth2.SetAuthURLParam("resource", crmResource))
 	resp, err := c.Get(authURL)
 	require.NoError(t, err)
+	if resp.StatusCode == http.StatusOK && strings.HasSuffix(resp.Request.URL.Path, "/approval") {
+		// The resource's approval page; the refusal follows the approval.
+		resp.Body.Close()
+		resp, err = c.PostForm(resp.Request.URL.String(), url.Values{"req": {resp.Request.URL.Query().Get("req")}, "approval": {"approve"}})
+		require.NoError(t, err)
+	}
 	page, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()
 	requireAccessDenied(t, resp, string(page))

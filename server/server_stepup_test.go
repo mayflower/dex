@@ -87,11 +87,15 @@ type stepUpEnv struct {
 	upstream *fakeOP
 	reports  *httptest.Server
 	conf     *oauth2.Config
+	// skipApproval is the server's skipApprovalScreen: its user agents then
+	// approve the approval page a resource request still shows.
+	skipApproval bool
 }
 
 func newStepUpEnv(t *testing.T, update func(*Config)) *stepUpEnv {
 	setSessionsEnabled(t, true)
 	clock := &stepUpClock{now: time.Now().Truncate(time.Second)}
+	var skipApproval bool
 	op := newFakeOP(t)
 	op.now = clock.Now
 	e := newInteropEnv(t, func(c *Config) {
@@ -113,6 +117,7 @@ func newStepUpEnv(t *testing.T, update func(*Config)) *stepUpEnv {
 		if update != nil {
 			update(c)
 		}
+		skipApproval = c.SkipApprovalScreen
 	})
 	ctx := t.Context()
 	for _, cl := range []storage.Client{
@@ -140,7 +145,7 @@ func newStepUpEnv(t *testing.T, update func(*Config)) *stepUpEnv {
 		require.NoError(t, r.Validate())
 		require.NoError(t, e.server.storage.CreateResource(ctx, r))
 	}
-	env := &stepUpEnv{interopEnv: e, clock: clock, upstream: op, conf: e.oauth2Config(filesApp, "files-secret", oauth2.AuthStyleInHeader)}
+	env := &stepUpEnv{interopEnv: e, clock: clock, upstream: op, conf: e.oauth2Config(filesApp, "files-secret", oauth2.AuthStyleInHeader), skipApproval: skipApproval}
 	env.reports = newReportsServer(t, env)
 	return env
 }
@@ -211,13 +216,22 @@ func (e *stepUpEnv) readReport(t *testing.T, token string) (int, map[string]stri
 func (e *stepUpEnv) userAgent(t *testing.T) *http.Client {
 	jar, err := cookiejar.New(nil)
 	require.NoError(t, err)
-	return &http.Client{Transport: e.client.Transport, Jar: jar, CheckRedirect: func(req *http.Request, _ []*http.Request) error {
+	b := &http.Client{Transport: e.client.Transport, Jar: jar, CheckRedirect: func(req *http.Request, _ []*http.Request) error {
 		if req.URL.Host == "client.example" {
 			return http.ErrUseLastResponse
 		}
 		return nil
 	}}
+	if e.skipApproval {
+		autoApprove.Store(b, true)
+		t.Cleanup(func() { autoApprove.Delete(b) })
+	}
+	return b
 }
+
+// autoApprove holds the user agents that approve the approval page, which a
+// resource request shows even with skipApprovalScreen.
+var autoApprove sync.Map
 
 // authURL is an authorization request of the files app for the files API.
 func (e *stepUpEnv) authURL(connector string, extra ...oauth2.AuthCodeOption) (string, string) {
@@ -252,6 +266,13 @@ func run(t *testing.T, b *http.Client, req func() (*http.Response, error)) step 
 		require.NoError(t, err)
 		require.Equal(t, "client.example", u.Host, "stopped at %s", loc)
 		return step{response: u.Query()}
+	}
+	// A request for an API resource shows the approval page even with
+	// skipApprovalScreen: approve it, as the user would.
+	if _, ok := autoApprove.Load(b); ok && resp.StatusCode == http.StatusOK && strings.HasSuffix(resp.Request.URL.Path, "/approval") {
+		return run(t, b, func() (*http.Response, error) {
+			return b.PostForm(resp.Request.URL.String(), url.Values{"req": {resp.Request.URL.Query().Get("req")}, "approval": {"approve"}})
+		})
 	}
 	return step{page: resp}
 }
@@ -640,6 +661,8 @@ func TestInteropStepUpAcrossReplicas(t *testing.T) {
 				}
 				return nil
 			}}
+			autoApprove.Store(b, true) // the resource's approval page
+			t.Cleanup(func() { autoApprove.Delete(b) })
 			conf := r.conf("openid", "offline_access", "crm.read")
 			verifier := oauth2.GenerateVerifier()
 			page := run(t, b, func() (*http.Response, error) {

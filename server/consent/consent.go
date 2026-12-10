@@ -106,6 +106,11 @@ func (h *Handler) buildApprovedURL(authReq storage.AuthRequest) string {
 // the broad scope the details narrow, does not approve them, and details are
 // not recorded as consent.
 //
+// A request for an API resource is not exempt from the approval page by
+// skipApprovalScreen: the user approves the resource and its permissions
+// (resource-specific consent), and remembered consent for that resource
+// still skips the page.
+//
 // A device authorization is never exempt (RFC 8628 §5.4): the user is always
 // asked to confirm that they started it on a device in their possession, so
 // a link or code sent by someone else cannot approve that person's device
@@ -115,7 +120,7 @@ func Satisfied(ctx context.Context, store storage.Storage, skipApproval bool, au
 		return false
 	}
 	metadata := client.Provenance.StoredSource() != ""
-	if skipApproval && !metadata {
+	if skipApproval && !metadata && authReq.Resource == "" {
 		return true
 	}
 	// RFC 8252 §8.6: a callback that is not https (loopback, custom scheme)

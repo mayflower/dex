@@ -74,6 +74,14 @@ func authorize(t *testing.T, c *http.Client, authURL string) url.Values {
 	resp, err := c.Get(authURL)
 	require.NoError(t, err)
 	defer resp.Body.Close()
+	// A request for an API resource shows the approval page even with
+	// skipApprovalScreen: approve it, as the user would.
+	if resp.StatusCode == http.StatusOK && strings.HasSuffix(resp.Request.URL.Path, "/approval") {
+		approved, err := c.PostForm(resp.Request.URL.String(), url.Values{"req": {resp.Request.URL.Query().Get("req")}, "approval": {"approve"}})
+		require.NoError(t, err)
+		defer approved.Body.Close()
+		resp = approved
+	}
 	require.Equal(t, http.StatusSeeOther, resp.StatusCode, "expected a redirect to the client")
 	loc, err := url.Parse(resp.Header.Get("Location"))
 	require.NoError(t, err)
