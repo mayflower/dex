@@ -418,6 +418,15 @@ func TestTokenExchangeIDJAGRejected(t *testing.T) {
 			wantCode:  http.StatusBadRequest,
 			wantError: oauth2.InvalidScope,
 		},
+		{
+			// An ID-JAG without a scope claim would leave the recipient no
+			// ceiling; the policy's allowedScopes are one, as for a target
+			// with scopes.
+			name:      "no scope requested under allowedScopes",
+			modify:    func(vals url.Values, _ func(string, string, ...string) string) { vals.Del("scope") },
+			wantCode:  http.StatusBadRequest,
+			wantError: oauth2.InvalidScope,
+		},
 	}
 
 	for _, tc := range tests {
@@ -485,7 +494,7 @@ func TestTokenExchangeIDJAGEnabledPlainExchange(t *testing.T) {
 	var res tokens.Response
 	require.NoError(t, json.NewDecoder(rr.Body).Decode(&res))
 	require.Equal(t, oauth2.TokenTypeID, res.IssuedTokenType)
-	require.Equal(t, "bearer", res.TokenType)
+	require.Equal(t, "N_A", res.TokenType, "an ID token is not usable as an access token (RFC 8693 §2.2.1)")
 
 	jws, err := jose.ParseSignedCompact(res.AccessToken, []jose.SignatureAlgorithm{jose.RS256})
 	require.NoError(t, err)
@@ -648,7 +657,7 @@ func TestTokenExchangeIDJAGAccessTokenSubject(t *testing.T) {
 		ConnectorID: "mock",
 	})
 	require.NoError(t, err)
-	require.Equal(t, signer.TypeAccessToken, tokenTyp(t, accessToken))
+	require.Equal(t, signer.TypeDexAccessToken, tokenTyp(t, accessToken), "typed, but not as an RFC 9068 token")
 
 	rr := postToken(t, s, httpServer, idJAGRequest(accessToken))
 	require.Equal(t, http.StatusBadRequest, rr.Code, "an access token is not an Identity Assertion: %s", rr.Body.String())

@@ -272,8 +272,9 @@ func (v *APIAccessTokenValidator) Validate(ctx context.Context, raw, resource st
 		return nil, fmt.Errorf("malformed claims: %w", err)
 	}
 	if c.ClientID == "" && !c.Clientless() {
-		// An at+jwt without client_id is a legacy typed access token, unless
-		// it is a workload token, which names no client.
+		// An at+jwt without client_id is an ordinary access token that an
+		// earlier version typed at+jwt for a client with an ID-JAG policy,
+		// unless it is a workload token, which names no client.
 		return nil, ErrNotAPIAccessToken
 	}
 	if c.Clientless() && len(c.ExchangedFrom) > 0 {

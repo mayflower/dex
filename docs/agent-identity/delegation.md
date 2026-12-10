@@ -217,12 +217,13 @@ minutes. Resource servers that need immediate cancellation introspect.
 
 | Error | Cause |
 | --- | --- |
-| `invalid_request` | no delegation; delegation expired; subject token issued to another client; invalid, foreign, unbound (`client_id`) or replayed WAG, or one with `aud_tenant`, `cnf`, `act`; onward delegation not permitted, too deep or cyclic; delegated subject token without actor; actor token outside a resource exchange; wrong `actor_token_type`; DPoP-bound subject token (RFC 8693 §2.2.2) |
+| `invalid_request` | no delegation; delegation expired; subject token issued to another client, or one that describes no user (a `client_credentials` token); invalid, foreign, unbound (`client_id`) or replayed WAG, or one with `aud_tenant`, `cnf`, `act`; onward delegation not permitted, too deep or cyclic; delegated subject token without actor; actor token outside a resource exchange; wrong `actor_token_type`; DPoP-bound subject token (RFC 8693 §2.2.2) |
 | `invalid_scope` | scope beyond the delegation, the WAG's `scope` claim or the subject token's mapped ceiling |
 | `invalid_authorization_details` | details that are malformed, beyond the subject token, or narrowing a scope that the delegation or the WAG does not carry ([rar.md](rar.md)) |
 | `invalid_grant` | an authorization control disables the user, client, delegation reference or agent |
 | `invalid_target`, `unauthorized_client`, `401 invalid_client` | as for every resource exchange |
 | `server_error` | delegation, control or replay state unavailable (fails closed) |
+| `503 temporarily_unavailable` | the agent issuer's key endpoint is unreachable and no cached key verifies the WAG ([assertion-trust.md](assertion-trust.md#key-sets)) |
 
 ## External actors
 

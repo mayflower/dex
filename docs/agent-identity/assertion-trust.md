@@ -39,6 +39,10 @@ issuers:
 
 Configuration validation rejects:
 
+- an issuer that is not an `https` URL, or that has a query, a fragment or
+  user information (RFC 8414 §2; for WAG
+  draft-carleton-workload-authz-grant-02 §5.1). Plain HTTP is accepted only
+  on a loopback host, for local development and the examples;
 - unknown profiles, and principal kinds that do not match a profile;
 - symmetric algorithms and `none`;
 - two key sources at once, or none at all; non-HTTPS key URLs (plain HTTP only on loopback);
@@ -65,12 +69,42 @@ Configuration validation rejects:
    replay state; the authorized operation consumes it last (see
    [replay-protection.md](replay-protection.md)).
 
+The payload is parsed strictly, the unverified routing hints as well as
+the verified claims: it must be one JSON object, no object in it may name a
+member twice (RFC 7519 §4), and the registered claims are read by their exact
+names and must have their registered types. `SUB` is an unregistered claim,
+never `sub`. A member named twice is `malformed_assertion`.
+
 Every rejection is `invalid_grant`, carrying a stable reason for logs and
 audit (`untrusted_issuer`, `tenant_mismatch`, `unexpected_type`,
 `disallowed_algorithm`, `invalid_signature`, `invalid_audience`, `expired`,
 `not_yet_valid`, `lifetime_too_long`, `missing_claim`, `unmapped_subject`,
-`malformed_assertion`). Unavailable replay protection fails closed with
-`server_error`.
+`malformed_assertion`). Two outages are not rejections:
+
+- unavailable replay protection fails closed with `server_error`;
+- an outage of the issuer's key endpoint (reason `keys_unavailable`) is
+  `503 temporarily_unavailable` with `Retry-After: 30`. `invalid_grant`
+  would tell an ID-JAG client to give up (draft-06 §4.4.3) although the
+  assertion may be valid. The audit `reason` is `temporarily_unavailable`.
+
+## Key sets
+
+A `jwksURI` is fetched by the same key resolver as client `jwks_uri`s
+([client-authentication.md](client-authentication.md)):
+
+- only the configured URL, `https` (plain HTTP only on loopback), connected
+  directly: the environment's proxy settings (`HTTP_PROXY`, `HTTPS_PROXY`)
+  are not used, and redirects are not followed;
+- a five-second timeout and a response of at most 64 KiB holding 1 to 16
+  valid public keys;
+- cached for ten minutes. An assertion signed with an unknown key triggers at
+  most one refetch per URL every 30 seconds, so unauthenticated requests
+  (WAG, the JWT-DPoP grant) cannot drive traffic to the issuer;
+- while refetches fail, the cached keys keep verifying for up to 30 minutes
+  after the last successful fetch; then they are dropped and every assertion
+  of the issuer gets `keys_unavailable` until the endpoint answers again. An
+  unknown key during a failure is `keys_unavailable` too: it may be a new key
+  that could not be fetched.
 
 ## Principals
 

@@ -167,7 +167,18 @@ func (g *tokenExchange) Authorize(ctx context.Context, req *Request, client stor
 	switch reqType {
 	case oauth2.TokenTypeID, oauth2.TokenTypeAccess: // ok, continue
 	default:
-		return nil, &oauth2.Error{Type: oauth2.RequestNotSupported, Description: "Invalid requested_token_type.", Status: http.StatusBadRequest}
+		// RFC 8693 §2.2.2: a token type the server cannot issue is an
+		// invalid request.
+		return nil, &oauth2.Error{Type: oauth2.InvalidRequest, Description: "Invalid requested_token_type.", Status: http.StatusBadRequest}
+	}
+	// The issued token is always for the requesting client (its aud is the
+	// client, widened only by cross-client scopes). An audience naming
+	// anyone else is a target this branch cannot issue for, never ignored
+	// (RFC 8693 §2.2.2).
+	for _, aud := range req.Audience {
+		if aud != client.ID {
+			return nil, &oauth2.Error{Type: oauth2.InvalidTarget, Description: "audience must be the requesting client's own client ID.", Status: http.StatusBadRequest}
+		}
 	}
 
 	teConn, ok := conn.Connector.(connector.TokenIdentityConnector)
@@ -182,8 +193,10 @@ func (g *tokenExchange) Authorize(ctx context.Context, req *Request, client stor
 		return nil, &oauth2.Error{Type: oauth2.ServerError, Description: "The connector's upstream identity provider is unavailable.", Status: http.StatusServiceUnavailable, RetryAfter: 30 * time.Second}
 	}
 	if err != nil {
-		g.logger.ErrorContext(ctx, "failed to verify subject token", "err", err)
-		return nil, &oauth2.Error{Type: oauth2.AccessDenied, Status: http.StatusUnauthorized}
+		// An invalid subject token is invalid_request (RFC 8693 §2.2.2);
+		// it says nothing about the client's credentials.
+		g.logger.InfoContext(ctx, "failed to verify subject token", "connector_id", req.ConnectorID, "err", err)
+		return nil, &oauth2.Error{Type: oauth2.InvalidRequest, Description: "The subject token is invalid or expired.", Status: http.StatusBadRequest}
 	}
 
 	if err := g.lifecycle.Authorize(ctx, lifecycle.Subject{ConnectorID: req.ConnectorID, UserID: identity.UserID, ClientID: client.ID}); err != nil {
@@ -226,11 +239,17 @@ func (g *tokenExchange) Authorize(ctx context.Context, req *Request, client stor
 		return nil, &oauth2.Error{Type: oauth2.ServerError, Status: http.StatusInternalServerError}
 	}
 
+	// An ID token is not usable as an access token: its token_type is N_A
+	// (RFC 8693 §2.2.1).
+	tokenType := "bearer"
+	if reqType == oauth2.TokenTypeID {
+		tokenType = "N_A"
+	}
 	audit.RecordIssuance(ctx, audit.Principal{Subject: auth.Claims.UserID, Connector: auth.ConnectorID}, auth.Scopes)
 	return tokens.Response{
 		AccessToken:     token,
 		IssuedTokenType: reqType,
-		TokenType:       "bearer",
+		TokenType:       tokenType,
 		ExpiresIn:       int(time.Until(expiry).Seconds()),
 	}, nil
 }

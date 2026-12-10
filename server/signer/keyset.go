@@ -10,14 +10,20 @@ import (
 	jose "github.com/go-jose/go-jose/v4"
 )
 
-// TypeAccessToken is the JWT "typ" header (RFC 9068) of the access tokens Dex
-// issues to clients that have an ID-JAG policy.
+// TypeAccessToken is the JWT "typ" header of RFC 9068 access tokens: the
+// resource-bound access tokens Dex issues.
 const TypeAccessToken = "at+jwt"
 
 // ErrKeysUnavailable wraps a failure to read the signer's validation keys,
 // such as a storage outage. It says nothing about the token: callers answer
 // it with a server error, never as an invalid token.
 var ErrKeysUnavailable = errors.New("signing keys unavailable")
+
+// TypeDexAccessToken is the JWT "typ" header of the ordinary access tokens
+// Dex issues to clients with a legacy ID-JAG policy. They carry ID token
+// claims (aud is the client, no client_id), so they do not claim RFC 9068;
+// the type still keeps them from passing where an ID token is required.
+const TypeDexAccessToken = "dex-access+jwt"
 
 // KeySet implements the oidc.KeySet interface backed by a Dex Signer,
 // verifying a JWT's signature against the signer's current validation keys.
@@ -47,12 +53,14 @@ func (k *KeySet) VerifySignature(ctx context.Context, jwt string) (payload []byt
 	}
 
 	// ID tokens and untyped access tokens carry no typ or "JWT". Typed access
-	// tokens carry "at+jwt" and pass only when AcceptAccessTokens is set. Other
-	// typed tokens, such as ID-JAGs, never pass, because Dex does not verify
-	// them itself.
+	// tokens carry "at+jwt" (or, issued to a client with a legacy ID-JAG
+	// policy, "dex-access+jwt"; earlier versions typed those "at+jwt" too)
+	// and pass only when AcceptAccessTokens is set. Other typed tokens, such
+	// as ID-JAGs, never pass, because Dex does not verify them itself.
 	if typ, ok := jws.Signatures[0].Protected.ExtraHeaders[jose.HeaderType]; ok {
 		s, _ := typ.(string)
-		accessToken := strings.EqualFold(s, TypeAccessToken) || strings.EqualFold(s, "application/"+TypeAccessToken)
+		s = strings.TrimPrefix(strings.ToLower(s), "application/")
+		accessToken := s == TypeAccessToken || s == TypeDexAccessToken
 		if !strings.EqualFold(s, "JWT") && !(k.AcceptAccessTokens && accessToken) {
 			return nil, fmt.Errorf("JWT typ %v is not accepted", typ)
 		}

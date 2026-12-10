@@ -19,7 +19,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
+	"net/http"
 	"net/url"
 	"slices"
 	"strings"
@@ -28,7 +30,9 @@ import (
 	"github.com/coreos/go-oidc/v3/oidc"
 	"github.com/go-jose/go-jose/v4"
 
+	"github.com/dexidp/dex/server/clientauth"
 	"github.com/dexidp/dex/server/replay"
+	"github.com/dexidp/dex/storage"
 )
 
 // Profile names an assertion profile.
@@ -167,6 +171,25 @@ type Store struct {
 	guard  *replay.Guard
 	now    func() time.Time
 	leeway time.Duration
+	// remoteKeys fetches and caches the key sets of jwksURI entries.
+	remoteKeys *clientauth.KeyResolver
+}
+
+// Option configures a Store.
+type Option func(*Store)
+
+// WithLogger logs failed key-set fetches.
+func WithLogger(l *slog.Logger) Option {
+	return func(s *Store) { s.remoteKeys.Logger = l }
+}
+
+// keysHTTPClient fetches the configured jwksURIs: directly, without the
+// environment's proxy settings, so the configured URL is the one reached.
+// The KeyResolver adds its timeout and refuses redirects.
+func keysHTTPClient() *http.Client {
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.Proxy = nil
+	return &http.Client{Transport: t}
 }
 
 type route struct {
@@ -177,14 +200,20 @@ type route struct {
 // NewStore validates cfg against the registered profile specs and builds the
 // trust store. Configuration errors, including ambiguous trust, are returned
 // here rather than at request time.
-func NewStore(ctx context.Context, cfg Config, specs []ProfileSpec, guard *replay.Guard, now func() time.Time) (*Store, error) {
+func NewStore(ctx context.Context, cfg Config, specs []ProfileSpec, guard *replay.Guard, now func() time.Time, opts ...Option) (*Store, error) {
 	if guard == nil {
 		return nil, errors.New("assertion trust: a replay guard is required")
 	}
 	if now == nil {
 		now = time.Now
 	}
-	s := &Store{specs: map[Profile]ProfileSpec{}, routes: map[route][]*TrustedIssuer{}, guard: guard, now: now, leeway: time.Minute}
+	s := &Store{
+		specs: map[Profile]ProfileSpec{}, routes: map[route][]*TrustedIssuer{}, guard: guard, now: now, leeway: time.Minute,
+		remoteKeys: &clientauth.KeyResolver{HTTPClient: keysHTTPClient(), Now: now},
+	}
+	for _, o := range opts {
+		o(s)
+	}
 	for _, spec := range specs {
 		if spec.Type == "" {
 			return nil, fmt.Errorf("assertion trust: profile %q has no JOSE type", spec.Name)
@@ -208,9 +237,8 @@ func NewStore(ctx context.Context, cfg Config, specs []ProfileSpec, guard *repla
 }
 
 func (s *Store) validate(ctx context.Context, e *TrustedIssuer) error {
-	u, err := url.Parse(e.Issuer)
-	if err != nil || !u.IsAbs() || u.Host == "" {
-		return errors.New("issuer must be an absolute URL")
+	if err := validIssuer(e.Issuer); err != nil {
+		return err
 	}
 	if len(e.Profiles) == 0 {
 		return errors.New("no profiles")
@@ -298,15 +326,34 @@ func (s *Store) validate(ctx context.Context, e *TrustedIssuer) error {
 		}
 		e.keys = static
 	case e.JWKSURI != "":
-		u, err := url.Parse(e.JWKSURI)
-		if err != nil || !u.IsAbs() || (u.Scheme != "https" && !(u.Scheme == "http" && isLoopback(u.Hostname()))) {
+		if !storage.ValidJWKSURI(e.JWKSURI) {
 			return errors.New("jwksURI must be an https URL (http only for loopback)")
 		}
-		e.keys = oidc.NewRemoteKeySet(ctx, e.JWKSURI)
+		e.keys = &remoteKeySet{resolver: s.remoteKeys, uri: e.JWKSURI}
 	default:
 		return errors.New("no key source: configure jwks or jwksURI")
 	}
 	return nil
+}
+
+// validIssuer checks an issuer identifier: an https URL without query or
+// fragment (RFC 8414 §2; for WAGs draft-carleton-workload-authz-grant-02
+// §5.1). Plain http is accepted for a loopback host only, for local
+// development and tests, as for jwksURI.
+func validIssuer(issuer string) error {
+	u, err := url.Parse(issuer)
+	switch {
+	case err != nil || !u.IsAbs() || u.Host == "" || u.Opaque != "":
+		return errors.New("issuer must be an absolute URL")
+	case u.RawQuery != "" || u.ForceQuery || u.Fragment != "" || strings.ContainsAny(issuer, "?#"):
+		return errors.New("issuer must not have a query or fragment")
+	case u.User != nil:
+		return errors.New("issuer must not have user information")
+	case u.Scheme == "https", u.Scheme == "http" && isLoopback(u.Hostname()):
+		return nil
+	default:
+		return errors.New("issuer must be an https URL (http only for loopback)")
+	}
 }
 
 func isLoopback(host string) bool {
@@ -315,6 +362,25 @@ func isLoopback(host string) bool {
 	}
 	ip := net.ParseIP(host)
 	return ip != nil && ip.IsLoopback()
+}
+
+// remoteKeySet verifies signatures with the key set of one jwksURI, fetched
+// by the store's KeyResolver: a five-second timeout, no redirects, a bounded
+// response, at most one fetch per URI every 30 seconds (also for unknown
+// keys), and cached keys used through an outage for up to three times their
+// ten-minute lifetime. An error wrapping clientauth.ErrKeysUnavailable is an
+// outage, not a bad signature.
+type remoteKeySet struct {
+	resolver *clientauth.KeyResolver
+	uri      string
+}
+
+func (r *remoteKeySet) VerifySignature(ctx context.Context, raw string) ([]byte, error) {
+	jws, err := jose.ParseSignedCompact(raw, allowedAlgorithms)
+	if err != nil {
+		return nil, err
+	}
+	return r.resolver.VerifyURI(ctx, r.uri, jws)
 }
 
 // checkAmbiguity rejects a new entry that the router could not tell apart

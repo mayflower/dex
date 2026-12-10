@@ -26,8 +26,9 @@ type Issuer struct {
 	logger           *slog.Logger
 
 	// TypedAccessTokenClients lists the clients whose access tokens are typed
-	// at+jwt. The server fills it with the clients that have an ID-JAG policy,
-	// so every other client keeps untyped access tokens.
+	// dex-access+jwt (signer.TypeDexAccessToken). The server fills it with
+	// the clients that have a legacy ID-JAG policy, so every other client
+	// keeps untyped access tokens.
 	TypedAccessTokenClients map[string]bool
 
 	// Refresh persists and rotates refresh tokens.
@@ -90,12 +91,14 @@ func (i *Issuer) IssueResponse(ctx context.Context, auth Authorization, code str
 
 // SignAccessToken mints an opaque-looking JWT access token. Dex's access token
 // carries ID token claims bound to a random value, so each access token is
-// unique. For a client in TypedAccessTokenClients it is typed at+jwt, so it
-// is not accepted where an ID token is required.
+// unique. For a client in TypedAccessTokenClients it is typed
+// dex-access+jwt, so it is not accepted where an ID token is required. It is
+// not typed at+jwt: it has no client_id and its aud is the client, not a
+// resource, so it is no RFC 9068 token (§2.1, §2.2).
 func (i *Issuer) SignAccessToken(ctx context.Context, auth Authorization) (string, time.Time, error) {
 	typ := ""
 	if i.TypedAccessTokenClients[auth.Client.ID] {
-		typ = signer.TypeAccessToken
+		typ = signer.TypeDexAccessToken
 	}
 	return i.signToken(ctx, auth, storage.NewID(), "", typ, auth.DPoPJKT)
 }
@@ -106,8 +109,8 @@ func (i *Issuer) SignAccessToken(ctx context.Context, auth Authorization) (strin
 // access tokens (introspection, UserInfo).
 //
 // ID tokens carry the JOSE typ "JWT" (RFC 7519 §5.1), which access tokens
-// never do (they are untyped or at+jwt). The typ is the verifiable
-// provenance that lets VerifyIDToken accept ID tokens as identity assertions
+// never do (they are untyped, dex-access+jwt or at+jwt). The typ is the
+// verifiable provenance that lets VerifyIDToken accept ID tokens as identity assertions
 // while refusing access tokens, also untyped ones issued before a client had
 // an ID-JAG policy: ID tokens signed before this marker existed carry no typ
 // and are refused as well.

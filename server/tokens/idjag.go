@@ -101,8 +101,8 @@ func (i *Issuer) SignIDJAG(ctx context.Context, claims IDJAGClaims, validFor tim
 // VerifyIDToken verifies an ID token this issuer signed and issued to clientID,
 // for use as an identity assertion. Only tokens typed "JWT" are accepted:
 // SignIDToken types every ID token so, while access tokens and back-channel
-// logout tokens are untyped or at+jwt and ID-JAGs have their own type. An
-// access token therefore never passes, whenever it was issued and whatever
+// logout tokens are untyped, dex-access+jwt or at+jwt and ID-JAGs have their
+// own type. An access token therefore never passes, whenever it was issued and whatever
 // its claims, and neither does an ID token signed before ID tokens were
 // typed.
 func (i *Issuer) VerifyIDToken(ctx context.Context, rawIDToken, clientID string) (*oidc.IDToken, error) {

@@ -25,6 +25,7 @@ func TestKeySetVerifySignatureTyp(t *testing.T) {
 		{typ: "jwt"},
 		{typ: "oauth-id-jag+jwt", wantErr: true},
 		{typ: "at+jwt", wantErr: true},
+		{typ: "dex-access+jwt", wantErr: true},
 	} {
 		t.Run(tc.typ, func(t *testing.T) {
 			token, err := s.SignWithType(ctx, payload, tc.typ)
@@ -56,6 +57,7 @@ func TestKeySetVerifySignatureAccessTokenTyp(t *testing.T) {
 		{typ: "at+jwt"},
 		{typ: "AT+JWT"},
 		{typ: "application/at+jwt"},
+		{typ: "dex-access+jwt"},
 		{typ: "oauth-id-jag+jwt", wantErr: true},
 	} {
 		t.Run(tc.typ, func(t *testing.T) {

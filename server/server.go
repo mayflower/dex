@@ -141,9 +141,11 @@ func newServer(ctx context.Context, c Config) (*Server, error) {
 	}
 	s.issuer = tokens.NewIssuer(s.storage, c.Signer, s.issuerURL.URL, rc.idTokensValidFor, rc.now, s.logger)
 	if c.IDJAG != nil {
-		// Only a client with an ID-JAG policy can exchange a token for an
-		// ID-JAG, so only its access tokens need a type that the exchange
-		// refuses. Other clients keep the untyped format.
+		// Clients with a legacy ID-JAG policy keep typed access tokens
+		// (dex-access+jwt), which are refused wherever an ID token is
+		// required. The ID-JAG exchange itself accepts only tokens typed as
+		// ID tokens, so clients with a stored policy, like every other
+		// client, keep the untyped format.
 		s.issuer.TypedAccessTokenClients = make(map[string]bool, len(c.IDJAG.Policies))
 		for clientID := range c.IDJAG.Policies {
 			s.issuer.TypedAccessTokenClients[clientID] = true
@@ -163,7 +165,7 @@ func newServer(ctx context.Context, c Config) (*Server, error) {
 		if specs == nil {
 			specs = []assertion.ProfileSpec{assertion.IDJAGSpec, assertion.WAGSpec}
 		}
-		if s.assertions, err = assertion.NewStore(ctx, *c.AssertionTrust, specs, s.replay, rc.now); err != nil {
+		if s.assertions, err = assertion.NewStore(ctx, *c.AssertionTrust, specs, s.replay, rc.now, assertion.WithLogger(s.logger)); err != nil {
 			return nil, fmt.Errorf("server: %w", err)
 		}
 	}

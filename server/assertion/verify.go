@@ -8,6 +8,8 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"net/http"
 	"slices"
 	"strings"
@@ -15,6 +17,7 @@ import (
 
 	"github.com/go-jose/go-jose/v4"
 
+	"github.com/dexidp/dex/server/clientauth"
 	"github.com/dexidp/dex/server/oauth2"
 	"github.com/dexidp/dex/server/replay"
 )
@@ -25,9 +28,12 @@ const MaxAssertionSize = 16 * 1024
 // maxSubjectLength bounds subjects and mapped claim values.
 const maxSubjectLength = 256
 
-// Error is an assertion rejection with a stable reason. All reasons map to
-// invalid_grant (RFC 7521 §4.1.1, RFC 7523 §3.1); the reason is for logs and
-// audit, the description for the client.
+// Error is an assertion rejection with a stable reason. Reasons map to
+// invalid_grant (RFC 7521 §4.1.1, RFC 7523 §3.1), except outages: replay
+// protection unavailable is server_error, and the issuer's keys unavailable
+// is 503 temporarily_unavailable with Retry-After, since invalid_grant would
+// tell the client to give up (ID-JAG draft-06 §4.4.3). The reason is for
+// logs and audit, the description for the client.
 type Error struct {
 	Reason string
 }
@@ -48,14 +54,25 @@ const (
 	ReasonUnmappedSubject    = "unmapped_subject"
 	ReasonReplayUnavailable  = "replay_unavailable"
 	ReasonUnsupportedProfile = "unsupported_profile"
+	// ReasonKeysUnavailable is an outage of the issuer's key endpoint: the
+	// signature could not be checked, which says nothing about the
+	// assertion.
+	ReasonKeysUnavailable = "keys_unavailable"
 )
+
+// KeysRetryAfter is the Retry-After of a key endpoint outage: a refetch is
+// attempted at most once per 30 seconds.
+const KeysRetryAfter = 30 * time.Second
 
 func (e *Error) Error() string { return "assertion rejected: " + e.Reason }
 
 // OAuth2Error converts the rejection to its OAuth 2.0 error response.
 func (e *Error) OAuth2Error() *oauth2.Error {
-	if e.Reason == ReasonReplayUnavailable {
+	switch e.Reason {
+	case ReasonReplayUnavailable:
 		return &oauth2.Error{Type: oauth2.ServerError, Status: http.StatusInternalServerError}
+	case ReasonKeysUnavailable:
+		return &oauth2.Error{Type: oauth2.TemporarilyUnavailable, Description: "The assertion issuer's keys are temporarily unavailable.", Status: http.StatusServiceUnavailable, RetryAfter: KeysRetryAfter}
 	}
 	return &oauth2.Error{Type: oauth2.InvalidGrant, Description: "The assertion is not valid.", Status: http.StatusBadRequest}
 }
@@ -114,29 +131,135 @@ type Verified struct {
 }
 
 type registeredClaims struct {
-	Issuer    string       `json:"iss"`
-	Subject   string       `json:"sub"`
-	Audience  audience     `json:"aud"`
-	Expiry    *json.Number `json:"exp"`
-	NotBefore *json.Number `json:"nbf"`
-	IssuedAt  *json.Number `json:"iat"`
-	ID        string       `json:"jti"`
+	Issuer    string
+	Subject   string
+	Audience  []string
+	Expiry    *json.Number
+	NotBefore *json.Number
+	IssuedAt  *json.Number
+	ID        string
 }
 
-// audience accepts the string or array forms of "aud".
-type audience []string
-
-func (a *audience) UnmarshalJSON(b []byte) error {
-	var one string
-	if err := json.Unmarshal(b, &one); err == nil {
-		*a = []string{one}
+// parseClaims decodes a JWT claims set strictly: one JSON object, nothing
+// after it, and no member name twice in any object (RFC 7519 §4 lets a
+// recipient reject duplicates, which encoding/json would resolve as last
+// wins). The registered claims are read by their exact names, never matched
+// case-insensitively, and must have their registered types.
+func parseClaims(b []byte) (map[string]any, *registeredClaims, error) {
+	if err := checkUniqueMembers(b); err != nil {
+		return nil, nil, err
+	}
+	var all map[string]any
+	if err := decode(b, &all); err != nil {
+		return nil, nil, err
+	}
+	if all == nil {
+		return nil, nil, errors.New("claims are not an object")
+	}
+	var c registeredClaims
+	str := func(name string, dst *string) error {
+		v, present := all[name]
+		if !present {
+			return nil
+		}
+		s, ok := v.(string)
+		if !ok {
+			return fmt.Errorf("%s is not a string", name)
+		}
+		*dst = s
 		return nil
 	}
-	var many []string
-	if err := json.Unmarshal(b, &many); err != nil {
-		return err
+	num := func(name string, dst **json.Number) error {
+		v, present := all[name]
+		if !present {
+			return nil
+		}
+		n, ok := v.(json.Number)
+		if !ok {
+			return fmt.Errorf("%s is not a number", name)
+		}
+		*dst = &n
+		return nil
 	}
-	*a = many
+	for _, err := range []error{
+		str("iss", &c.Issuer), str("sub", &c.Subject), str("jti", &c.ID),
+		num("exp", &c.Expiry), num("nbf", &c.NotBefore), num("iat", &c.IssuedAt),
+	} {
+		if err != nil {
+			return nil, nil, err
+		}
+	}
+	switch aud := all["aud"].(type) {
+	case nil:
+		if _, present := all["aud"]; present {
+			return nil, nil, errors.New("aud is null")
+		}
+	case string:
+		c.Audience = []string{aud}
+	case []any:
+		for _, a := range aud {
+			s, ok := a.(string)
+			if !ok {
+				return nil, nil, errors.New("aud holds a non-string")
+			}
+			c.Audience = append(c.Audience, s)
+		}
+	default:
+		return nil, nil, errors.New("aud is neither a string nor an array")
+	}
+	return all, &c, nil
+}
+
+// checkUniqueMembers rejects a JSON text that is not exactly one object, or
+// in which an object names a member twice.
+func checkUniqueMembers(b []byte) error {
+	d := json.NewDecoder(bytes.NewReader(b))
+	d.UseNumber()
+	type frame struct {
+		object bool
+		names  map[string]bool
+		key    bool // the next token of an object is a member name
+	}
+	var stack []frame
+	for started := false; !started || len(stack) > 0; started = true {
+		tok, err := d.Token()
+		if err != nil {
+			return err
+		}
+		if !started {
+			if delim, ok := tok.(json.Delim); !ok || delim != '{' {
+				return errors.New("claims are not an object")
+			}
+			stack = append(stack, frame{object: true, names: map[string]bool{}, key: true})
+			continue
+		}
+		top := &stack[len(stack)-1]
+		if top.object && top.key {
+			if delim, ok := tok.(json.Delim); ok && delim == '}' {
+				stack = stack[:len(stack)-1]
+				continue
+			}
+			name, _ := tok.(string)
+			if top.names[name] {
+				return fmt.Errorf("duplicate member %q", name)
+			}
+			top.names[name] = true
+			top.key = false
+			continue
+		}
+		if top.object {
+			top.key = true
+		}
+		switch delim, _ := tok.(json.Delim); delim {
+		case '{', '[':
+			stack = append(stack, frame{object: delim == '{', names: map[string]bool{}, key: delim == '{'})
+		case ']', '}':
+			stack = stack[:len(stack)-1]
+		}
+	}
+	if _, err := d.Token(); !errors.Is(err, io.EOF) {
+		return errors.New("data after the claims object")
+	}
 	return nil
 }
 
@@ -169,9 +292,10 @@ func (s *Store) Verify(ctx context.Context, p Profile, raw string, audiences []s
 		return nil, reject(ReasonType)
 	}
 
-	// Routing hints from the unverified payload.
-	var hint map[string]any
-	if err := decode(jws.UnsafePayloadWithoutVerification(), &hint); err != nil {
+	// Routing hints from the unverified payload, parsed as strictly as the
+	// verified one so both read the same values.
+	hint, _, err := parseClaims(jws.UnsafePayloadWithoutVerification())
+	if err != nil {
 		return nil, reject(ReasonMalformed)
 	}
 	iss, _ := hint["iss"].(string)
@@ -185,12 +309,14 @@ func (s *Store) Verify(ctx context.Context, p Profile, raw string, audiences []s
 
 	// Everything below reads only the verified payload.
 	payload, err := entry.keys.VerifySignature(ctx, raw)
+	if errors.Is(err, clientauth.ErrKeysUnavailable) {
+		return nil, reject(ReasonKeysUnavailable)
+	}
 	if err != nil {
 		return nil, reject(ReasonSignature)
 	}
-	var claims registeredClaims
-	var all map[string]any
-	if decode(payload, &claims) != nil || decode(payload, &all) != nil {
+	all, claims, err := parseClaims(payload)
+	if err != nil {
 		return nil, reject(ReasonMalformed)
 	}
 	if claims.Issuer != entry.Issuer {

@@ -66,8 +66,10 @@ profile check, in this order:
    trusted for the `wag` profile and the `workload` principal kind. There is
    no fallback to another tenant or issuer.
 3. Signature with the entry's keys: an inline `jwks` or a configured
-   `jwksURI`. A `jku`, `x5u` or `jwk` header is never used.
-4. Required claims with types and size limits: `iss`, `sub` (string, at most
+   `jwksURI` ([key sets](assertion-trust.md#key-sets)). A `jku`, `x5u` or
+   `jwk` header is never used.
+4. A strictly parsed payload: no member named twice, registered claims by
+   their exact names. Required claims with types and size limits: `iss`, `sub` (string, at most
    256 bytes), `aud`, `exp`, `iat`, `jti` (string, at most 256 bytes).
    `nbf` is enforced when present. The lifetime `exp - iat` is bounded by
    the entry's `maxLifetime`, with the shared clock skew.
@@ -98,6 +100,7 @@ Errors carry a description that says who must act:
 | `invalid_request` | client credentials, an `authorization_details` parameter, or a DPoP header while DPoP is disabled |
 | `invalid_dpop_proof`, `use_dpop_nonce` | the DPoP proof is invalid or needs the server nonce |
 | `server_error` | replay protection or storage unavailable (fails closed) |
+| `503 temporarily_unavailable` | the issuer's key endpoint is unreachable or failing and no cached key verifies the WAG; retry after `Retry-After` (30 s) |
 
 ## Local authorization
 
@@ -254,13 +257,16 @@ platform. Deleting the resource retires its tokens.
 
 A Workload Identity Provider that Dex trusts must:
 
+- use an `https` issuer identifier without query or fragment (§5.1); the
+  trust configuration refuses any other (plain HTTP only on loopback, for
+  local development);
 - give each workload a **unique subject that is never reassigned**, within
   the issuer and tenant;
 - sign WAGs only for workloads it has **authenticated**, with `aud` set to
   this Dex issuer, a fresh `jti`, and a short lifetime;
 - publish its keys at the configured location and **rotate** them by
   publishing the new key before using it (Dex refetches a `jwksURI` when a
-  signature does not verify with the cached keys);
+  signature does not verify with the cached keys, at most every 30 seconds);
 - **stop issuing** WAGs for an agent it retires. Dex's control stops
   redemption independently; the operator should apply both.
 

@@ -33,6 +33,11 @@ var (
 	errKeysUnavailable = errors.New("client keys unavailable")
 )
 
+// ErrKeysUnavailable reports that the keys could not be obtained (the key
+// endpoint is down or answers badly, and no usable cached keys verify the
+// signature), as opposed to keys that do not verify it.
+var ErrKeysUnavailable = errKeysUnavailable
+
 // KeyResolver resolves the public keys a client registered for
 // private_key_jwt: an inline JWKS, or a jwks_uri fetched under controlled
 // conditions. Fetched key sets are cached per URI. An assertion signed with
@@ -116,16 +121,27 @@ func (k *KeyResolver) Verify(ctx context.Context, auth *storage.ClientAuthentica
 		}
 		return verifyWith(set.Keys, jws)
 	}
-	if auth.JWKSURI == "" || !storage.ValidJWKSURI(auth.JWKSURI) {
+	return k.VerifyURI(ctx, auth.JWKSURI, jws)
+}
+
+// VerifyURI verifies jws with the key set published at uri, an https URL
+// (http only for loopback), under the same fetch rules as a client's
+// jwks_uri: cached per URI, refetched after TTL or for an unknown key at most
+// once per MinRefresh, used while refetches fail up to the maximum
+// staleness. An error wrapping ErrKeysUnavailable means the keys could not be
+// obtained, or a key the cached set lacks could not be looked up because the
+// last fetch failed.
+func (k *KeyResolver) VerifyURI(ctx context.Context, uri string, jws *jose.JSONWebSignature) ([]byte, error) {
+	if uri == "" || !storage.ValidJWKSURI(uri) {
 		return nil, errKeysUnavailable
 	}
 
-	e := k.entry(auth.JWKSURI)
+	e := k.entry(uri)
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	now := k.now()
 	if (e.keys == nil || now.Sub(e.fetched) > k.ttl()) && now.Sub(e.attempted) >= k.minRefresh() {
-		k.fetch(ctx, auth.JWKSURI, e)
+		k.fetch(ctx, uri, e)
 	}
 	if e.keys != nil && k.now().Sub(e.fetched) > keysMaxStaleTTLs*k.ttl() {
 		e.keys = nil // refetches kept failing: fail closed
@@ -137,12 +153,17 @@ func (k *KeyResolver) Verify(ctx context.Context, auth *storage.ClientAuthentica
 	if err == nil {
 		return payload, nil
 	}
-	// The client may have rotated its keys: refetch once, rate-limited.
+	// The keys may have been rotated: refetch once, rate-limited.
 	if k.now().Sub(e.attempted) >= k.minRefresh() {
-		k.fetch(ctx, auth.JWKSURI, e)
-		return verifyWith(e.keys, jws)
+		k.fetch(ctx, uri, e)
+		payload, err = verifyWith(e.keys, jws)
 	}
-	return nil, err
+	if err != nil && e.fetched != e.attempted {
+		// The last fetch failed: the cached keys may be outdated, so the
+		// key may exist and could not be looked up.
+		return nil, fmt.Errorf("%w: %v", errKeysUnavailable, err)
+	}
+	return payload, err
 }
 
 func (k *KeyResolver) semaphore() chan struct{} {

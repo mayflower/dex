@@ -29,10 +29,12 @@ func TestHandleTokenExchangeConnectorError(t *testing.T) {
 		expectedRetryAfter string
 	}{
 		{
+			// RFC 8693 §2.2.2: an invalid subject token is invalid_request,
+			// not an authentication failure.
 			name:          "subject-token-does-not-verify",
 			connectorErr:  errors.New("mock: subject token does not verify"),
-			expectedCode:  http.StatusUnauthorized,
-			expectedError: oauth2.AccessDenied,
+			expectedCode:  http.StatusBadRequest,
+			expectedError: oauth2.InvalidRequest,
 		},
 		{
 			name:               "upstream-unavailable",
@@ -389,6 +391,126 @@ func TestHandleTokenExchangeAllowedConnectors(t *testing.T) {
 				require.Contains(t, rr.Body.String(), "Connector not allowed",
 					"rejection must be for the connector policy, not an unrelated reason")
 			}
+		})
+	}
+}
+
+// identityExchangeRequest is a valid identity-exchange request (no resource)
+// of client_1 through the mock connector.
+func identityExchangeRequest() url.Values {
+	vals := make(url.Values)
+	vals.Set("grant_type", oauth2.GrantTypeTokenExchange)
+	vals.Set("connector_id", "mock")
+	vals.Set("scope", "openid")
+	vals.Set("subject_token_type", oauth2.TokenTypeID)
+	vals.Set("subject_token", "foobar")
+	vals.Set("client_id", "client_1")
+	vals.Set("client_secret", "secret_1")
+	return vals
+}
+
+// TestHandleTokenExchangeIdentityErrors checks the RFC 8693 §2.2.2 errors of
+// the identity exchange: a requested_token_type it cannot issue is
+// invalid_request, an audience other than the requesting client is
+// invalid_target rather than ignored.
+func TestHandleTokenExchangeIdentityErrors(t *testing.T) {
+	tests := []struct {
+		name      string
+		modify    func(url.Values)
+		wantCode  int
+		wantError string
+	}{
+		{
+			name:      "unsupported requested_token_type",
+			modify:    func(v url.Values) { v.Set("requested_token_type", oauth2.TokenTypeRefresh) },
+			wantCode:  http.StatusBadRequest,
+			wantError: oauth2.InvalidRequest,
+		},
+		{
+			name:      "unknown requested_token_type",
+			modify:    func(v url.Values) { v.Set("requested_token_type", "urn:example:token-type:unknown") },
+			wantCode:  http.StatusBadRequest,
+			wantError: oauth2.InvalidRequest,
+		},
+		{
+			name:      "audience of another party",
+			modify:    func(v url.Values) { v.Set("audience", "https://elsewhere.example") },
+			wantCode:  http.StatusBadRequest,
+			wantError: oauth2.InvalidTarget,
+		},
+		{
+			name:      "audience of another client",
+			modify:    func(v url.Values) { v.Set("audience", "client_2") },
+			wantCode:  http.StatusBadRequest,
+			wantError: oauth2.InvalidTarget,
+		},
+		{
+			name:      "the client's own audience and another",
+			modify:    func(v url.Values) { v["audience"] = []string{"client_1", "https://elsewhere.example"} },
+			wantCode:  http.StatusBadRequest,
+			wantError: oauth2.InvalidTarget,
+		},
+		{
+			name:     "the client's own audience",
+			modify:   func(v url.Values) { v.Set("audience", "client_1") },
+			wantCode: http.StatusOK,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := t.Context()
+			httpServer, s := newTestServer(t, func(c *Config) {
+				require.NoError(t, c.Storage.CreateClient(ctx, storage.Client{ID: "client_1", Secret: "secret_1"}))
+				require.NoError(t, c.Storage.CreateClient(ctx, storage.Client{ID: "client_2", Secret: "secret_2"}))
+			})
+			defer httpServer.Close()
+			vals := identityExchangeRequest()
+			tc.modify(vals)
+
+			rr := httptest.NewRecorder()
+			req := httptest.NewRequest(http.MethodPost, httpServer.URL+"/token", strings.NewReader(vals.Encode()))
+			req.Header.Set("content-type", "application/x-www-form-urlencoded")
+			s.ServeHTTP(rr, req)
+
+			require.Equal(t, tc.wantCode, rr.Code, rr.Body.String())
+			if tc.wantError != "" {
+				var res struct {
+					Error string `json:"error"`
+				}
+				require.NoError(t, json.NewDecoder(rr.Body).Decode(&res))
+				require.Equal(t, tc.wantError, res.Error)
+			}
+		})
+	}
+}
+
+// TestHandleTokenExchangeTokenType checks token_type of the identity
+// exchange (RFC 8693 §2.2.1): N_A for an ID token, which is not usable as an
+// access token; bearer for an access token.
+func TestHandleTokenExchangeTokenType(t *testing.T) {
+	for requested, want := range map[string]string{
+		oauth2.TokenTypeID:     "N_A",
+		oauth2.TokenTypeAccess: "bearer",
+	} {
+		t.Run(requested, func(t *testing.T) {
+			ctx := t.Context()
+			httpServer, s := newTestServer(t, func(c *Config) {
+				require.NoError(t, c.Storage.CreateClient(ctx, storage.Client{ID: "client_1", Secret: "secret_1"}))
+			})
+			defer httpServer.Close()
+			vals := identityExchangeRequest()
+			vals.Set("requested_token_type", requested)
+
+			rr := httptest.NewRecorder()
+			req := httptest.NewRequest(http.MethodPost, httpServer.URL+"/token", strings.NewReader(vals.Encode()))
+			req.Header.Set("content-type", "application/x-www-form-urlencoded")
+			s.ServeHTTP(rr, req)
+
+			require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+			var res tokens.Response
+			require.NoError(t, json.NewDecoder(rr.Body).Decode(&res))
+			require.Equal(t, requested, res.IssuedTokenType)
+			require.Equal(t, want, res.TokenType)
 		})
 	}
 }

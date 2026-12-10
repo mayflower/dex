@@ -122,6 +122,8 @@ ID-JAG's own checks follow:
 2. **Assertion trust** ([assertion-trust.md](assertion-trust.md)):
    - exact issuer and tenant routing;
    - the entry's algorithms and keys;
+   - a strictly parsed payload: no member named twice, registered claims by
+     their exact names;
    - required `iss`, `sub`, `aud`, `jti`, `iat`, `exp`;
    - time bounds with one minute of leeway, and the entry's maximum lifetime.
 
@@ -305,6 +307,7 @@ is advertised and the grant type is `unsupported_grant_type`.
 | Disabled client | `unauthorized_client` |
 | Connector of a bound principal not allowed for the client | `invalid_grant` |
 | Connector of a bound principal not allowing the grant | `invalid_request` |
+| The IdP's key endpoint (`jwksURI`) unreachable or failing, and no cached key verifies the ID-JAG ([assertion-trust.md](assertion-trust.md#key-sets)) | `503 temporarily_unavailable`, `Retry-After: 30`; never `invalid_grant`, which would tell the client to give up (§4.4.3) |
 
 ## Audit
 

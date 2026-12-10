@@ -371,7 +371,16 @@ func (g *idJAG) subject(ctx context.Context, req *Request, client storage.Client
 		return nil, invalid("invalid_subject_token", "err", err)
 	}
 	var subject internal.IDTokenSubject
-	if err := internal.Unmarshal(idToken.Subject, &subject); err != nil || subject.ConnId != req.ConnectorID {
+	if err := internal.Unmarshal(idToken.Subject, &subject); err != nil {
+		return nil, invalid("invalid_subject_token", "err", err)
+	}
+	if subject.ConnId == "" {
+		// An ID token of the client_credentials grant describes the client
+		// itself, not a user who signed in: the IdP issued it for another
+		// purpose, so it is no Identity Assertion (draft-06 §4.3.3).
+		return nil, invalid("subject_not_user")
+	}
+	if subject.ConnId != req.ConnectorID {
 		oerr := &oauth2.Error{Type: oauth2.InvalidRequest, Description: "subject_token was not issued through the requested connector.", Status: http.StatusBadRequest}
 		_ = reject("connector_mismatch", oerr)
 		return nil, oerr
@@ -445,6 +454,10 @@ func (g *idJAG) refreshSubject(ctx context.Context, req *Request, client storage
 	case rt.Resource != "":
 		// Approved for a Dex API resource only.
 		return nil, invalid("resource_bound_refresh_token")
+	case rt.ConnectorID == "":
+		// Not a user's token: only the client_credentials principal has no
+		// connector, and that grant issues no refresh tokens.
+		return nil, invalid("subject_not_user")
 	case req.ConnectorID != rt.ConnectorID:
 		// The connector restrictions were applied to req.ConnectorID.
 		return nil, invalid("connector_mismatch")
@@ -686,7 +699,10 @@ func (c IDJAGConfig) evaluate(clientID, audience string, scopes []string) ([]str
 			granted = append(granted, scope)
 		}
 	}
-	if len(scopes) > 0 && len(granted) == 0 {
+	// With allowedScopes, every ID-JAG states its scope ceiling, as a
+	// strict policy's target with scopes requires: an ID-JAG without a
+	// scope claim would leave the recipient no ceiling at all.
+	if (len(scopes) > 0 || len(policy.AllowedScopes) > 0) && len(granted) == 0 {
 		return nil, idJAGNoScopeAllowed
 	}
 	return granted, ""

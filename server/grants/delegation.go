@@ -66,11 +66,17 @@ func (g *tokenExchange) delegate(ctx context.Context, req *Request, client stora
 		// The client acts for the user with the user's own token for it,
 		// never with a token another client obtained.
 		return refuse("subject_client_mismatch", "The subject token was issued to another client.")
+	case subject.connectorID == "":
+		// A client_credentials token describes the client itself: there is
+		// no user who could have delegated to the agent.
+		return refuse("subject_not_user", "The subject token does not describe a user.")
 	}
 
 	v, reason, oerr := verifyWorkload(ctx, g.logger, g.assertions, g.issuer.URL(), req.ActorToken)
 	if oerr != nil {
-		if oerr.Type == oauth2.ServerError {
+		if oerr.Status >= http.StatusInternalServerError {
+			// A server error or an outage of the agent issuer's keys: the
+			// actor token was not judged.
 			return nil, oerr
 		}
 		return refuse("actor_"+reason, "The actor token is invalid: "+oerr.Description)

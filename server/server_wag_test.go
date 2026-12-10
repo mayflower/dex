@@ -528,6 +528,33 @@ func TestAuditWAG(t *testing.T) {
 	require.NotContains(t, log.raw(), "Ticket triage", "the nickname is never recorded")
 }
 
+// TestWAGKeysUnavailable: an outage of the workload issuer's key endpoint is
+// 503 temporarily_unavailable with Retry-After, never invalid_grant, which
+// would tell the workload to give up; the audit reason and the log tell it
+// apart from a bad signature.
+func TestWAGKeysUnavailable(t *testing.T) {
+	down := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "unavailable", http.StatusServiceUnavailable)
+	}))
+	t.Cleanup(down.Close)
+	log := &auditLog{}
+	e := newWAGEnv(t, auditConfig(log, nil), func(c *Config) {
+		for i := range c.AssertionTrust.Issuers {
+			if c.AssertionTrust.Issuers[i].Issuer == remoteWIP {
+				c.AssertionTrust.Issuers[i].JWKSURI = down.URL
+			}
+		}
+	})
+	r := e.redeem(e.remoteWAG(nil), resource(ordersAPI))
+	requireError(t, r, http.StatusServiceUnavailable, oauth2.TemporarilyUnavailable)
+	require.Equal(t, "30", r.header.Get("Retry-After"))
+
+	events := log.only(t, "token")
+	require.Len(t, events, 1)
+	require.Equal(t, oauth2.TemporarilyUnavailable, events[0]["reason"])
+	require.Contains(t, log.raw(), `"reason":"keys_unavailable"`)
+}
+
 // TestInteropWAGAcrossReplicas: concurrent redemptions of one WAG on two
 // replicas sharing storage succeed exactly once; a restarted instance on
 // the same storage does not reopen the replay window; the token of one

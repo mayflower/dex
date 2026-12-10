@@ -253,6 +253,18 @@ func TestDelegationDenials(t *testing.T) {
 	r := e.exchange(delegationRogue, user, wag(), delegationAPI, "tasks.read")
 	require.Equal(t, "The subject token was issued to another client.", r.str("error_description"))
 
+	// The client's own client_credentials token describes the client, not
+	// a user who could have delegated to the agent.
+	service, err := tokens.GenSubject(delegationClient, "")
+	require.NoError(t, err)
+	serviceToken, _, err := e.server.issuer.SignAPIAccessToken(t.Context(), tokens.APIAuthorization{
+		ClientID: delegationClient, Subject: service, Resource: delegationAPI, Scopes: []string{"tasks.read"}, Lifetime: 10 * time.Minute,
+	})
+	require.NoError(t, err)
+	r = e.exchange(delegationClient, serviceToken, wag(), delegationAPI, "tasks.read")
+	requireError(t, r, http.StatusBadRequest, "invalid_request")
+	require.Equal(t, "The subject token does not describe a user.", r.str("error_description"))
+
 	form := func(mutate func(url.Values)) url.Values {
 		f := url.Values{
 			"grant_type": {oauth2.GrantTypeTokenExchange}, "subject_token": {user}, "subject_token_type": {oauth2.TokenTypeAccess},

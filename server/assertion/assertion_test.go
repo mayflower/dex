@@ -10,6 +10,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -409,6 +410,15 @@ func TestConfigValidation(t *testing.T) {
 		"scoped and unscoped":        {[]func(*TrustedIssuer){tenant("org", "a"), nil}, "ambiguous trust"},
 		"different tenant claims":    {[]func(*TrustedIssuer){tenant("org", "a"), tenant("tid", "b")}, "same tenant claim"},
 		"duplicate tenant":           {[]func(*TrustedIssuer){tenant("org", "a"), tenant("org", "a")}, "duplicate tenant"},
+		"issuer with a query":        {[]func(*TrustedIssuer){func(e *TrustedIssuer) { e.Issuer = "https://i.example/?tenant=a" }}, "query or fragment"},
+		"issuer with an empty query": {[]func(*TrustedIssuer){func(e *TrustedIssuer) { e.Issuer = "https://i.example/?" }}, "query or fragment"},
+		"issuer with a fragment":     {[]func(*TrustedIssuer){func(e *TrustedIssuer) { e.Issuer = "https://i.example/#a" }}, "query or fragment"},
+		"issuer with user info":      {[]func(*TrustedIssuer){func(e *TrustedIssuer) { e.Issuer = "https://u@i.example" }}, "user information"},
+		"plain http issuer":          {[]func(*TrustedIssuer){func(e *TrustedIssuer) { e.Issuer = "http://i.example" }}, "https"},
+		"non-http issuer":            {[]func(*TrustedIssuer){func(e *TrustedIssuer) { e.Issuer = "urn:example:issuer" }}, "absolute URL"},
+		"http issuer on a public host": {[]func(*TrustedIssuer){func(e *TrustedIssuer) {
+			e.Issuer, e.Profiles, e.PrincipalKinds = "http://agents.example.com", []Profile{ProfileWAG}, []PrincipalKind{KindWorkload}
+		}}, "https"},
 	}
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	guard := replay.New(memory.New(logger), logger, nil, nil)
@@ -428,6 +438,172 @@ func TestConfigValidation(t *testing.T) {
 	}
 	_, err := NewStore(t.Context(), Config{Issuers: []TrustedIssuer{base()}}, []ProfileSpec{IDJAGSpec}, guard, nil)
 	require.NoError(t, err)
+	loopback := base()
+	loopback.Issuer = "http://127.0.0.1:5556/idp"
+	_, err = NewStore(t.Context(), Config{Issuers: []TrustedIssuer{loopback}}, []ProfileSpec{IDJAGSpec}, guard, nil)
+	require.NoError(t, err, "http is accepted for a loopback issuer")
 	_, err = NewStore(t.Context(), Config{}, []ProfileSpec{IDJAGSpec}, nil, nil)
 	require.Error(t, err, "a replay guard is required")
+}
+
+// signPayload signs a raw claims payload, for payloads encoding/json would
+// not produce.
+func (k key) signPayload(t *testing.T, typ string, payload string) string {
+	t.Helper()
+	o := jose.SignerOptions{}
+	o.WithType(jose.ContentType(typ)).WithHeader("kid", k.kid)
+	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.ES256, Key: k.priv}, &o)
+	require.NoError(t, err)
+	jws, err := signer.Sign([]byte(payload))
+	require.NoError(t, err)
+	out, err := jws.CompactSerialize()
+	require.NoError(t, err)
+	return out
+}
+
+// TestStrictClaims checks that registered claims are read by their exact
+// names and that a member named twice is refused (RFC 7519 §4), so no two
+// readers of the payload can see different values.
+func TestStrictClaims(t *testing.T) {
+	f := newFixture(t)
+	iat, exp := testNow.Add(-time.Minute).Unix(), testNow.Add(4*time.Minute).Unix()
+	claims := func(extra string) string {
+		return fmt.Sprintf(`{"iss":"https://idp.example","sub":"alice","aud":%q,"jti":"j-%d","iat":%d,"exp":%d%s}`, testAudience, len(extra), iat, exp, extra)
+	}
+	verify := func(payload string) (*Verified, error) {
+		return f.store.Verify(t.Context(), ProfileIDJAG, f.idp.signPayload(t, "oauth-id-jag+jwt", payload), []string{testAudience})
+	}
+
+	v, err := verify(claims(`,"SUB":"mallory","Iss":"https://evil.example"`))
+	require.NoError(t, err, "other spellings are unregistered claims")
+	require.Equal(t, "alice", v.Principal.Subject, "sub is read by its exact name")
+
+	for name, payload := range map[string]string{
+		"duplicate sub":             claims(`,"sub":"mallory"`),
+		"duplicate iss":             claims(`,"iss":"https://idp.example"`),
+		"duplicate exp":             claims(fmt.Sprintf(`,"exp":%d`, exp+3600)),
+		"duplicate nested member":   claims(`,"cnf":{"jkt":"a","jkt":"b"}`),
+		"duplicate in nested array": claims(`,"x":[{"a":1,"a":2}]`),
+		"string nbf":                claims(`,"nbf":"soon"`),
+		"numeric sub":               `{"iss":"https://idp.example","sub":7,"aud":"` + testAudience + `","jti":"j","iat":1,"exp":2}`,
+		"aud with a number":         `{"iss":"https://idp.example","sub":"alice","aud":["` + testAudience + `",1],"jti":"j","iat":1,"exp":2}`,
+		"trailing data":             claims(``) + `{}`,
+		"array payload":             `[` + claims(``) + `]`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := verify(payload)
+			require.Equal(t, ReasonMalformed, reason(t, err))
+		})
+	}
+}
+
+// jwksEndpoint serves a key set, or fails, and counts its fetches.
+type jwksEndpoint struct {
+	*httptest.Server
+	fetches atomic.Int32
+	failing atomic.Bool
+	keys    json.RawMessage
+}
+
+func newJWKSEndpoint(t *testing.T, keys json.RawMessage) *jwksEndpoint {
+	e := &jwksEndpoint{keys: keys}
+	e.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		e.fetches.Add(1)
+		if e.failing.Load() {
+			http.Error(w, "down", http.StatusBadGateway)
+			return
+		}
+		w.Write(e.keys)
+	}))
+	t.Cleanup(e.Close)
+	return e
+}
+
+// remoteStore trusts https://remote.example with the key set at uri, on a
+// clock the test moves.
+func remoteStore(t *testing.T, uri string, now *time.Time) *Store {
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	clock := func() time.Time { return *now }
+	guard := replay.New(memory.New(logger), logger, nil, clock)
+	store, err := NewStore(t.Context(), Config{Issuers: []TrustedIssuer{{
+		Issuer: "https://remote.example", Profiles: []Profile{ProfileIDJAG}, PrincipalKinds: []PrincipalKind{KindHuman},
+		Algorithms: []string{"ES256"}, JWKSURI: uri,
+	}}}, []ProfileSpec{IDJAGSpec}, guard, clock, WithLogger(logger))
+	require.NoError(t, err)
+	return store
+}
+
+// TestRemoteKeysOutage checks that an outage of the issuer's key endpoint is
+// reported as temporarily_unavailable with Retry-After, never as an invalid
+// assertion (invalid_grant tells an ID-JAG client to give up, draft-06
+// §4.4.3); that cached keys keep working through it for a bounded time; and
+// that unknown keys do not drive fetches.
+func TestRemoteKeysOutage(t *testing.T) {
+	k, unknown := newKey(t, "remote"), newKey(t, "unknown")
+	now := testNow
+	assertion := func(signer key) string {
+		c := baseClaims("https://remote.example", "alice")
+		c["iat"], c["exp"], c["jti"] = now.Add(-time.Minute).Unix(), now.Add(4*time.Minute).Unix(), now.String()
+		return signer.sign(t, "oauth-id-jag+jwt", c)
+	}
+	requireUnavailable := func(t *testing.T, err error) {
+		t.Helper()
+		var aerr *Error
+		require.ErrorAs(t, err, &aerr)
+		require.Equal(t, ReasonKeysUnavailable, aerr.Reason)
+		oerr := aerr.OAuth2Error()
+		require.Equal(t, oauth2.TemporarilyUnavailable, oerr.Type)
+		require.Equal(t, http.StatusServiceUnavailable, oerr.Status)
+		require.Equal(t, 30*time.Second, oerr.RetryAfter)
+	}
+
+	t.Run("endpoint down from the start", func(t *testing.T) {
+		jwks := newJWKSEndpoint(t, k.jwks(t))
+		jwks.failing.Store(true)
+		store := remoteStore(t, jwks.URL, &now)
+		_, err := store.Verify(t.Context(), ProfileIDJAG, assertion(k), []string{testAudience})
+		requireUnavailable(t, err)
+	})
+
+	t.Run("cached keys through an outage", func(t *testing.T) {
+		now = testNow
+		jwks := newJWKSEndpoint(t, k.jwks(t))
+		store := remoteStore(t, jwks.URL, &now)
+		_, err := store.Verify(t.Context(), ProfileIDJAG, assertion(k), []string{testAudience})
+		require.NoError(t, err)
+
+		// Unknown keys from a healthy endpoint are bad signatures, and
+		// cause at most one refetch per 30 seconds.
+		for range 20 {
+			_, err = store.Verify(t.Context(), ProfileIDJAG, assertion(unknown), []string{testAudience})
+			require.Equal(t, ReasonSignature, reason(t, err))
+		}
+		require.Equal(t, int32(1), jwks.fetches.Load(), "unknown keys within 30 seconds of a fetch fetch nothing")
+
+		jwks.failing.Store(true)
+		now = now.Add(11 * time.Minute) // past the key set's lifetime
+		_, err = store.Verify(t.Context(), ProfileIDJAG, assertion(k), []string{testAudience})
+		require.NoError(t, err, "known keys keep working while the endpoint fails")
+		_, err = store.Verify(t.Context(), ProfileIDJAG, assertion(unknown), []string{testAudience})
+		requireUnavailable(t, err)
+
+		now = now.Add(30 * time.Minute) // past the maximum staleness
+		_, err = store.Verify(t.Context(), ProfileIDJAG, assertion(k), []string{testAudience})
+		requireUnavailable(t, err)
+	})
+
+	t.Run("redirects are not followed", func(t *testing.T) {
+		now = testNow
+		target := newJWKSEndpoint(t, k.jwks(t))
+		redirect := httptest.NewServer(http.RedirectHandler(target.URL, http.StatusFound))
+		t.Cleanup(redirect.Close)
+		store := remoteStore(t, redirect.URL, &now)
+		_, err := store.Verify(t.Context(), ProfileIDJAG, assertion(k), []string{testAudience})
+		requireUnavailable(t, err)
+		require.Zero(t, target.fetches.Load())
+	})
+
+	t.Run("no environment proxy", func(t *testing.T) {
+		require.Nil(t, keysHTTPClient().Transport.(*http.Transport).Proxy)
+	})
 }

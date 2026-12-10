@@ -120,7 +120,11 @@ Each of its scopes yields the target scopes of its mapping; a scope without a
 mapping yields nothing, even when the target defines a scope of the same name.
 The subject's connector, taken from the token's `sub`, is resolved: the
 client's `allowedConnectors` and the connector's `grantTypes` apply, as for
-every exchange. A token issued on an accepted ID-JAG for a federated
+every exchange. A `client_credentials` token, whose subject is a client and
+not a user, may be exchanged too: the issued token keeps that subject and
+its kind, so nothing claims a user where there is none. It cannot be the
+subject of a delegated exchange, since no user delegated anything
+([delegation.md](delegation.md)). A token issued on an accepted ID-JAG for a federated
 principal ([id-jag-acceptance.md](id-jag-acceptance.md#principals)) has no
 connector; the exchanged token keeps its issuer partition, so `issuer`
 controls retire it too.
@@ -226,16 +230,44 @@ secrets are never logged ([audit.md](audit.md)).
   it now selects the resource exchange.
 - The identity-exchange and ID-JAG branches now refuse `actor_token`, which
   they ignored.
+- The identity exchange returns `400 invalid_request` for a subject token
+  the connector rejects (was `401 access_denied`) and for an unsupported
+  `requested_token_type` (was `request_not_supported`), `invalid_target` for
+  an `audience` other than the client (was ignored), and `token_type: N_A`
+  for an issued ID token (was `bearer`).
 - `tokenExchange` is stored with the resource grant (JSON in every backend);
   no migration is needed. Earlier versions ignore the field and do not accept
   the token-exchange grant type in a resource grant, so finish a rolling
   upgrade before configuring it.
 - Connectors gain the optional `connector.TokenEvidenceConnector` interface.
 
+## Identity exchange
+
+Without `resource` (and without `requested_token_type` id-jag), a subject
+token verified by `connector_id` is exchanged for a Dex ID or access token
+for the requesting client (the upstream feature). Its errors and response
+follow RFC 8693:
+
+| Request | Result |
+| --- | --- |
+| Subject token the connector does not accept (invalid, expired, unsupported) | `400 invalid_request` (§2.2.2) |
+| `requested_token_type` other than `…:id_token` or `…:access_token` | `400 invalid_request` (§2.2.2) |
+| `audience` other than the requesting client's own client ID | `400 invalid_target` (§2.2.2) |
+| `subject_token_type` other than `…:id_token` or `…:access_token`, missing `subject_token`, `actor_token` | `400 invalid_request` |
+| The connector's upstream unavailable | `503 server_error`, `Retry-After: 30` |
+
+The issued token is always for the requesting client: its `aud` is the
+client, widened only by cross-client `audience:server:client_id:…` scopes.
+`audience` therefore may only name the client itself; any other value is a
+target this branch cannot issue for and is refused rather than ignored.
+
+`token_type` is `bearer` for an access token and `N_A` for an ID token,
+which is not usable as an access token (§2.2.1).
+
 ## Boundaries
 
-- **Identity exchange is unchanged** apart from refusing actor tokens. Without
-  `resource`, the upstream branch still accepts public clients and the
+- **Identity exchange** keeps the upstream trust model. Without
+  `resource`, it still accepts public clients and the
   connector's own verification: the OIDC connector accepts upstream ID tokens
   issued to any relying party of the upstream issuer, and access tokens
   verified through UserInfo. It issues Dex ID and access tokens for the

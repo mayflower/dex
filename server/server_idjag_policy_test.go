@@ -452,6 +452,51 @@ func TestIDJAGConnectorFromIDToken(t *testing.T) {
 	}
 }
 
+// TestIDJAGServicePrincipalSubject: an ID token of the client_credentials
+// grant describes the client, not a user who signed in. The IdP issued it for
+// another purpose, so it is no Identity Assertion (draft-06 §4.3.3), with or
+// without connector_id; nor is a refresh token without a connector.
+func TestIDJAGServicePrincipalSubject(t *testing.T) {
+	e := newIDJAGPolicyEnvSessions(t, true, func(c *Config) {
+		c.AllowedGrantTypes = append(c.AllowedGrantTypes, oauth2.GrantTypeClientCredentials)
+	})
+
+	// The client's own ID token from client_credentials.
+	code, body := e.post(url.Values{
+		"grant_type": {oauth2.GrantTypeClientCredentials}, "scope": {"openid"},
+		"client_id": {"agent"}, "client_secret": {"agent-secret"},
+	})
+	require.Equal(t, http.StatusOK, code, body)
+	serviceToken, _ := body["id_token"].(string)
+	require.NotEmpty(t, serviceToken, body)
+
+	// A refresh token without a connector, and the identity it would read.
+	require.NoError(t, e.server.storage.CreateUserIdentity(e.Context(), storage.UserIdentity{
+		UserID: "agent", ConnectorID: "", LastLogin: time.Now().Add(-time.Minute).Truncate(time.Second),
+		Claims: storage.Claims{UserID: "agent"},
+	}))
+	connectorless := e.refreshToken("agent", func(rt *storage.RefreshToken) {
+		rt.ConnectorID = ""
+		rt.Claims = storage.Claims{UserID: "agent"}
+	})
+
+	for name, form := range map[string]url.Values{
+		"ID token without connector_id": func() url.Values {
+			f := idJAGForm("agent", "agent-secret", serviceToken, oauth2.TokenTypeID, chatAS, []string{chatAPI}, "chat.read")
+			f.Del("connector_id")
+			return f
+		}(),
+		"ID token with connector_id":        idJAGForm("agent", "agent-secret", serviceToken, oauth2.TokenTypeID, chatAS, []string{chatAPI}, "chat.read"),
+		"refresh token without a connector": idJAGForm("agent", "agent-secret", connectorless, oauth2.TokenTypeRefresh, chatAS, []string{chatAPI}, "chat.read"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			code, body := e.post(form)
+			require.Equal(t, http.StatusBadRequest, code, body)
+			require.Equal(t, "invalid_request", body["error"], body)
+		})
+	}
+}
+
 // TestIDJAGRefreshSubjectNeedsRefreshGrant: with the refresh grant disabled
 // on the server, refresh tokens are no subject tokens either.
 func TestIDJAGRefreshSubjectNeedsRefreshGrant(t *testing.T) {

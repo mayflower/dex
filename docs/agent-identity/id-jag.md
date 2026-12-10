@@ -95,11 +95,25 @@ idJAGPolicies:
   audienceClientIDs: {"https://chat.example/": "f53f191f9311af35"}
 ```
 
-It behaves as before: one optional `resource`, forwarded unchecked. Because
-its scope list applies to every audience, a legacy policy with several
-`allowedAudiences` and `allowedScopes` is now **rejected at startup**: it
-would grant each audience the scopes meant for the others. Move such
-clients to `authorization.idJAG.targets`.
+It behaves as before, with two differences below. Because its scope list
+applies to every audience, a legacy policy with several `allowedAudiences`
+and `allowedScopes` is **rejected at startup**: it would grant each audience
+the scopes meant for the others. Move such clients to
+`authorization.idJAG.targets`.
+
+- **Scopes.** With `allowedScopes`, a request must name at least one of
+  them, as for a target with `scopes`: no scope, or none of them, is
+  `invalid_scope`. An ID-JAG without a `scope` claim sets no ceiling at the
+  recipient (Dex as Resource AS treats it so,
+  [id-jag-acceptance.md](id-jag-acceptance.md)), so issuing one would drop
+  the IdP's limit. Without `allowedScopes`, the policy sets no scope limit:
+  a request without scope gets an ID-JAG without `scope`, and a request
+  with scopes is `invalid_scope`.
+- **Resources (deviation).** One optional `resource` is forwarded
+  **unchecked**. Draft-06 §4.3.3 says the IdP SHOULD refuse a resource the
+  client may not use with `invalid_target`, but a legacy policy lists no
+  resources, so Dex has nothing to check it against; the Resource AS decides.
+  Use `authorization.idJAG.targets` with `resources` to have Dex check them.
 
 ## Request
 
@@ -137,17 +151,34 @@ grant_type=urn:ietf:params:oauth:grant-type:token-exchange
 
 | `subject_token_type` | Accepted when |
 | --- | --- |
-| `…:id_token` | a Dex ID token issued to this client (through `connector_id`, when given), unexpired, typed `JWT` (below); for a client bound to its session, the session is alive |
+| `…:id_token` | a Dex ID token issued to this client for a user who signed in through a connector (`connector_id`, when given), unexpired, typed `JWT` (below); for a client bound to its session, the session is alive |
 | `…:refresh_token` | the policy sets `refreshTokenSubjects` and sessions are enabled; the client's own current Dex refresh token, validated like at the refresh grant (below) |
 | anything else, including Dex access tokens and ID-JAGs | refused, `invalid_request` |
 
+**Only users are subjects.** An ID token from the `client_credentials` grant
+describes the client itself, not a user; Dex issued it for another purpose,
+so it is no Identity Assertion (draft-06 §4.3.3) and is refused
+(`invalid_request`), with or without `connector_id`. So is a refresh token
+without a connector.
+
 **ID tokens are typed.** Dex signs every ID token with the JOSE header
 `typ: JWT`. Access tokens and back-channel logout tokens are never typed
-`JWT` (they are untyped, or `at+jwt`), and ID-JAGs have their own type. An ID-JAG
-subject must carry `typ: JWT`. So no access token is accepted as an identity
-assertion, whenever it was issued and whatever its claims. This closes the
-upstream window in which an untyped access token of a client issued before
-it had a policy passed as an ID token.
+`JWT` (they are untyped, `dex-access+jwt` or `at+jwt`), and ID-JAGs have
+their own type. An ID-JAG subject must carry `typ: JWT`. So no access token
+is accepted as an identity assertion, whenever it was issued and whatever
+its claims. This closes the upstream window in which an untyped access token
+of a client issued before it had a policy passed as an ID token.
+
+The ordinary access tokens of a client with a legacy `idJAGPolicies` entry
+are typed `dex-access+jwt`, so that no verifier of ID tokens in Dex accepts
+them. They are not typed `at+jwt`: they carry ID token claims, with the
+client as `aud` and no `client_id`, so they are no RFC 9068 access tokens
+(§2.1, §2.2), and Dex's own RFC 9068 validator refuses them. Earlier
+versions typed them `at+jwt`; UserInfo and introspection accept both until
+those tokens expire. Clients with a stored `authorization.idJAG` policy, like
+every other client, keep untyped access tokens; the ID token type is the
+defence. RFC 9068 tokens are the resource-bound tokens of
+[resources.md](resources.md).
 
 The upgrade is the activation boundary. ID tokens signed before it carry no
 `typ` and are refused as subjects. A client obtains a new one by signing in
@@ -247,8 +278,8 @@ Audit records only the types.
 | Audience that neither the configuration file's policies nor the client's own policy name | `invalid_target` |
 | Audience another client may use, but not this one; client without a policy | `access_denied` |
 | Resource outside the target, missing where required, or malformed | `invalid_target` |
-| Scope outside the target, or no scope where required | `invalid_scope` |
-| Subject token invalid: another client's, expired, not typed as an ID token, an access token or ID-JAG, rotated away, resource-bound, from another connector, session ended, user locked; a refresh token without sessions or whose connector does not allow refresh | `invalid_request` |
+| Scope outside the target, or no scope where required (also for a legacy policy with `allowedScopes`) | `invalid_scope` |
+| Subject token invalid: another client's, expired, not typed as an ID token, an access token or ID-JAG, a `client_credentials` ID token or a refresh token without connector (no user), rotated away, resource-bound, from another connector, session ended, user locked; a refresh token without sessions or whose connector does not allow refresh | `invalid_request` |
 | Subject or client disabled or revoked ([lifecycle.md](lifecycle.md)) | `invalid_grant`; `unauthorized_client` for a disabled client |
 | Connector not allowed for the client | `invalid_grant` |
 | More than one audience, `actor_token`, unsupported `subject_token_type` | `invalid_request` |
@@ -292,6 +323,13 @@ Subject tokens, issued ID-JAGs and client secrets are never logged
   longer accepted as ID-JAG subjects.
 - A legacy `idJAGPolicies` entry with several audiences and scopes is
   rejected at startup; use `authorization.idJAG`.
+- A request under a legacy policy with `allowedScopes` and no `scope` is
+  `invalid_scope`; it used to get an ID-JAG without `scope`.
+- `client_credentials` ID tokens are no longer accepted as subjects.
+- The access tokens of clients with a legacy policy are typed
+  `dex-access+jwt` instead of `at+jwt`. A resource server that validated
+  them as RFC 9068 tokens must use UserInfo or introspection, or a
+  resource-bound token ([resources.md](resources.md)).
 - `authorization.idJAG` is stored in the client's authorization (JSON in every
   backend); no migration is needed. Earlier versions ignore the field, and a
   client with only that policy cannot obtain ID-JAGs from them. Finish a

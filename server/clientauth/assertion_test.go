@@ -584,3 +584,51 @@ func TestKeyResolverConcurrencyBound(t *testing.T) {
 	close(release)
 	<-done
 }
+
+// TestKeyResolverVerifyURI checks the key resolver for a plain key set URL,
+// as assertion trust uses it: an unknown key is looked up at most once per
+// MinRefresh, and while the endpoint fails an unknown key is reported as
+// ErrKeysUnavailable (the key may exist), while known keys keep verifying.
+func TestKeyResolverVerifyURI(t *testing.T) {
+	k, other := newECKey(t, "k"), newECKey(t, "other")
+	srv := newJWKSServer(t, jwksJSON(t, k))
+	now := time.Now()
+	r := &KeyResolver{Now: func() time.Time { return now }}
+	parse := func(raw string) *jose.JSONWebSignature {
+		jws, err := jose.ParseSignedCompact(raw, []jose.SignatureAlgorithm{jose.ES256})
+		require.NoError(t, err)
+		return jws
+	}
+
+	_, err := r.VerifyURI(t.Context(), srv.URL, parse(sign(t, k, "c", nil)))
+	require.NoError(t, err)
+	require.Equal(t, int32(1), srv.fetches.Load())
+
+	// Unknown keys from a healthy endpoint: one refetch per MinRefresh.
+	for range 10 {
+		_, err = r.VerifyURI(t.Context(), srv.URL, parse(sign(t, other, "c", nil)))
+		require.Error(t, err)
+		require.NotErrorIs(t, err, ErrKeysUnavailable)
+	}
+	require.Equal(t, int32(1), srv.fetches.Load(), "within MinRefresh of the last fetch")
+	now = now.Add(defaultKeysMinRefresh)
+	_, err = r.VerifyURI(t.Context(), srv.URL, parse(sign(t, other, "c", nil)))
+	require.NotErrorIs(t, err, ErrKeysUnavailable)
+	require.Equal(t, int32(2), srv.fetches.Load())
+
+	// The endpoint fails: known keys still verify, an unknown key cannot
+	// be looked up.
+	srv.rotate([]byte("unavailable"))
+	now = now.Add(defaultKeysMinRefresh)
+	_, err = r.VerifyURI(t.Context(), srv.URL, parse(sign(t, other, "c", nil)))
+	require.ErrorIs(t, err, ErrKeysUnavailable)
+	require.Equal(t, int32(3), srv.fetches.Load())
+	_, err = r.VerifyURI(t.Context(), srv.URL, parse(sign(t, k, "c", nil)))
+	require.NoError(t, err)
+	_, err = r.VerifyURI(t.Context(), srv.URL, parse(sign(t, other, "c", nil)))
+	require.ErrorIs(t, err, ErrKeysUnavailable)
+	require.Equal(t, int32(3), srv.fetches.Load(), "no refetch within MinRefresh of the failed attempt")
+
+	_, err = r.VerifyURI(t.Context(), "http://keys.example/jwks", parse(sign(t, k, "c", nil)))
+	require.ErrorIs(t, err, ErrKeysUnavailable, "http only for loopback")
+}
