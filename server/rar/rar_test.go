@@ -56,6 +56,15 @@ func TestParse(t *testing.T) {
 		"case variant member":  `[{"type":"x","TYPE":"y","actions":["read"],"identifier":"a"}]`,
 		"case variant only":    `[{"Type":"x","actions":["read"],"identifier":"a"}]`,
 		"invalid UTF-8":        "[{\"type\":\"x\",\"actions\":[\"read\"],\"identifier\":\"a\xff\"}]",
+		// encoding/json decodes every unpaired surrogate to U+FFFD, so
+		// these would all become the same identifier.
+		"lone high surrogate":    `[{"type":"x","actions":["read"],"identifier":"a\ud800"}]`,
+		"other lone surrogate":   `[{"type":"x","actions":["read"],"identifier":"a\udbff"}]`,
+		"escaped U+FFFD":         `[{"type":"x","actions":["read"],"identifier":"a\ufffd"}]`,
+		"literal U+FFFD":         "[{\"type\":\"x\",\"actions\":[\"read\"],\"identifier\":\"a\uFFFD\"}]",
+		"surrogate in type":      `[{"type":"x\udc00","actions":["read"],"identifier":"a"}]`,
+		"surrogate in action":    `[{"type":"x","actions":["read\ud800"],"identifier":"a"}]`,
+		"surrogate in locations": `[{"type":"x","actions":["read"],"identifier":"a","locations":["\ud800"]}]`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			d, oerr := Parse(raw)

@@ -64,19 +64,23 @@ func (h *Handler) dispatch(w http.ResponseWriter, r *http.Request, authReq stora
 	ctx := r.Context()
 	prompt, _ := oauth2.ParsePrompt(authReq.Prompt)
 
+	// id_token_hint (OIDC Core 1.0 §3.1.2.1): the request is for the
+	// End-User the hint names. If anyone else authenticated, from a session
+	// or by logging in, nothing is issued: login_required.
+	if want := authReq.AuthContext.RequiredSubject; want != "" {
+		if sub, err := tokens.GenSubject(authReq.Claims.UserID, authReq.ConnectorID); err != nil || sub != want {
+			h.Logger.InfoContext(ctx, "login by a user other than the id_token_hint user refused", "client_id", authReq.ClientID)
+			h.auditLoginFailure(ctx, authReq, audit.ReasonAccessDenied)
+			h.redirectWithError(w, r, &authReq, oauth2.LoginRequired, "The authenticated user is not the user named by id_token_hint.")
+			return
+		}
+	}
+
 	// Authentication requirements (RFC 9470 step-up): before anything is
 	// issued the established context must meet max_age and acr_values, by
 	// Dex's MFA if that can, or the request fails.
 	stepUp := false
 	if h.AuthContext.Strict(authReq) {
-		if want := authReq.AuthContext.RequiredSubject; want != "" {
-			if sub, err := tokens.GenSubject(authReq.Claims.UserID, authReq.ConnectorID); err != nil || sub != want {
-				h.Logger.InfoContext(ctx, "step-up login by another user refused", "client_id", authReq.ClientID)
-				h.auditLoginFailure(ctx, authReq, audit.ReasonAccessDenied)
-				h.redirectWithError(w, r, &authReq, oauth2.LoginRequired, "The authenticated user is not the user named by id_token_hint.")
-				return
-			}
-		}
 		if reqs := authctx.RequirementsOf(authReq); reqs.Any() {
 			switch h.AuthContext.Check(reqs, authReq.AuthContext, h.stepUpMFA(ctx, authReq), authReq.MFAValidated) {
 			case authctx.Met:

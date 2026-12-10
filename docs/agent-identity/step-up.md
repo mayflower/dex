@@ -65,8 +65,14 @@ Validation at startup rejects all of the following:
 - an MFA section without configured authenticators, or an MFA chain that
   names an unknown authenticator.
 
-A connector without an entry establishes no context. Its logins still have an
-`auth_time`, but that time is no evidence of a fresh authentication.
+A connector without an entry establishes no `acr` or `amr`. When it is a
+password connector, Dex still checked the user's credentials itself, so the
+login's time is evidence: tokens state it as `auth_time`. Any other login
+without an entry (a callback or SAML connector, an upstream login without a
+verified `auth_time`, a Kerberos login) evidences nothing. Its tokens then
+carry no `auth_time` at all, except the ID token of a request with `max_age`
+(see [Tokens](#tokens)). Meeting a requirement in strict mode still needs an
+entry.
 
 ### Evidence
 
@@ -96,9 +102,10 @@ second callback) is refused instead of inheriting the first one's MFA.
 
 | Parameter | Meaning |
 | --- | --- |
-| `max_age` | The authentication may be at most this many seconds old when Dex verifies it. Time the request then spends at Dex (MFA, consent) does not count. |
+| `max_age` | The authentication may be at most this many seconds old when Dex verifies it. Time the request then spends at Dex (MFA, consent) does not count. A non-negative decimal integer; anything else (`-1`, `+5`, `1e3`) is `invalid_request`. Values above 2147483647 (about 68 years) ask for nothing more and are lowered to it, which every storage backend holds. |
 | `acr_values` | Space-separated. The established `acr` must be one of these values. There is no ordering: Dex compares values exactly. |
-| `id_token_hint` | With requirements, the step-up is for this user. If anyone else logs in, the request fails with `login_required`. |
+| `id_token_hint` | The request is for this user (OIDC Core 1.0 §3.1.2.1, errata set 2), with or without requirements, sessions or not. If anyone else is authenticated, by a session or by logging in, the request fails with `login_required`. The hint must be a token Dex signed; it may have expired. Otherwise the request fails with `invalid_request`. |
+| `prompt` | `none`: Dex shows no page, neither a login form nor the connector selection; if no session can authenticate the user silently, `login_required`, also with sessions disabled. `login`: Dex does not reuse its session, and forwards `prompt=login` to an upstream OIDC provider (see [Upstream providers](#upstream-providers)). |
 
 ### Strict and legacy
 
@@ -126,19 +133,26 @@ requirement, so any requirement fails.
 | An `acr_values` value that is not configured | `unmet_authentication_requirements` |
 | The chosen connector cannot meet the requirements, even with MFA | `unmet_authentication_requirements`, before the login |
 | A session that is too old, or that cannot evidence the requirements | the user logs in again; with `prompt=none`, `login_required` |
+| A session whose connector cannot meet the requirements, even with MFA | the connector selection instead of that connector, so the user can pick one that can; with `prompt=none`, `login_required` |
 | The login meets `max_age` but not `acr_values`, and `mfa.acr` is acceptable | Dex runs MFA (the client's chain, else `defaultMFAChain`, else `mfa.chain`); with `prompt=none`, `login_required` |
 | After the login and any MFA, still unmet (stale upstream `auth_time`, unmapped `acr`, no applicable factor, factor enrolled in this request) | `unmet_authentication_requirements` |
-| Someone other than the `id_token_hint` user logged in | `login_required` |
+| Someone other than the `id_token_hint` user logged in (any request with a hint) | `login_required` |
 
 Errors are returned to the client's redirect URI (OIDC Core 3.1.2.6, OpenID
-Connect Unmet Authentication Requirements 1.0).
+Connect Unmet Authentication Requirements 1.0), with `state` and `iss`, in
+the query or, for response types answered in the fragment, in the fragment.
 
 ## Upstream providers
 
-For a connector with `upstream` evidence, Dex forwards `max_age` unchanged.
-Of the requested `acr_values` it forwards the upstream values that map to an
-acceptable one; they replace the connector's static `acrValues`. Forwarding
-proves nothing. Dex checks what the upstream returns.
+An OIDC connector forwards a request's `max_age` unchanged and its
+`prompt=login`, with or without configuration (OIDC Core 1.0 §3.1.2.1).
+The upstream then authenticates the user again, or recently enough, instead
+of answering from its own session. With offline access the connector's
+`promptType` is sent along, except `none`, which cannot be combined with
+`login`. For a connector with `upstream` evidence, Dex also forwards the
+upstream `acr_values` that map to an acceptable requested value; they
+replace the connector's static `acrValues`. Forwarding proves nothing. Dex
+checks what the upstream returns.
 
 ## Tokens
 
@@ -146,17 +160,33 @@ The established context appears wherever Dex states an authentication:
 
 | Token | `auth_time` | `acr`, `amr` |
 | --- | --- | --- |
-| ID token (code, implicit, hybrid, refresh) | yes | yes |
-| RFC 9068 access token for a resource | yes | yes |
-| Introspection (access and refresh tokens) | yes | yes (RFC 9470 §6.2) |
-| ID-JAG ([id-jag.md](id-jag.md)) | yes | yes |
+| ID token (code, implicit, hybrid, refresh) | when evidenced; also, without evidence, for a request with `max_age` | yes |
+| Access token (RFC 9068 for a resource, and Dex's own) | when evidenced | yes |
+| Introspection (access and refresh tokens) | when evidenced | yes (RFC 9470 §6.2) |
+| ID-JAG ([id-jag.md](id-jag.md)) | as in the subject token | yes |
+
+`auth_time` is evidenced by a credential check Dex made (configured or
+not), a verified upstream `auth_time`, a session login that the strict
+profile accepts, or Dex's MFA with `mfa.acr` configured. A login without
+evidence has no `auth_time` in its access tokens, at introspection, or in
+its refresh token's stored context, so a resource that checks only
+`max_age` never takes an old upstream single sign-on for a fresh
+authentication. OIDC Core 1.0 §2
+requires an `auth_time` in the ID token when the request had `max_age`.
+In strict mode such a request is only met with evidence. On the legacy path
+(no `authenticationContext`, no `resource`), `max_age` is compared with the
+last login, and the ID token states the time of the Dex login, as Dex
+always did. Dex forwards that `max_age` to an upstream OIDC provider.
+Resources should not take `auth_time` from ID tokens.
 
 The other flows treat the context as follows:
 
 - **Refresh** reissues the context of the login that granted the token,
-  including its `auth_time`. A refresh is not an authentication, so tokens do
-  not become fresher by refreshing. Once `max_age` has passed, the resource
-  challenges again.
+  including its `auth_time` when that was evidenced. A refresh is not an
+  authentication, so tokens do not become fresher by refreshing. Once
+  `max_age` has passed, the resource challenges again. A refreshed ID token
+  states no unevidenced `auth_time`, not even when the original did for
+  `max_age`: the refresh token stores only evidence.
 - **Token exchange and delegation** ([token-exchange.md](token-exchange.md),
   [delegation.md](delegation.md)) keep the subject token's context.
 - **ID-JAG issuance** carries the subject's context, from the ID token or
@@ -213,10 +243,13 @@ Every backend stores it: SQL (SQLite, Postgres, MySQL), ent (SQLite,
 Postgres, MySQL), etcd, Kubernetes CRDs and memory. The SQL migration adds
 nullable columns.
 
-Refresh tokens issued before the upgrade have no stored context. They keep
-the earlier behavior (`auth_time` from the last login, no `acr`) until they
-are replaced. A stored context that cannot be read never claims more than
-it can vouch for. The SQL, etcd and Kubernetes backends fail the read. With
+Refresh tokens issued before the upgrade have no stored context. They
+reissue no `auth_time` and no `acr`: the user's last login, which Dex used
+before, may be a later login and need not be an authentication. A stored
+context records whether its `auth_time` is evidence. One written before Dex
+recorded that keeps its `acr` and `amr` but reissues no `auth_time`, until
+the token is replaced by a new login. A stored context that cannot be read
+never claims more than it can vouch for. The SQL, etcd and Kubernetes backends fail the read. With
 ent, an authorization request carries a requirement that no login can meet,
 and a refresh token reissues neither `auth_time` nor `acr`.
 
@@ -235,5 +268,10 @@ and a refresh token reissues neither `auth_time` nor `acr`.
   before they need it.
 - An `upstream` connector is only as trustworthy as its connection to the
   upstream. Do not combine it with `insecureSkipVerify`.
-- On a deployment with `authenticationContext`, Dex forwards a request's
-  `max_age` to `upstream` connectors even without `acr_values`.
+- Dex forwards a request's `max_age` and `prompt=login` to every OIDC
+  connector, configured or not, even without `acr_values`.
+- An ID token's `auth_time` is evidence except on the legacy path with
+  `max_age`, where OIDC requires one and Dex states its login time. An
+  ID-JAG issued from such an ID token carries that time. Resources and
+  other authorization servers that need evidence should use a deployment
+  with `authenticationContext` or a `resource` request.

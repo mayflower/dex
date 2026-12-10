@@ -109,49 +109,60 @@ func (h *Handler) handleAuthorization(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	authReq, hintSubject, err := h.parseAuthorizationRequest(r)
+	if err != nil {
+		h.Logger.ErrorContext(r.Context(), "failed to parse authorization request", "err", err)
+
+		h.auditAuthorizeRejected(r.Context(), r, err)
+		switch authErr := err.(type) {
+		case *redirectedAuthErr:
+			authErr.Handler().ServeHTTP(w, r)
+		case *displayedAuthErr:
+			h.renderError(r, w, authErr.Status, err.Error())
+		default:
+			panic("unsupported error type")
+		}
+		return
+	}
+	prompt, err := oauth2.ParsePrompt(authReq.Prompt)
+	if err != nil {
+		// Server error because authReq was validated before saving it to database.
+		h.redirectWithError(w, r, authReq, oauth2.ServerError, "Invalid authentication request")
+		return
+	}
+
 	// Skip connector selection if a valid session exists, unless prompt=select_account or alwaysShowLogin.
-	if h.Sessions.Enabled() {
-		authReq, _, err := h.parseAuthorizationRequest(r)
-		if err != nil {
-			h.Logger.ErrorContext(r.Context(), "failed to parse authorization request", "err", err)
-
-			h.auditAuthorizeRejected(r.Context(), r, err)
-			switch authErr := err.(type) {
-			case *redirectedAuthErr:
-				authErr.Handler().ServeHTTP(w, r)
-			case *displayedAuthErr:
-				h.renderError(r, w, authErr.Status, err.Error())
-			default:
-				panic("unsupported error type")
-			}
-			return
-		}
-		prompt, err := oauth2.ParsePrompt(authReq.Prompt)
-		if err != nil {
-			// Server error because authReq was validated before saving it to database.
-			h.redirectWithError(w, r, authReq, oauth2.ServerError, "Invalid authentication request")
-			return
-		}
-
-		// Invalid prompts will be validated and properly redirected later
-		if !h.AlwaysShowLogin && !prompt.SelectAccount() {
-			session := h.Sessions.ValidSession(ctx, w, r)
-			if session != nil {
-				for _, c := range connectors {
-					if c.ID != session.ConnectorID {
-						continue
-					}
-					connURL.Path = h.IssuerURL.AbsPath("/auth", url.PathEscape(session.ConnectorID))
-					http.Redirect(w, r, connURL.String(), http.StatusFound)
-					return
+	// Invalid prompts will be validated and properly redirected later
+	if h.Sessions.Enabled() && !h.AlwaysShowLogin && !prompt.SelectAccount() {
+		// A session of another user than the id_token_hint names is no
+		// reason to pick its connector either.
+		if session := h.Sessions.ValidSession(ctx, w, r); session != nil && (hintSubject == "" || sessionMatchesHint(session, hintSubject)) {
+			for _, c := range connectors {
+				if c.ID != session.ConnectorID {
+					continue
 				}
+				// The session's connector only if a login through it can
+				// meet the request's requirements; otherwise the user
+				// picks a connector that can (RFC 9470 step-up).
+				conn, err := h.Connectors.Get(ctx, c.ID)
+				if err != nil {
+					h.Logger.ErrorContext(ctx, "failed to get connector", "connector_id", c.ID, "err", err)
+					break
+				}
+				if !h.connectorCapable(ctx, *authReq, c.ID, conn.Connector) {
+					break
+				}
+				connURL.Path = h.IssuerURL.AbsPath("/auth", url.PathEscape(session.ConnectorID))
+				http.Redirect(w, r, connURL.String(), http.StatusFound)
+				return
 			}
 		}
-		if prompt.None() {
-			// Cannot authenticate silently with prompt=none.
-			h.redirectWithError(w, r, authReq, oauth2.LoginRequired, "id_token_hint does not match authenticated user")
-			return
-		}
+	}
+	if prompt.None() {
+		// The connector selection page is UI, which prompt=none forbids
+		// (OIDC Core 1.0 §3.1.2.1), sessions or not.
+		h.redirectWithError(w, r, authReq, oauth2.LoginRequired, "User not authenticated")
+		return
 	}
 
 	connectorInfos := make([]templates.ConnectorInfo, 0, len(connectors))

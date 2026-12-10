@@ -495,7 +495,7 @@ func (g *idJAG) refreshSubject(ctx context.Context, req *Request, client storage
 		sub: sub, userID: rt.Claims.UserID, connectorID: rt.ConnectorID, issuedAt: rt.CreatedAt,
 		email: email, emailVerified: emailVerified, dpopJKT: rt.DPoPJKT,
 	}
-	if authTime, acr, amr := refreshAuthContext(*rt, &ui); !authTime.IsZero() {
+	if authTime, acr, amr := refreshAuthContext(*rt); !authTime.IsZero() {
 		s.authTime, s.acr, s.amr = authTime.Unix(), acr, amr
 	}
 	if slices.Contains(rt.Scopes, tokens.ScopeProfile) {

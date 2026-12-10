@@ -253,7 +253,6 @@ func ExchangeAuthCode(ctx context.Context, s storage.Storage, conns *connectors.
 		Scopes:        authCode.Scopes,
 		ConnectorID:   authCode.ConnectorID,
 		Nonce:         authCode.Nonce,
-		AuthTime:      authCode.AuthTime,
 		ACR:           authCode.AuthContext.ACR,
 		AMR:           authCode.AuthContext.AMR,
 		ConnectorData: authCode.ConnectorData,
@@ -268,6 +267,13 @@ func ExchangeAuthCode(ctx context.Context, s storage.Storage, conns *connectors.
 
 		ClientSource: authCode.ClientSource,
 		DPoPJKT:      proofJKT,
+	}
+	// The code's auth_time is evidence only if its context says so;
+	// otherwise only the ID token states it (see tokens.Authorization).
+	if authCode.AuthContext.Evidenced {
+		auth.AuthTime = authCode.AuthTime
+	} else {
+		auth.IDTokenAuthTime = authCode.AuthTime
 	}
 
 	// A refresh token is only issued when the connector supports it, the grant

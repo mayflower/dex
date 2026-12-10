@@ -110,9 +110,21 @@ func Parse(raw string) ([]Detail, *oauth2.Error) {
 		if r.Locations != nil {
 			d.Locations = slices.Clone(*r.Locations)
 		}
+		if replaced(d) {
+			return nil, Invalid("authorization_details[%d] contains U+FFFD or an invalid escape.", i)
+		}
 		details = append(details, d)
 	}
 	return details, nil
+}
+
+// replaced reports whether a string member of d contains U+FFFD. encoding/json
+// decodes every unpaired surrogate escape (\ud800, \udbff, ...) to U+FFFD, so
+// different raw identifiers would become the same one; the replacement
+// character is refused instead, wherever it came from.
+func replaced(d Detail) bool {
+	has := func(s string) bool { return strings.ContainsRune(s, utf8.RuneError) }
+	return has(d.Type) || has(d.Identifier) || slices.ContainsFunc(d.Actions, has) || slices.ContainsFunc(d.Locations, has)
 }
 
 // checkShape walks the JSON tokens: one top-level array of objects, no

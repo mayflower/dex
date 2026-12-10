@@ -92,6 +92,9 @@ type AuthRequirements struct {
 	MaxAge int
 	// ACRValues are the upstream acr_values to request, in preference order.
 	ACRValues []string
+	// Login asks the provider to authenticate the user again (OIDC
+	// prompt=login) rather than answer from its own session.
+	Login bool
 }
 
 // AuthEvidence is the authentication context an upstream provider asserted

@@ -5,6 +5,7 @@ import (
 	"crypto"
 	"errors"
 	"fmt"
+	"math"
 	"net"
 	"net/http"
 	"net/url"
@@ -44,7 +45,7 @@ func newDisplayedErr(status int, format string, a ...interface{}) *displayedAuth
 	return &displayedAuthErr{status, fmt.Sprintf(format, a...)}
 }
 
-// redirectedAuthErr is an error reported back to the client by 302 redirect.
+// redirectedAuthErr is an error reported back to the client by redirect.
 type redirectedAuthErr struct {
 	State       string
 	RedirectURI string
@@ -52,6 +53,9 @@ type redirectedAuthErr struct {
 	Description string
 	// Issuer is returned as "iss" (RFC 9207).
 	Issuer string
+	// Fragment puts the error in the fragment: the response mode of the
+	// requested response types (see oauth2.FragmentResponse).
+	Fragment bool
 }
 
 func (err *redirectedAuthErr) Error() string { return err.Description }
@@ -59,44 +63,25 @@ func (err *redirectedAuthErr) Error() string { return err.Description }
 // Handler returns an http.Handler that redirects to the client with the error.
 func (err *redirectedAuthErr) Handler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		v := url.Values{}
-		// "state" is returned only if the client sent one (RFC 6749 section 4.1.2.1).
-		if err.State != "" {
-			v.Add("state", err.State)
-		}
-		v.Add("error", err.Type)
-		if err.Description != "" {
-			v.Add("error_description", err.Description)
-		}
-		// RFC 9207 §2: the issuer identifies the server in error responses
-		// too, so a client can detect a mix-up.
-		if err.Issuer != "" {
-			v.Add("iss", err.Issuer)
-		}
-
-		// Parse the redirect URI to ensure it's valid before redirecting.
-		u, parseErr := url.Parse(err.RedirectURI)
+		// "state" is returned only if the client sent one (RFC 6749 section
+		// 4.1.2.1); "iss" identifies the server in error responses too, so a
+		// client can detect a mix-up (RFC 9207 §2).
+		u, parseErr := oauth2.AuthorizationErrorURL(err.RedirectURI, err.Fragment, err.State, err.Issuer, err.Type, err.Description)
 		if parseErr != nil {
 			http.Error(w, "Invalid redirect URI", http.StatusBadRequest)
 			return
 		}
-
-		query := u.Query()
-		for key, values := range v {
-			for _, value := range values {
-				query.Add(key, value)
-			}
-		}
-		u.RawQuery = query.Encode()
-
-		http.Redirect(w, r, u.String(), http.StatusSeeOther)
+		http.Redirect(w, r, u, http.StatusSeeOther)
 	})
 }
 
-// redirectWithError redirects back to the client with an OAuth2 error response.
-// Used for prompt=none when login or consent is required.
+// redirectWithError redirects back to the client with an OAuth2 error
+// response, in the response mode of the request's response types.
 func (h *Handler) redirectWithError(w http.ResponseWriter, r *http.Request, authReq *storage.AuthRequest, errType, description string) {
-	err := &redirectedAuthErr{State: authReq.State, RedirectURI: authReq.RedirectURI, Type: errType, Description: description, Issuer: h.IssuerURL.String()}
+	err := &redirectedAuthErr{
+		State: authReq.State, RedirectURI: authReq.RedirectURI, Type: errType, Description: description,
+		Issuer: h.IssuerURL.String(), Fragment: oauth2.FragmentResponse(authReq.ResponseTypes),
+	}
 	err.Handler().ServeHTTP(w, r)
 }
 
@@ -258,7 +243,10 @@ func (h *Handler) parseAuthorizationRequest(r *http.Request) (*storage.AuthReque
 
 	// From here on out, we want to redirect back to the client with an error.
 	newredirectedAuthErr := func(typ, format string, a ...interface{}) *redirectedAuthErr {
-		return &redirectedAuthErr{State: state, RedirectURI: redirectURI, Type: typ, Description: fmt.Sprintf(format, a...), Issuer: h.IssuerURL.String()}
+		return &redirectedAuthErr{
+			State: state, RedirectURI: redirectURI, Type: typ, Description: fmt.Sprintf(format, a...),
+			Issuer: h.IssuerURL.String(), Fragment: oauth2.FragmentResponse(responseTypes),
+		}
 	}
 
 	if connectorID != "" {
@@ -463,10 +451,11 @@ func (h *Handler) parseAuthorizationRequest(r *http.Request) (*storage.AuthReque
 
 	// Parse max_age: -1 means not specified.
 	maxAge := -1
-	if maxAgeStr := q.Get("max_age"); maxAgeStr != "" {
-		v, err := strconv.Atoi(maxAgeStr)
-		if err != nil || v < 0 {
-			return nil, "", newredirectedAuthErr(oauth2.InvalidRequest, "Invalid max_age value %q", maxAgeStr)
+	// A parameter without a value counts as omitted (RFC 6749 §3.1).
+	if q.Get("max_age") != "" {
+		v, ok := parseMaxAge(q.Get("max_age"))
+		if !ok {
+			return nil, "", newredirectedAuthErr(oauth2.InvalidRequest, "Invalid max_age value %q", q.Get("max_age"))
 		}
 		maxAge = v
 	}
@@ -488,18 +477,22 @@ func (h *Handler) parseAuthorizationRequest(r *http.Request) (*storage.AuthReque
 	// OIDC prompt=consent implies force approval.
 	forceApproval := q.Get("approval_prompt") == "force" || prompt.Consent()
 
-	// Validate id_token_hint if provided (OIDC Core 1.0 §3.1.2.1).
+	// Validate id_token_hint if provided (OIDC Core 1.0 §3.1.2.1). The
+	// request is then for that End-User only: if anyone else is or becomes
+	// authenticated, the request fails with login_required (see dispatch).
 	var idTokenHintSubject string
 	if hint := q.Get("id_token_hint"); hint != "" {
 		idToken, err := h.validateIDTokenHint(ctx, hint)
 		if err != nil {
+			if _, kerr := h.Signer.ValidationKeys(ctx); kerr != nil {
+				// The keys could not be read: no verdict on the hint.
+				h.Logger.ErrorContext(ctx, "failed to get keys to verify id_token_hint", "err", kerr)
+				return nil, "", newredirectedAuthErr(oauth2.ServerError, "Internal server error.")
+			}
 			return nil, "", newredirectedAuthErr(oauth2.InvalidRequest, "Invalid id_token_hint.")
 		}
 		idTokenHintSubject = idToken.Subject
-		if strict && (maxAge >= 0 || len(authContext.RequestedACR) > 0) {
-			// A step-up for one user: nobody else may complete it.
-			authContext.RequiredSubject = idToken.Subject
-		}
+		authContext.RequiredSubject = idToken.Subject
 	}
 
 	return &storage.AuthRequest{
@@ -525,6 +518,29 @@ func (h *Handler) parseAuthorizationRequest(r *http.Request) (*storage.AuthReque
 		},
 		HMACKey: storage.NewHMACKey(crypto.SHA256),
 	}, idTokenHintSubject, nil
+}
+
+// MaxAgeLimit is the largest max_age Dex keeps, in seconds (about 68
+// years). A larger value asks for nothing more, so it is lowered to this
+// limit, which every storage backend holds and which converts to a
+// time.Duration without overflow.
+const MaxAgeLimit = math.MaxInt32
+
+// parseMaxAge reads max_age (OIDC Core 1.0 §3.1.2.1): a non-negative
+// number of seconds, in decimal digits only. Values above MaxAgeLimit are
+// lowered to it.
+func parseMaxAge(raw string) (int, bool) {
+	if raw == "" || strings.Trim(raw, "0123456789") != "" {
+		return 0, false
+	}
+	v, err := strconv.ParseInt(raw, 10, 32)
+	if errors.Is(err, strconv.ErrRange) {
+		return MaxAgeLimit, true
+	}
+	if err != nil {
+		return 0, false
+	}
+	return int(v), true
 }
 
 // validateResourceRequest checks an authorization request for an API resource

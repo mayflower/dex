@@ -485,6 +485,7 @@ func (c *oidcConnector) LoginURL(s connector.Scopes, callbackURL, state string) 
 	var connectorData []byte
 
 	acrValues := c.acrValues
+	login := false
 	if req := s.Authentication; req != nil {
 		// Step-up requirements of the downstream request replace the
 		// configured acr_values; the server verifies what comes back.
@@ -494,12 +495,29 @@ func (c *oidcConnector) LoginURL(s connector.Scopes, callbackURL, state string) 
 		if req.MaxAge >= 0 {
 			opts = append(opts, oauth2.SetAuthURLParam("max_age", strconv.Itoa(req.MaxAge)))
 		}
+		login = req.Login
 	}
 	if len(acrValues) > 0 {
 		opts = append(opts, oauth2.SetAuthURLParam("acr_values", strings.Join(acrValues, " ")))
 	}
 
-	if s.OfflineAccess {
+	switch {
+	case login:
+		// The downstream request asked for a new authentication
+		// (prompt=login): the upstream must not answer from its session.
+		// The configured prompt still applies with offline access, except
+		// none, which cannot be combined with login.
+		prompt := []string{"login"}
+		if s.OfflineAccess {
+			opts = append(opts, oauth2.AccessTypeOffline)
+			for _, p := range strings.Fields(c.promptType) {
+				if p != "login" && p != "none" {
+					prompt = append(prompt, p)
+				}
+			}
+		}
+		opts = append(opts, oauth2.SetAuthURLParam("prompt", strings.Join(prompt, " ")))
+	case s.OfflineAccess:
 		opts = append(opts, oauth2.AccessTypeOffline, oauth2.SetAuthURLParam("prompt", c.promptType))
 	}
 

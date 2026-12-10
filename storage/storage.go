@@ -466,9 +466,11 @@ type AuthRequest struct {
 	// -1 means not specified.
 	MaxAge int
 
-	// AuthTime is when the user last actively authenticated (entered credentials).
-	// Set during finalizeLogin (= now) or trySessionLogin (= UserIdentity.LastLogin).
-	// Used in ID token as "auth_time" claim.
+	// AuthTime is the time of the login: set during finalizeLogin (= now, or
+	// a verified upstream auth_time) or trySessionLogin (= the session's
+	// authentication, or UserIdentity.LastLogin). Tokens state it as
+	// "auth_time" only if AuthContext.Evidenced, or in the ID token of a
+	// request with max_age (see authflow.statedAuthTime).
 	AuthTime time.Time
 
 	Expiry time.Time
@@ -563,8 +565,10 @@ type AuthCode struct {
 	// had no browser session behind it.
 	SessionID string
 
-	// AuthTime is when the user last actively authenticated.
-	// Carried over from AuthRequest to include in ID tokens.
+	// AuthTime is the auth_time the tokens state: evidence of when the user
+	// authenticated if AuthContext.Evidenced, stated in every token;
+	// otherwise the login time of a request with max_age, stated in the ID
+	// token only. Zero when no token states one.
 	AuthTime time.Time
 
 	// PKCE CodeChallenge and CodeChallengeMethod

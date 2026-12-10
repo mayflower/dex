@@ -115,6 +115,9 @@ func (i *Issuer) SignAccessToken(ctx context.Context, auth Authorization) (strin
 // an ID-JAG policy: ID tokens signed before this marker existed carry no typ
 // and are refused as well.
 func (i *Issuer) SignIDToken(ctx context.Context, auth Authorization, accessToken, code string) (string, time.Time, error) {
+	if auth.AuthTime.IsZero() {
+		auth.AuthTime = auth.IDTokenAuthTime
+	}
 	return i.signToken(ctx, auth, accessToken, code, TypeIDToken, auth.DPoPJKT)
 }
 

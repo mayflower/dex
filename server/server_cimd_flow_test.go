@@ -316,9 +316,16 @@ func TestCIMDAuthorizationRejections(t *testing.T) {
 			loc, err := url.Parse(resp.Header.Get("Location"))
 			require.NoError(t, err)
 			require.Equal(t, "client.example", loc.Host)
-			require.Equal(t, tc.want, loc.Query().Get("error"), loc.Query().Get("error_description"))
-			require.Equal(t, e.issuer, loc.Query().Get("iss"), "RFC 9207 in error responses")
-			require.Equal(t, "st", loc.Query().Get("state"))
+			params := loc.Query()
+			if loc.RawFragment != "" {
+				// An implicit response type answers in the fragment,
+				// errors included.
+				params, err = url.ParseQuery(loc.EscapedFragment())
+				require.NoError(t, err)
+			}
+			require.Equal(t, tc.want, params.Get("error"), params.Get("error_description"))
+			require.Equal(t, e.issuer, params.Get("iss"), "RFC 9207 in error responses")
+			require.Equal(t, "st", params.Get("state"))
 		})
 	}
 }

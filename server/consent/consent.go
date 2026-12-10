@@ -285,7 +285,7 @@ func (h *Handler) handleApproval(w http.ResponseWriter, r *http.Request) {
 			consentEvent.RequestedScopes = authReq.Scopes
 			consentEvent.RequestedDetailTypes = storage.DetailTypes(authReq.AuthorizationDetails)
 			h.Audit.Emit(ctx, consentEvent)
-			h.renderError(r, w, http.StatusInternalServerError, "Approval rejected.")
+			h.deny(w, r, authReq)
 			return
 		}
 		// Persist the approved scopes so a future request skips consent, then return
@@ -344,6 +344,31 @@ func (h *Handler) handleApproval(w http.ResponseWriter, r *http.Request) {
 		h.Audit.Emit(ctx, consentEvent)
 		http.Redirect(w, r, h.buildApprovedURL(authReq), http.StatusSeeOther)
 	}
+}
+
+// deny answers a denied consent: the authorization request ends, and the
+// client receives access_denied at its redirect URI (RFC 6749 §4.1.2.1 and
+// §4.2.2.1), with state and iss (RFC 9207), in the response mode of the
+// request. For the device flow that redirect URI is Dex's own device
+// callback. Only an out-of-band request, which has no client to redirect
+// to, gets an error page.
+func (h *Handler) deny(w http.ResponseWriter, r *http.Request, authReq storage.AuthRequest) {
+	ctx := r.Context()
+	if err := h.Storage.DeleteAuthRequest(ctx, authReq.ID); err != nil && err != storage.ErrNotFound {
+		h.Logger.ErrorContext(ctx, "failed to delete denied auth request", "err", err)
+	}
+	if authReq.RedirectURI == oauth2.RedirectURIOOB {
+		h.renderError(r, w, http.StatusForbidden, "Approval rejected.")
+		return
+	}
+	u, err := oauth2.AuthorizationErrorURL(authReq.RedirectURI, oauth2.FragmentResponse(authReq.ResponseTypes),
+		authReq.State, h.IssuerURL.String(), oauth2.AccessDenied, "The user denied the request.")
+	if err != nil {
+		h.Logger.ErrorContext(ctx, "invalid redirect URI on a denied auth request", "err", err)
+		h.renderError(r, w, http.StatusInternalServerError, "Invalid redirect URI.")
+		return
+	}
+	http.Redirect(w, r, u, http.StatusSeeOther)
 }
 
 // scopesCoveredByConsent checks whether the approved scopes cover all requested

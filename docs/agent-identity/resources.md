@@ -155,6 +155,15 @@ never covers a scope of the same name on another. Asking for more scope on the s
 Revoking a client's consent (`RevokeConsent`) removes both its identity and
 its resource consent.
 
+**Denied consent.** If the user denies the request, it ends, and the client
+receives `access_denied` at its redirect URI, with `state` and `iss`
+(RFC 6749 §4.1.2.1, RFC 9207), for resource and plain OpenID Connect
+requests alike. For the device flow that redirect URI is Dex's own
+`/device/callback`. Earlier versions showed an error page. Redirected errors
+use the request's response mode: the query for `response_type=code`, the
+fragment for response types that return a token from the authorization
+endpoint.
+
 **At the token endpoint:**
 
 - The code fixes the resource. `resource` may be omitted or repeat the
@@ -170,8 +179,9 @@ its resource consent.
   approved (and the connector supports refresh).
 
 The access token's `sub` is the user's subject, the same value as in the ID
-token. `auth_time` records the user's authentication; `acr` and `amr` its
-verified context, when one was established ([step-up.md](step-up.md)).
+token. `auth_time` records the user's authentication, when Dex can vouch for
+its time; `acr` and `amr` its verified context, when one was established
+([step-up.md](step-up.md#tokens)).
 
 ## Refresh tokens
 
@@ -251,7 +261,7 @@ Header `typ: at+jwt`, signed with Dex's signing keys. Claims:
 | `scope` | the granted resource scopes, space-separated |
 | `iat`, `exp` | lifetime from the resource, independent of the ID token lifetime |
 | `jti` | unique identifier |
-| `auth_time` | authorization code only: when the user authenticated |
+| `auth_time` | authorization code only: when the user authenticated, if evidenced ([step-up.md](step-up.md#tokens)) |
 | `acr`, `amr` | authorization code only: the verified authentication context class and methods ([step-up.md](step-up.md)) |
 | `cnf` | DPoP-bound tokens only: `{"jkt": "<key thumbprint>"}` ([dpop.md](dpop.md)) |
 

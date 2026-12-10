@@ -37,7 +37,9 @@ A detail grants some actions on one object of one resource:
 | anything else | Refused, including RFC 9396's `datatypes` and `privileges`: the profile defines no semantics for them. |
 
 The request parameter is a JSON array of 1 to 16 details, at most 8192 bytes
-of valid UTF-8, sent once. Member names must be spelled exactly as above,
+of valid UTF-8, sent once. No string member may contain U+FFFD, written or
+escaped: JSON decoding turns every unpaired surrogate escape (`\ud800`,
+`\udbff`, …) into it, so different raw identifiers would become the same one. Member names must be spelled exactly as above,
 with no case variants. The parameter must contain no duplicate members, no
 values nested deeper than the profile needs, and no trailing data. A request may name each
 `type`/`identifier` pair only once. Every violation is refused with

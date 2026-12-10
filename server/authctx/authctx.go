@@ -343,9 +343,12 @@ func (p *Policy) Upstream(connectorID string, r Requirements) *connector.AuthReq
 const UpstreamLatency = 5 * time.Second
 
 // Login is the context a connector login establishes, and its time. password
-// reports whether the connector verified credentials itself. Without
-// configured evidence the login time is now but not evidence of a fresh
-// authentication.
+// reports whether the connector verified credentials itself. A credential
+// check is always evidence of the time: Dex authenticated the user now. A
+// connector without an entry establishes no acr or amr, though, and Capable
+// still requires an entry to meet requirements. For any other login the
+// time is now, but it is not evidence of an authentication: tokens for
+// resources do not state it.
 func (p *Policy) Login(connectorID string, password bool, ev *connector.AuthEvidence, now time.Time) (storage.AuthContext, time.Time) {
 	cp, ok := p.connector(connectorID)
 	switch {
@@ -376,6 +379,8 @@ func (p *Policy) Login(connectorID string, password bool, ev *connector.AuthEvid
 		}
 		c.Age = max(now.Sub(ev.AuthTime)-UpstreamLatency, 0)
 		return c, ev.AuthTime
+	case password:
+		return storage.AuthContext{Evidenced: true}, now
 	}
 	return storage.AuthContext{}, now
 }

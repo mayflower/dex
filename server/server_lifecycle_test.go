@@ -118,7 +118,7 @@ func TestInteropAuthorizationLifecycle(t *testing.T) {
 	require.NoError(t, err)
 	page, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()
-	require.Equal(t, http.StatusForbidden, resp.StatusCode, string(page))
+	requireAccessDenied(t, resp, string(page))
 
 	// Offline: a resource server that validates the JWT locally accepts it
 	// until it expires; that is the documented residual lifetime.
@@ -163,12 +163,13 @@ func TestAuthorizationControlScopes(t *testing.T) {
 		resp, err := c.Get(cfg.AuthCodeURL("st", oauth2.S256ChallengeOption(oauth2.GenerateVerifier()), oauth2.SetAuthURLParam("connector_id", "mock")))
 		require.NoError(t, err)
 		resp.Body.Close()
-		if resp.StatusCode != http.StatusSeeOther {
-			require.Equal(t, http.StatusForbidden, resp.StatusCode)
-			return false
-		}
+		require.Equal(t, http.StatusSeeOther, resp.StatusCode)
 		loc, err := url.Parse(resp.Header.Get("Location"))
 		require.NoError(t, err)
+		if loc.Query().Get("error") != "" {
+			requireAccessDenied(t, resp, "")
+			return false
+		}
 		require.NotEmpty(t, loc.Query().Get("code"), loc.String())
 		return true
 	}
@@ -319,7 +320,11 @@ func TestAuthorizationControlDeviceRelease(t *testing.T) {
 	ctl = controlAPI(t, s, &api.AuthorizationTarget{Scope: storage.ControlUserClient, ConnectorId: "mock", Subject: mockUserID, ClientId: "tv"}, disable)
 	require.True(t, ctl.Disabled)
 	code, resp := start(t)
-	require.Equal(t, http.StatusForbidden, resp.StatusCode)
+	// The refusal goes to the device flow's client: Dex's own device
+	// callback, with access_denied and the user code as state.
+	require.True(t, strings.HasSuffix(resp.Request.URL.Path, "/device/callback"), resp.Request.URL.String())
+	require.Equal(t, "access_denied", resp.Request.URL.Query().Get("error"))
+	require.Equal(t, code.UserCode, resp.Request.URL.Query().Get("state"))
 	status, body = poll(code.DeviceCode)
 	require.Equal(t, http.StatusBadRequest, status, body)
 	require.Equal(t, "access_denied", body["error"])
@@ -411,7 +416,7 @@ func TestAuditAuthorizationControl(t *testing.T) {
 	resp, err := c.Get(conf.AuthCodeURL("st", oauth2.S256ChallengeOption(oauth2.GenerateVerifier()), oauth2.SetAuthURLParam("connector_id", "mock")))
 	require.NoError(t, err)
 	resp.Body.Close()
-	require.Equal(t, http.StatusForbidden, resp.StatusCode)
+	requireAccessDenied(t, resp, "")
 
 	token := log.only(t, "token")
 	last := token[len(token)-1]
@@ -583,4 +588,19 @@ func postFormTo(h http.Handler, issuer string, form url.Values) refreshResult {
 	var body map[string]any
 	_ = json.Unmarshal(rr.Body.Bytes(), &body)
 	return refreshResult{status: rr.Code, body: body}
+}
+
+// requireAccessDenied checks that an authorization request was refused with
+// an access_denied error response to the client (RFC 6749 §4.1.2.1), with
+// its state and the issuer (RFC 9207), instead of an error page.
+func requireAccessDenied(t *testing.T, resp *http.Response, msg string) {
+	t.Helper()
+	require.Equal(t, http.StatusSeeOther, resp.StatusCode, msg)
+	loc, err := url.Parse(resp.Header.Get("Location"))
+	require.NoError(t, err)
+	require.Equal(t, "client.example", loc.Host)
+	require.Equal(t, "access_denied", loc.Query().Get("error"))
+	require.Equal(t, "st", loc.Query().Get("state"))
+	require.NotEmpty(t, loc.Query().Get("iss"))
+	require.Empty(t, loc.Query().Get("code"))
 }

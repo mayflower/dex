@@ -21,6 +21,17 @@ type Authorization struct {
 	AuthTime      time.Time
 	ConnectorData []byte
 
+	// AuthTime above is when the end user authenticated, as far as Dex can
+	// vouch for it (mayflower/dex#17): every token states it as auth_time,
+	// and a refresh token created from this authorization keeps it. Zero
+	// when nothing evidences an authentication time.
+	//
+	// IDTokenAuthTime is the auth_time an ID token states when AuthTime is
+	// zero: the time of the Dex login, for a request with max_age, which
+	// OIDC Core 1.0 §2 requires ID tokens to answer with an auth_time.
+	// Access tokens and refresh tokens never carry it.
+	IDTokenAuthTime time.Time
+
 	// ACR and AMR are the verified authentication context class and
 	// methods (mayflower/dex#17), emitted as the acr and amr claims; empty
 	// when nothing is evidenced. A refresh token created from this
@@ -128,6 +139,8 @@ const AuthCodeLifetime = 30 * time.Minute
 
 // RefreshContext is the authentication context a refresh token keeps for
 // the authorization: refreshes reissue it instead of a later login time.
+// Evidenced marks a stored AuthTime as verified; a refresh reissues no
+// other (see grants.refreshAuthContext).
 func RefreshContext(auth Authorization) storage.AuthContext {
-	return storage.AuthContext{ACR: auth.ACR, AMR: auth.AMR, AuthTime: auth.AuthTime}
+	return storage.AuthContext{ACR: auth.ACR, AMR: auth.AMR, AuthTime: auth.AuthTime, Evidenced: !auth.AuthTime.IsZero()}
 }

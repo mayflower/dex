@@ -286,7 +286,7 @@ func TestIDJAGClientBindingAndSubjects(t *testing.T) {
 		require.Equal(t, "kilgore@kilgore.trout", c["email"])
 		require.Equal(t, "Kilgore Trout", c["name"])
 		require.NotContains(t, c, "groups", "the refresh token was not approved for groups")
-		require.NotZero(t, c["auth_time"], "the last login")
+		require.NotContains(t, c, "auth_time", "nothing evidenced the login; the last login is no auth_time")
 		require.NotContains(t, body, "refresh_token")
 
 		// Neither consumed nor rotated: the same token works again.

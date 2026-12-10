@@ -126,7 +126,7 @@ func TestInteropResourceAuthorizationCode(t *testing.T) {
 		require.Equal(t, "crm-app", claims.ClientID)
 		require.Equal(t, wantSub, claims.Subject)
 		require.Equal(t, "crm.read", claims.Scope)
-		require.NotZero(t, claims.AuthTime)
+		require.Zero(t, claims.AuthTime, "nothing evidences the mock connector's login time")
 		in := e.introspect(t, tok.AccessToken)
 		require.Equal(t, true, in["active"])
 		require.Equal(t, claims.ClientID, in["client_id"])

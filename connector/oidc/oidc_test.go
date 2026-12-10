@@ -1764,4 +1764,36 @@ func TestStepUp(t *testing.T) {
 	require.NoError(t, err)
 	require.False(t, u.Query().Has("max_age"))
 	require.Equal(t, "urn:idp:static", u.Query().Get("acr_values"))
+	require.False(t, u.Query().Has("prompt"))
+}
+
+// TestPromptLogin: a downstream prompt=login asks the upstream to
+// authenticate the user again. With offline access the configured prompt
+// still applies, except none, which cannot be combined with login.
+func TestPromptLogin(t *testing.T) {
+	testServer, err := setupServer(map[string]interface{}{"sub": "s"}, true)
+	require.NoError(t, err)
+	defer testServer.Close()
+	for name, tc := range map[string]struct {
+		promptType *string
+		scopes     connector.Scopes
+		want       string
+	}{
+		"login":                  {scopes: connector.Scopes{Authentication: &connector.AuthRequirements{MaxAge: -1, Login: true}}, want: "login"},
+		"no login":               {scopes: connector.Scopes{Authentication: &connector.AuthRequirements{MaxAge: 60}}, want: ""},
+		"login, offline":         {scopes: connector.Scopes{OfflineAccess: true, Authentication: &connector.AuthRequirements{MaxAge: -1, Login: true}}, want: "login consent"},
+		"login, offline, none":   {promptType: new("none"), scopes: connector.Scopes{OfflineAccess: true, Authentication: &connector.AuthRequirements{MaxAge: -1, Login: true}}, want: "login"},
+		"offline without login":  {scopes: connector.Scopes{OfflineAccess: true}, want: "consent"},
+		"offline, prompt preset": {promptType: new("select_account"), scopes: connector.Scopes{OfflineAccess: true}, want: "select_account"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			conn, err := newConnector(Config{Issuer: testServer.URL, ClientID: "c", ClientSecret: "s", RedirectURI: testServer.URL + "/callback", PromptType: tc.promptType})
+			require.NoError(t, err)
+			loginURL, _, err := conn.LoginURL(tc.scopes, testServer.URL+"/callback", "state")
+			require.NoError(t, err)
+			u, err := url.Parse(loginURL)
+			require.NoError(t, err)
+			require.Equal(t, tc.want, u.Query().Get("prompt"))
+		})
+	}
 }

@@ -6,6 +6,7 @@ package authflow
 // connectors).
 
 import (
+	"context"
 	"fmt"
 	"maps"
 	"net/http"
@@ -90,14 +91,11 @@ func (h *Handler) handleConnectorLogin(w http.ResponseWriter, r *http.Request) {
 	// A connector that cannot meet the request's authentication
 	// requirements fails now, with a protocol error, instead of after a
 	// login that could never suffice (RFC 9470 step-up).
-	if reqs := authctx.RequirementsOf(*authReq); h.AuthContext.Strict(*authReq) && reqs.Any() {
-		_, password := conn.Connector.(connector.PasswordConnector)
-		if !h.AuthContext.Capable(connID, password, h.stepUpMFA(ctx, *authReq), reqs) {
-			h.Logger.InfoContext(ctx, "connector cannot meet the authentication requirements", "connector_id", connID, "client_id", authReq.ClientID)
-			h.auditLoginFailure(ctx, *authReq, audit.ReasonUnmetAuthentication)
-			h.redirectWithError(w, r, authReq, oauth2.UnmetAuthenticationRequirements, "The selected login method cannot meet the authentication requirements.")
-			return
-		}
+	if !h.connectorCapable(ctx, *authReq, connID, conn.Connector) {
+		h.Logger.InfoContext(ctx, "connector cannot meet the authentication requirements", "connector_id", connID, "client_id", authReq.ClientID)
+		h.auditLoginFailure(ctx, *authReq, audit.ReasonUnmetAuthentication)
+		h.redirectWithError(w, r, authReq, oauth2.UnmetAuthenticationRequirements, "The selected login method cannot meet the authentication requirements.")
+		return
 	}
 
 	// Actually create the auth request
@@ -115,8 +113,14 @@ func (h *Handler) handleConnectorLogin(w http.ResponseWriter, r *http.Request) {
 		h.redirectWithError(w, r, authReq, oauth2.ServerError, "Invalid authentication request")
 		return
 	}
-	// handle prompt only if sessions are enabled
-	if h.Sessions.Enabled() {
+	if !h.Sessions.Enabled() {
+		// Without sessions nobody is authenticated yet, and prompt=none
+		// forbids any login page (OIDC Core 1.0 §3.1.2.1).
+		if prompt.None() {
+			h.redirectWithError(w, r, authReq, oauth2.LoginRequired, "User not authenticated")
+			return
+		}
+	} else {
 		// Retrieve the session once for use in both hint and prompt logic.
 		session := h.Sessions.ValidAuthSession(ctx, w, r, authReq)
 
@@ -125,6 +129,7 @@ func (h *Handler) handleConnectorLogin(w http.ResponseWriter, r *http.Request) {
 		if hintSubject != "" {
 			if !sessionMatchesHint(session, hintSubject) {
 				// Clear the session if the user is different from the hint.
+				// A login by that user instead is refused by the dispatcher.
 				session = nil
 			}
 			if session == nil && prompt.None() {
@@ -153,11 +158,7 @@ func (h *Handler) handleConnectorLogin(w http.ResponseWriter, r *http.Request) {
 	}
 
 	scopes := tokens.ParseScopes(authReq.Scopes)
-	if h.AuthContext.Strict(*authReq) {
-		// An upstream connector forwards max_age and the mapped acr_values;
-		// what comes back is verified in finalizeLogin and the dispatcher.
-		scopes.Authentication = h.AuthContext.Upstream(connID, authctx.RequirementsOf(*authReq))
-	}
+	scopes.Authentication = h.upstreamRequirements(*authReq, connID, prompt)
 
 	// Work out where the "Select another login method" link should go.
 	// Include prompt=select_account so that handleAuthorization skips
@@ -250,4 +251,37 @@ func (h *Handler) handleConnectorLogin(w http.ResponseWriter, r *http.Request) {
 	default:
 		h.renderError(r, w, http.StatusBadRequest, "Unsupported request method.")
 	}
+}
+
+// connectorCapable reports whether a login through the connector can meet
+// the request's authentication requirements at all (RFC 9470 step-up). Only
+// the strict profile has requirements a connector may be unable to meet.
+func (h *Handler) connectorCapable(ctx context.Context, authReq storage.AuthRequest, connID string, conn connector.Connector) bool {
+	reqs := authctx.RequirementsOf(authReq)
+	if !h.AuthContext.Strict(authReq) || !reqs.Any() {
+		return true
+	}
+	_, password := conn.(connector.PasswordConnector)
+	return h.AuthContext.Capable(connID, password, h.stepUpMFA(ctx, authReq), reqs)
+}
+
+// upstreamRequirements are what an upstream connector forwards to its
+// provider: prompt=login and max_age (OIDC Core 1.0 §3.1.2.1), so the
+// provider authenticates the user again or recently enough instead of
+// answering from its own session, and, in the strict profile, the mapped
+// acr_values. What comes back is verified in finalizeLogin and the
+// dispatcher; forwarding alone proves nothing. Nil when there is nothing to
+// forward.
+func (h *Handler) upstreamRequirements(authReq storage.AuthRequest, connID string, prompt oauth2.Prompt) *connector.AuthRequirements {
+	var out *connector.AuthRequirements
+	if h.AuthContext.Strict(authReq) {
+		out = h.AuthContext.Upstream(connID, authctx.RequirementsOf(authReq))
+	}
+	if out == nil && (authReq.MaxAge >= 0 || prompt.Login()) {
+		out = &connector.AuthRequirements{MaxAge: authReq.MaxAge}
+	}
+	if out != nil {
+		out.Login = prompt.Login()
+	}
+	return out
 }

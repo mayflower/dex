@@ -687,7 +687,7 @@ func TestStepUpIDJAG(t *testing.T) {
 	}, "", "")
 	require.NoError(t, err)
 	refresh := e.refreshToken("agent", func(rt *storage.RefreshToken) {
-		rt.AuthContext = storage.AuthContext{ACR: acrMFA, AMR: []string{"pwd", "otp"}, AuthTime: authTime}
+		rt.AuthContext = storage.AuthContext{ACR: acrMFA, AMR: []string{"pwd", "otp"}, AuthTime: authTime, Evidenced: true}
 	})
 	for subjectType, subject := range map[string]string{dexoauth2.TokenTypeID: idToken, dexoauth2.TokenTypeRefresh: refresh} {
 		code, body := e.post(idJAGForm("agent", "agent-secret", subject, subjectType, chatAS, []string{chatAPI}, "chat.read"))

@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 // Limits of the authorization details profile (RFC 9396) Dex implements.
@@ -74,12 +75,15 @@ func ValidAuthorizationDetailIdentifier(s string) bool {
 	return validDetailToken(s, MaxAuthorizationDetailIdentifierLength)
 }
 
+// validDetailToken also refuses U+FFFD: it is what JSON decoding makes of
+// invalid UTF-8 and unpaired surrogate escapes, so it would let different
+// raw values compare equal.
 func validDetailToken(s string, limit int) bool {
 	if s == "" || len(s) > limit {
 		return false
 	}
 	for _, c := range s {
-		if !unicode.IsPrint(c) || unicode.IsSpace(c) {
+		if !unicode.IsPrint(c) || unicode.IsSpace(c) || c == utf8.RuneError {
 			return false
 		}
 	}

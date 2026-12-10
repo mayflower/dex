@@ -354,8 +354,9 @@ func TestInteropMCPSDK(t *testing.T) {
 		calls := rs.calls.Load()
 		_, err = session.CallTool(ctx, &mcp.CallToolParams{Name: "whoami"})
 		require.Error(t, err)
-		// The refusal is an error page (403), no code and no redirect.
-		require.ErrorContains(t, err, `authorization refused: 403 "" code=""`)
+		// The refusal is an access_denied error response to the client
+		// (RFC 6749 §4.1.2.1), no code.
+		require.ErrorContains(t, err, `authorization refused: 303 "access_denied" code=""`)
 		require.Equal(t, calls, rs.calls.Load(), "the tool did not run")
 		require.Equal(t, int32(2), authorizations.Load())
 	})

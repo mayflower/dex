@@ -133,11 +133,18 @@ func TestLogin(t *testing.T) {
 	require.True(t, c.Evidenced)
 	require.Equal(t, now, at)
 
-	// Connectors without configuration, and no configuration at all.
+	// Connectors without configuration, and no configuration at all: an
+	// upstream login evidences nothing, Dex's own credential check only
+	// the time, with no acr or amr.
 	c, _ = p.Login("mock", false, &connector.AuthEvidence{AuthTime: now, ACR: "http://idp/acr/key"}, now)
 	require.True(t, c.IsZero())
-	c, _ = (*Policy)(nil).Login("local", true, nil, now)
-	require.True(t, c.IsZero())
+	c, at = (*Policy)(nil).Login("local", true, nil, now)
+	require.Equal(t, storage.AuthContext{Evidenced: true}, c)
+	require.Equal(t, now, at)
+	c, _ = p.Login("other-ldap", true, nil, now)
+	require.Equal(t, storage.AuthContext{Evidenced: true}, c)
+	c, _ = (*Policy)(nil).Login("local", false, nil, now)
+	require.True(t, c.IsZero(), "no credential check (SPNEGO, callback connectors)")
 }
 
 func TestSessionLogin(t *testing.T) {

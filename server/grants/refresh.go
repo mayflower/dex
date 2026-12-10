@@ -167,7 +167,7 @@ func (g *refresh) Authorize(ctx context.Context, req *Request, client storage.Cl
 
 	// A refresh reissues the authentication context of the login that
 	// granted the token; it is not a new authentication.
-	authTime, acr, amr := refreshAuthContext(*refreshToken, userIdent)
+	authTime, acr, amr := refreshAuthContext(*refreshToken)
 
 	// When sessions are enabled, downstream refresh is disconnected from the
 	// upstream provider: use the claims cached in UserIdentity at the last login
@@ -498,21 +498,19 @@ func upstreamRejected(err error) bool {
 
 // refreshAuthContext is the authentication context a refresh token carries:
 // the auth_time, acr and amr of the login that granted it
-// (mayflower/dex#17). A token from before Dex stored them has none; it
-// keeps the old behavior, the user's last login (when sessions recorded
-// one), without acr or amr.
-func refreshAuthContext(rt storage.RefreshToken, ui *storage.UserIdentity) (time.Time, string, []string) {
-	if len(rt.AuthContext.RequestedACR) > 0 {
+// (mayflower/dex#17). The auth_time only if it is evidence (Evidenced): a
+// token without one, from before Dex stored it or from a login nothing
+// evidenced, reissues no auth_time. The user's last login is no substitute:
+// it may be a later login, and need not be an authentication either.
+func refreshAuthContext(rt storage.RefreshToken) (time.Time, string, []string) {
+	c := rt.AuthContext
+	if len(c.RequestedACR) > 0 {
 		// A refresh token never stores requirements: this is the marker of
-		// a stored context that could not be read (ent). Claim nothing
-		// rather than a fresher last login.
+		// a stored context that could not be read (ent). Claim nothing.
 		return time.Time{}, "", nil
 	}
-	if c := rt.AuthContext; !c.AuthTime.IsZero() {
-		return c.AuthTime, c.ACR, c.AMR
+	if !c.Evidenced {
+		return time.Time{}, c.ACR, c.AMR
 	}
-	if ui != nil {
-		return ui.LastLogin, "", nil
-	}
-	return time.Time{}, "", nil
+	return c.AuthTime, c.ACR, c.AMR
 }

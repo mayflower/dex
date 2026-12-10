@@ -2,11 +2,13 @@ package authflow
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"time"
 
 	"github.com/dexidp/dex/connector"
 	"github.com/dexidp/dex/server/authctx"
+	"github.com/dexidp/dex/server/oauth2"
 	"github.com/dexidp/dex/storage"
 )
 
@@ -18,7 +20,10 @@ func (h *Handler) trySessionLogin(ctx context.Context, r *http.Request, w http.R
 // trySessionLoginWithSession completes the login from an existing session: a
 // direct session for the client, or, failing that, an SSO session shared by
 // another client. SSO sharing is unidirectional — a source sharing with a target
-// does not mean the target shares back. Returns false when no session applies.
+// does not mean the target shares back. Returns false when no session applies,
+// true once it has written the response: the continuation, or a server_error
+// to the client when storage fails (an outage is not a missing login, so it is
+// never answered with login_required).
 func (h *Handler) trySessionLoginWithSession(ctx context.Context, r *http.Request, w http.ResponseWriter, authReq *storage.AuthRequest, session *storage.AuthSession) bool {
 	if session == nil {
 		return false
@@ -50,7 +55,8 @@ func (h *Handler) trySessionLoginWithSession(ctx context.Context, r *http.Reques
 			return old, nil
 		}); err != nil {
 			h.Logger.ErrorContext(ctx, "session: failed to create SSO client state", "err", err)
-			return false
+			h.redirectWithError(w, r, authReq, oauth2.ServerError, "Internal server error.")
+			return true
 		}
 
 		h.Logger.DebugContext(ctx, "session: SSO login from sharing client",
@@ -60,9 +66,15 @@ func (h *Handler) trySessionLoginWithSession(ctx context.Context, r *http.Reques
 
 	// Load identity from storage (same path for direct and SSO login).
 	ui, err := h.Storage.GetUserIdentity(ctx, session.UserID, session.ConnectorID)
+	if errors.Is(err, storage.ErrNotFound) {
+		// The identity is gone: the session evidences no user.
+		h.Logger.InfoContext(ctx, "session: user identity not found", "user_id", session.UserID, "connector_id", session.ConnectorID)
+		return false
+	}
 	if err != nil {
 		h.Logger.ErrorContext(ctx, "session: failed to get user identity", "err", err)
-		return false
+		h.redirectWithError(w, r, authReq, oauth2.ServerError, "Internal server error.")
+		return true
 	}
 
 	login := sessionContext{authTime: ui.LastLogin}
@@ -143,7 +155,8 @@ func (h *Handler) finishSessionLogin(ctx context.Context, r *http.Request, w htt
 		return a, nil
 	}); err != nil {
 		h.Logger.ErrorContext(ctx, "session: failed to update auth request", "err", err)
-		return false
+		h.redirectWithError(w, r, authReq, oauth2.ServerError, "Internal server error.")
+		return true
 	}
 
 	// Update session activity.
@@ -161,7 +174,8 @@ func (h *Handler) finishSessionLogin(ctx context.Context, r *http.Request, w htt
 	updated, err := h.Storage.GetAuthRequest(ctx, authReq.ID)
 	if err != nil {
 		h.Logger.ErrorContext(ctx, "session: failed to get auth request", "err", err)
-		return false
+		h.redirectWithError(w, r, authReq, oauth2.ServerError, "Internal server error.")
+		return true
 	}
 	http.Redirect(w, r, h.buildContinueURL(updated), http.StatusSeeOther)
 	return true

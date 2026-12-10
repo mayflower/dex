@@ -51,7 +51,15 @@ func (h *Handler) writeResponse(w http.ResponseWriter, r *http.Request, authReq 
 			return
 		}
 		h.denyDevice(ctx, authReq)
-		h.renderError(r, w, http.StatusForbidden, "This authorization has been disabled.")
+		if authReq.RedirectURI == oauth2.RedirectURIOOB {
+			// No client to redirect to: the out-of-band page is Dex's own.
+			h.renderError(r, w, http.StatusForbidden, "This authorization has been disabled.")
+			return
+		}
+		// The redirect URI was verified when the request was parsed, so the
+		// refusal goes to the client (RFC 6749 §4.1.2.1); for the device
+		// flow that is Dex's own device callback.
+		h.redirectWithError(w, r, &authReq, oauth2.AccessDenied, "This authorization has been disabled.")
 		return
 	}
 
@@ -228,8 +236,10 @@ func (h *Handler) issueCode(ctx context.Context, w http.ResponseWriter, r *http.
 		RedirectURI:          authReq.RedirectURI,
 		ConnectorData:        authReq.ConnectorData,
 		PKCE:                 authReq.PKCE,
-		AuthTime:             authReq.AuthTime,
-		AuthContext:          authReq.AuthContext.Established(),
+		// The auth_time the tokens may state; AuthContext.Evidenced says
+		// whether it is verified (see statedAuthTime).
+		AuthTime:    statedAuthTime(authReq),
+		AuthContext: authReq.AuthContext.Established(),
 	}
 	// What is issued to a metadata client is recorded in shared storage, so
 	// that any replica can revoke it if the client's document later names
@@ -271,7 +281,7 @@ func (h *Handler) issueAccessToken(ctx context.Context, w http.ResponseWriter, r
 		Scopes:      authReq.Scopes,
 		ConnectorID: authReq.ConnectorID,
 		Nonce:       authReq.Nonce,
-		AuthTime:    authReq.AuthTime,
+		AuthTime:    verifiedAuthTime(authReq),
 		ACR:         authReq.AuthContext.ACR,
 		AMR:         authReq.AuthContext.AMR,
 		SessionID:   resp.sessionID,
@@ -298,10 +308,12 @@ func (h *Handler) issueIDToken(ctx context.Context, w http.ResponseWriter, r *ht
 		Scopes:      authReq.Scopes,
 		ConnectorID: authReq.ConnectorID,
 		Nonce:       authReq.Nonce,
-		AuthTime:    authReq.AuthTime,
+		AuthTime:    verifiedAuthTime(authReq),
 		ACR:         authReq.AuthContext.ACR,
 		AMR:         authReq.AuthContext.AMR,
 		SessionID:   resp.sessionID,
+
+		IDTokenAuthTime: statedAuthTime(authReq),
 	}, resp.accessToken, resp.code.ID)
 	if err != nil {
 		h.Logger.ErrorContext(r.Context(), "failed to create ID token", "err", err)
@@ -311,6 +323,29 @@ func (h *Handler) issueIDToken(ctx context.Context, w http.ResponseWriter, r *ht
 	resp.idToken = idToken
 	resp.idTokenExpiry = idTokenExpiry
 	return true
+}
+
+// verifiedAuthTime is the request's authentication time if it is evidenced
+// (storage.AuthContext.Evidenced): a credential check, a verified upstream
+// auth_time or MFA. Every token states it. Zero otherwise.
+func verifiedAuthTime(a storage.AuthRequest) time.Time {
+	if !a.AuthContext.Evidenced {
+		return time.Time{}
+	}
+	return a.AuthTime
+}
+
+// statedAuthTime is the auth_time an ID token states: the verified time, or,
+// for a request with max_age, which OIDC Core 1.0 §2 requires ID tokens to
+// answer with an auth_time, the time of the login, also without evidence.
+// That is the legacy path (authctx.Policy.Strict is false): max_age there
+// is compared with the last login. Zero otherwise: then no token states an
+// authentication time Dex cannot vouch for.
+func statedAuthTime(a storage.AuthRequest) time.Time {
+	if a.AuthContext.Evidenced || a.MaxAge >= 0 {
+		return a.AuthTime
+	}
+	return time.Time{}
 }
 
 // writeError writes an OAuth2 error response for the token-bearing flows.

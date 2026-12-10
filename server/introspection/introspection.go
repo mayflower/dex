@@ -360,8 +360,9 @@ func (h *Handler) introspectRefreshToken(ctx context.Context, token string) (*In
 		scope = strings.Join(refresh.Scopes, " ")
 	}
 
+	// Only a verified auth_time (see tokens.RefreshContext).
 	var authTime int64
-	if t := refresh.AuthContext.AuthTime; !t.IsZero() {
+	if t := refresh.AuthContext.AuthTime; refresh.AuthContext.Evidenced && !t.IsZero() {
 		authTime = t.Unix()
 	}
 	return &Introspection{

@@ -120,7 +120,7 @@ One check, `server/lifecycle.Checker`, runs on every path:
 
 | Path | Check | Issue time used |
 | --- | --- | --- |
-| Authorization response (`/auth`, all response types), before the auth request is consumed | new authority; a refused device flow ends with `access_denied` | — |
+| Authorization response (`/auth`, all response types), before the auth request is consumed | new authority; refused with `access_denied` to the client's redirect URI, with `state` and `iss` (RFC 6749 §4.1.2.1; an error page only for the out-of-band redirect URI); a refused device flow ends with `access_denied` | — |
 | Authorization code redemption (token endpoint, including the device poll that redeems the user's approval) | existing credential, before the code is consumed | code issue time |
 | Refresh | existing credential, before rotation | original grant time |
 | `client_credentials` | new authority; the client is the principal | — |

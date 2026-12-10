@@ -211,8 +211,8 @@ connector's `grantTypes` apply to the token's connector either way. Identity
 claims come from the stored identity of the last login, as the refresh grant
 issues them, and only for the scopes the token was approved for (`email`,
 `profile`, `groups`). `auth_time`, `acr` and `amr` are those of the login
-that granted the token ([step-up.md](step-up.md)); a token from before Dex
-stored them reports the last login and no `acr`.
+that granted the token ([step-up.md](step-up.md)), `auth_time` only if it
+was evidenced; a token from before Dex stored them reports neither.
 
 ## Issued ID-JAG
 

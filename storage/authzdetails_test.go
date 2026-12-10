@@ -71,3 +71,13 @@ func TestIDJAGTargetDetailTypesValidate(t *testing.T) {
 		require.Error(t, (&ClientAuthorization{IDJAG: p}).Validate(), name)
 	}
 }
+
+// TestDetailTokensRefuseReplacementCharacter: U+FFFD is what JSON decoding
+// makes of invalid UTF-8 and unpaired surrogate escapes, so it would let
+// different raw values compare equal.
+func TestDetailTokensRefuseReplacementCharacter(t *testing.T) {
+	require.True(t, ValidAuthorizationDetailIdentifier("task-\u00e9"))
+	require.False(t, ValidAuthorizationDetailIdentifier("task-\ufffd"))
+	require.False(t, ValidAuthorizationDetailType("https://tasks.example.com/\ufffd"))
+	require.False(t, ValidAuthorizationDetailAction("read\ufffd"))
+}
