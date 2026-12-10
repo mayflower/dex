@@ -11,7 +11,10 @@ which resources and scopes. The resource server's authorization server makes
 the final decision.
 
 This extends the upstream ID-JAG issuer (`server/grants/idjag.go`), which is
-still the only issuer. Implemented revision: **draft-06**.
+still the only issuer. Its design is upstream's
+[ID-JAG DEP](../enhancements/id-jag-2026-03-02%234600.md); this fork's
+extensions ([#9](https://github.com/mayflower/dex/issues/9)) build on it.
+Implemented revision: **draft-06**.
 
 ## Policy
 
@@ -317,7 +320,33 @@ Each request is one `token` event with action
 Subject tokens, issued ID-JAGs and client secrets are never logged
 ([audit.md](audit.md)).
 
+## Metrics
+
+The upstream issuer's Prometheus counters:
+
+| Metric | Labels | Counts |
+| --- | --- | --- |
+| `dex_id_jag_requests_total` | `result`: `issued`, `denied` (by policy), `rejected` (any other failure) | ID-JAG token exchange requests |
+| `dex_id_jag_policy_rejections_total` | `reason` | policy denials, by reason |
+| `dex_id_jag_scope_modifications_total` | none | issuances whose scopes the policy reduced |
+
+Upstream's `reason` values are `unknown_audience`, `client_has_no_policy`,
+`audience_not_allowed` and `no_scope_allowed`. This fork adds:
+
+| Reason | Cause |
+| --- | --- |
+| `resource_not_allowed` | a resource outside the target |
+| `resource_required` | no resource where the target requires one |
+| `dpop_unsupported_by_target` | a DPoP proof for a target without `dpop: true`, or under a legacy policy |
+| `authorization_details_not_allowed` | `authorization_details` that are malformed or that the target does not permit |
+
+The log lines `ID-JAG token exchange denied by policy` and `ID-JAG token
+exchange rejected` carry the same reason.
+
 ## Upgrading
+
+The ID-JAG-specific changes are below; [upgrading.md](upgrading.md)
+collects the behavior changes and storage notes of all features.
 
 - ID tokens now carry `typ: JWT`. ID tokens issued before the upgrade are no
   longer accepted as ID-JAG subjects.
@@ -332,9 +361,7 @@ Subject tokens, issued ID-JAGs and client secrets are never logged
   resource-bound token ([resources.md](resources.md)).
 - `authorization.idJAG` is stored in the client's authorization (JSON in every
   backend); no migration is needed. Earlier versions do not know the field:
-  a client with only that policy cannot obtain ID-JAGs from them, and on etcd
-  and Kubernetes they erase it when they update the client. See
-  [upgrading](README.md#status-and-limitations).
+  a client with only that policy cannot obtain ID-JAGs from them.
 
 ## Boundaries
 

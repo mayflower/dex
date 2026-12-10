@@ -235,6 +235,16 @@ Login and authorize events record `requested_acr_values` and the
 established `acr` ([audit.md](audit.md)). A refused login has reason
 `unmet_authentication_requirements`.
 
+## Errors
+
+All are returned to the client's redirect URI ([Outcomes](#outcomes)).
+
+| Error | Cause |
+| --- | --- |
+| `unmet_authentication_requirements` | an `acr_values` value that is not configured; a connector that cannot meet the requirements, even with MFA; requirements still unmet after the login and any MFA |
+| `login_required` | `prompt=none` and no session can meet the requirements silently; someone other than the `id_token_hint` user is authenticated |
+| `invalid_request` | a `max_age` that is not a non-negative decimal integer; an `id_token_hint` that Dex did not sign |
+
 ## Storage and upgrades
 
 The context is stored with the following objects:
@@ -257,6 +267,8 @@ the token is replaced by a new login. A stored context that cannot be read
 never claims more than it can vouch for. The SQL, etcd and Kubernetes backends fail the read. With
 ent, an authorization request carries a requirement that no login can meet,
 and a refresh token reissues neither `auth_time` nor `acr`.
+
+The upgrade notes of all features are in [upgrading.md](upgrading.md).
 
 ## Boundaries
 

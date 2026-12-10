@@ -48,6 +48,11 @@ resources:
         defaultScopes: [orders.read]
 ```
 
+The configuration file takes `accessTokenLifetime` as a duration string
+(`5m`). The gRPC API takes `Resource.access_token_lifetime_seconds`, an
+integer number of seconds (`300`); `0` uses the default, and the same range
+applies.
+
 Resources from the configuration file are read-only. Resources managed at
 runtime use the gRPC API: `CreateResource`, `GetResource`, `UpdateResource`
 (replaces the resource and its grants), `DeleteResource` and `ListResources`.
@@ -255,7 +260,7 @@ this way is refused with `invalid_grant` and deleted at its next use.
 Refresh tokens rotate on every refresh unless
 `expiry.refreshTokens.disableRotation` is set. **Public clients always
 rotate**, whatever `disableRotation` says. This covers registered public
-clients and public Client ID Metadata Document clients. The MCP
+clients and public [metadata clients](client-metadata.md). The MCP
 authorization specification requires rotation for public clients, and
 [RFC 9700 §4.14.2](https://www.rfc-editor.org/rfc/rfc9700.html#section-4.14.2)
 requires rotation or sender-constrained refresh tokens. DPoP-bound tokens of
@@ -304,9 +309,10 @@ would end long-lived, legitimate sessions in another.
 An authorization code is valid for **10 minutes**, the maximum
 [RFC 6749 §4.1.2](https://www.rfc-editor.org/rfc/rfc6749.html#section-4.1.2)
 recommends. Upstream Dex used 30 minutes. A code issued by an earlier version
-keeps its 30-minute expiry. While such codes exist, during the first 30
-minutes after an upgrade, an authorization control may treat a code that
-was issued before a revocation as issued after it.
+keeps its 30-minute expiry ([upgrading.md](upgrading.md)). While such codes
+exist, during the first 30 minutes after an upgrade, an authorization
+control may treat a code that was issued before a revocation as issued after
+it.
 
 Redemption checks everything that has no side effects first: the client, the
 redirection URI (`invalid_grant` on a mismatch, RFC 6749 §5.2), PKCE, the DPoP
@@ -338,7 +344,19 @@ client's grant was removed, or none of its scopes remain), the refresh would
 fail and the token is reported inactive.
 
 **Upgrade:** existing refresh tokens are stored without a resource. They keep
-their OIDC behavior and cannot be turned into resource grants.
+their OIDC behavior and cannot be turned into resource grants. The upgrade
+notes of all features are in [upgrading.md](upgrading.md).
+
+## Errors
+
+| Error | Cause |
+| --- | --- |
+| `invalid_target` | more than one `resource`, a malformed one, an unknown resource, no grant for the client and grant type (indistinguishable), a grant type that cannot issue resource-bound tokens, a resource other than the one a code or refresh token fixes, or a `resource` on a refresh token issued without one |
+| `invalid_scope` | no resource scope, a scope outside the client's grant or the stored approval, an identity scope as a resource scope, identity scopes without `openid` at `/auth`, a resource scope without `resource` |
+| `invalid_request` | at `/auth`: a `response_type` other than `code`, or PKCE missing or not `S256` |
+| `invalid_grant` | the client's grant no longer covers the approved scopes of a code, or no scope of a refresh token remains; a replaced or reused refresh token; a replayed code |
+| `access_denied` | the user denied consent |
+| `401 invalid_client` | a public client, missing or wrong credentials, or a deleted client refreshing |
 
 ## The token (RFC 9068)
 

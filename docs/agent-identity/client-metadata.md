@@ -7,8 +7,9 @@ Tracking: [mayflower/dex#1](https://github.com/mayflower/dex/issues/1) · Resolv
 A client identifier that is an `https` URL can name a JSON document with the
 client's metadata ([CIMD draft-03](https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03)).
 Clients such as MCP clients use it instead of registering with every
-authorization server. Dex resolves such clients when the operator enables
-them, and runs the authorization-code flow with S256 PKCE, API access
+authorization server. These docs call a client identified by such a
+document URL a **metadata client**. Dex resolves metadata clients when the
+operator enables them, and runs the authorization-code flow with S256 PKCE, API access
 ([resources](resources.md)), refresh and introspection for them without
 storing a client registration.
 
@@ -64,9 +65,9 @@ introspection permission, no resource policy and no connector restriction
 beyond the defaults. Operator configuration stays authoritative.
 
 Paths that only registered clients use resolve registered clients only:
-`post_logout_redirect_uri` at logout, back-channel logout, SSO sharing
-between clients, trusted peers and ID-JAG policies. A metadata client has
-none of these.
+back-channel logout, SSO sharing between clients, trusted peers and ID-JAG
+policies. A metadata client has none of these. Its
+`post_logout_redirect_uris` are honored at logout ([below](#consent)).
 
 ## Authorization flow
 
@@ -266,7 +267,7 @@ Dex sets it only in tests.
 
 ## Caching
 
-| Behaviour | Value | Source |
+| Behavior | Value | Source |
 | --- | --- | --- |
 | Valid document cached for `Cache-Control: max-age` less the response's `Age` | clamped to 1 minute … 24 hours | §6.2, RFC 9111 §4.2.3 |
 | `Cache-Control` | every field line is read; of repeated `max-age` directives the first counts | RFC 9111 §4.2.1 |
@@ -361,11 +362,43 @@ API revokes its tokens with an authorization control first
 ([lifecycle](lifecycle.md)), which introspection checks; removing a static
 client with such an ID from the configuration does not.
 
+## Errors
+
+| Error | Cause |
+| --- | --- |
+| `401 invalid_client` | the client is unknown, or its document fails terminally (rejection reasons below) |
+| `503 temporarily_unavailable` | the document failed transiently and no cached copy may be used; at `/auth` and consent a `503` page |
+| `400 unauthorized_client` | the grant type is not among the resolved grants (token endpoint, and `device_code` at the device authorization endpoint); at `/auth` a redirect when `authorization_code` is not among them |
+| `unsupported_response_type` | a response type is not among the resolved response types (redirect) |
+| `invalid_request` | no PKCE with `code_challenge_method=S256` (redirect) |
+| `invalid_grant` | a code or refresh token issued to a client of another source or binding |
+| `400` page | an invalid client ID, missing or unmatched `redirect_uri`, out-of-band or device callback redirect at `/auth` |
+
 ## Audit
 
 Authorize, consent and token events of a metadata client carry
 `client.source: "metadata_document"`.
 Resolution failures appear as `invalid_client` (terminal) or
-`temporarily_unavailable` (transient) with the attempted client ID. The log
-line `client metadata rejected` names the reason (`metadata_client_id_mismatch`,
-`metadata_disallowed_destination`, …).
+`temporarily_unavailable` (transient) with the attempted client ID. The
+reason is logged, not audited: the log line `client metadata rejected`
+(terminal) or `client metadata temporarily unavailable` (transient) names it.
+
+| Reason | Kind | Meaning |
+| --- | --- | --- |
+| `invalid_client_id_url` | terminal | the client ID breaks the [identifier rules](#identifier-rules) |
+| `reserved_client_id_url` | terminal | the client ID is a [reserved identifier](#identifier-rules) |
+| `reserved_client_id_check_failed` | transient | the resource store could not be read for the reserved check |
+| `metadata_fetch_failed` | terminal or transient | the host name does not exist or resolution failed internally (terminal); a network error or timeout (transient) |
+| `metadata_disallowed_destination` | terminal | the host resolves to an address that is not public unicast |
+| `metadata_untrusted_certificate` | terminal | the server certificate does not verify |
+| `metadata_redirect` | terminal | the server answered `3xx` |
+| `metadata_unexpected_status` | terminal or transient | a status other than `200`; transient for `5xx`, `403`, `408` and `429` |
+| `metadata_content_type` | terminal | not `application/json` or `application/*+json` |
+| `metadata_too_large` | terminal | larger than 5 KiB |
+| `metadata_fetch_capacity` | transient | no fetch slot within 1 second |
+| `metadata_malformed` | terminal | not one valid JSON object, or no `client_id` |
+| `metadata_client_id_mismatch` | terminal | `client_id` names another client; the client's grants are revoked |
+| `metadata_forbidden_property` | terminal | `client_secret` or `client_secret_expires_at` present |
+| `metadata_unsupported_grant_or_response_types` | terminal | no grant or response type left after the policy |
+| `metadata_invalid_redirect_uris` | terminal | a redirect or post-logout redirect URI breaks the rules, or `redirect_uris` are missing |
+| `metadata_unusable_authentication` | terminal | the authentication methods or keys break the rules, or `jwks_uri` is not `https` |

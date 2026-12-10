@@ -75,6 +75,9 @@ redeemed.
 | `client_secret`, `client_assertion` or `client_assertion_type` in the request URI (RFC 6749 §2.3.1) | `400 invalid_request` |
 | Client authentication failed | `401 invalid_client`; with HTTP Basic also `WWW-Authenticate: Basic realm="dex"` (RFC 6749 §5.2) |
 | Device code grant not enabled, or not allowed for the client | `400 unauthorized_client` |
+| `authorization_details` sent (not supported for the device flow) | `400 invalid_authorization_details` |
+| More than one `resource`, a `resource` that is not an absolute URI without a fragment, or one that is unknown or does not grant the client the device flow | `400 invalid_target` |
+| With `resource`: no scope, a scope the resource grant does not permit, or identity scopes without `openid` | `400 invalid_scope` |
 | Storage failure | `500 server_error` |
 
 The verifier never leaves Dex. It ties the browser-visible authorization code
@@ -102,10 +105,13 @@ person approves the owner's device. Two defenses apply.
   cannot be passed on: opened in another browser, it approves nothing, even
   with a live session and remembered consent. Entering the code again, in
   another tab or another browser, binds the device token to that browser
-  instead. The entry is accepted only from Dex's own form: a request whose
-  `Sec-Fetch-Site` is anything but `same-origin` or `none`, or whose
-  `Origin` is not the issuer's, gets `403`, so a page elsewhere cannot post
-  an attacker's code from the victim's browser to bind it.
+  instead. The entry is accepted only from Dex's own form, so a page
+  elsewhere cannot post an attacker's code from the victim's browser to
+  bind it. A request with `Sec-Fetch-Site` passes only when it is
+  `same-origin` or `none`. Without `Sec-Fetch-Site`, a request with
+  `Origin` passes only when the origin's scheme and host are the issuer's.
+  A request with neither header passes: current browsers send at least one
+  of them on a cross-site form post. A refused request gets `403`.
 - **Confirmation.** A device authorization always shows the approval page,
   regardless of remembered consent and of `skipApprovalScreen`. The page
   names the client, says that a device is being authorized, and asks the
@@ -153,7 +159,7 @@ into a storage write.
 | No `client_id` | `401 invalid_client` |
 | Confidential client without its credential, or a wrong one | `401 invalid_client` |
 | Another client, with valid credentials | `invalid_grant`; the device code's state is not revealed or changed |
-| Same client ID from another source (a Client ID Metadata Document client in place of a registered one, or the other way round, or a confidential metadata client presenting no key) | `invalid_grant` |
+| Same client ID from another source (a [metadata client](client-metadata.md) in place of a registered one, or the other way round, or a confidential metadata client presenting no key) | `invalid_grant` |
 | `scope` that differs from the requested scopes (in any order the same set is accepted) | `invalid_scope` |
 | `resource` other than the requested one | `invalid_target` |
 | Unknown device code | `invalid_grant` |
@@ -261,15 +267,17 @@ They are never released:
 The device restarts the flow, as RFC 8628 §3.5 prescribes for
 `expired_token`.
 
-**Rolling upgrades.** Replicas of earlier versions mint tokens at the
-callback and release them to any poll with the device code, and replicas of
-this version refuse device codes the earlier ones created. Finish the
-rollout before relying on the binding; device flows started during it may
-have to be restarted. Earlier replicas still read device requests written by
-this version (`client_secret` is written empty). A user code entered at a
-replica that does not bind the browser cannot be approved at one that
-checks the binding: the callback is refused and the user enters the code
-again.
+**Rolling upgrades.** Mixed old and new replicas are possible only on the
+SQL and ent backends; on etcd and Kubernetes, old and new replicas must not
+run together ([upgrading.md](upgrading.md)). Where they do run together,
+replicas of earlier versions mint tokens at the callback and release them to
+any poll with the device code, and replicas of this version refuse device
+codes the earlier ones created. Finish the rollout before relying on the
+binding; device flows started during it may have to be restarted. Earlier
+replicas still read device requests written by this version
+(`client_secret` is written empty). A user code entered at a replica that
+does not bind the browser cannot be approved at one that checks the
+binding: the callback is refused and the user enters the code again.
 
 Legacy records expire with their device code (five minutes
 by default) and are removed by garbage collection, which also removes any
@@ -284,6 +292,12 @@ Storage changes: `device_request.resource`, `device_token.binding` (JSON) and
 a field of the JSON binding (`browserBinding`) and needs no migration.
 
 ## Audit
+
+Every `/device/code` request is a `device_authorization` event. A success
+records the authenticated client and the requested resource. A failure
+records the OAuth error code as its reason (`invalid_client`,
+`unauthorized_client`, `invalid_scope`, `invalid_target`, …), the client if
+it authenticated, and otherwise the attempted `client_id`.
 
 Every poll is a `token` event with action
 `urn:ietf:params:oauth:grant-type:device_code`. It records the polling

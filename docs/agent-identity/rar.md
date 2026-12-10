@@ -184,6 +184,13 @@ Token and authorization events record only the detail *types*, in
 Identifiers and actions can name application data, so they are never logged
 ([audit.md](audit.md)).
 
+## Errors
+
+| Error | Cause |
+| --- | --- |
+| `invalid_authorization_details` | malformed details (not a JSON array of objects, too large, empty, a detail without type, actions or identifier); a type, action or identifier the resource does not define; `locations` naming another resource; two details for one type and identifier; details without `resource`; details together with the scope they narrow; details narrowing a scope the client's grant does not permit; a request beyond the approved details or the subject token's; details in a flow that refuses them |
+| `invalid_grant` | an authorization code whose stored details the resource's contract or the client's grant no longer permit |
+
 ## Storage and upgrades
 
 The approved details are stored with authorization requests, authorization
@@ -198,7 +205,8 @@ as inactive. The restriction is never lost.
 
 Before downgrading to a release without RAR, revoke the refresh tokens that
 carry details. An older Dex ignores the stored details and would refresh
-such a token without the restriction.
+such a token without the restriction. The upgrade notes of all features are
+in [upgrading.md](upgrading.md).
 
 ## Boundaries
 

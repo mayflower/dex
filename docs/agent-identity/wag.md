@@ -90,6 +90,8 @@ profile check, in this order:
 8. `nickname` is display text. It is never matched, logged or used for
    identity or authorization.
 
+## Errors
+
 Errors carry a description that says who must act:
 
 | Error | Cause |
@@ -140,7 +142,7 @@ A WAG matches an entry when all of these hold:
 | Field | Rule |
 | --- | --- |
 | `issuer` | equals the verified `iss` exactly |
-| `tenant` | equals the tenant of the matched trust entry (empty: an entry without a tenant partition) |
+| `tenant` | equals the tenant of the matched trust entry (empty: an entry without a tenant partition only, never every tenant; unlike an issuer authorization control, where an empty tenant covers all tenants, [lifecycle.md](lifecycle.md#authorization-controls)) |
 | `audienceTenant` | equals the WAG's `aud_tenant`; empty matches only a WAG **without** `aud_tenant` |
 | `subjects` | when listed, contains `sub` |
 | `claims` | when listed, each named claim is a string equal to one of its values |
@@ -298,7 +300,8 @@ never disclosed. `jwt-dpop` is advertised only for ID-JAG acceptance.
 
 ## Audit
 
-A redemption records the `token` event with action `jwt-bearer`, the
+A redemption records the `token` event with action
+`urn:ietf:params:oauth:grant-type:jwt-bearer`, the
 verified `assertion_issuer` and `assertion_tenant`, the workload principal
 (`subject`, namespaced `connector`), the resource and the outcome. There is
 no `client`. The WAG, the access token and the `nickname` are never

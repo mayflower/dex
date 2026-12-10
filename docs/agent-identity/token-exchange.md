@@ -226,6 +226,9 @@ secrets are never logged ([audit.md](audit.md)).
 
 ## Upgrading
 
+The token-exchange changes are below; [upgrading.md](upgrading.md) collects
+the behavior changes and storage notes of all features.
+
 - A `resource` on a token-exchange request was rejected with `invalid_target`;
   it now selects the resource exchange.
 - The identity-exchange and ID-JAG branches now refuse `actor_token`, which
@@ -237,9 +240,8 @@ secrets are never logged ([audit.md](audit.md)).
   for an issued ID token (was `bearer`).
 - `tokenExchange` is stored with the resource grant (JSON in every backend);
   no migration is needed. Earlier versions do not accept the token-exchange
-  grant type in a resource grant, and on etcd and Kubernetes they erase the
-  field when they update the resource, so finish the upgrade before
-  configuring it ([upgrading](README.md#status-and-limitations)).
+  grant type in a resource grant, so finish the upgrade before configuring
+  it.
 - Connectors gain the optional `connector.TokenEvidenceConnector` interface.
 
 ## Identity exchange

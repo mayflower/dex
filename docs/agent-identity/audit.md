@@ -28,13 +28,16 @@ group.
 | `operation` | `login`, `consent`, `authorize`, `token`, `device_authorization`, `introspect`, `logout`, `admin` |
 | `action` | A bounded, server-defined refinement: the grant type, `approve`/`deny`, response types (`code`, `code+id_token`), `active`/`inactive`, `session_terminate`, or the gRPC method |
 | `outcome` | `success` or `failure` |
-| `reason` | Stable code: `ok`, an OAuth 2.0 error code (`invalid_client`, `invalid_grant`, `authorization_pending`, …), a gRPC code (`not_found`, `invalid_argument`, …) or one of `invalid_credentials`, `connector_error`, `not_in_required_groups`, `access_denied`, `already_exists`, `server_error`, `write_failed` |
+| `reason` | Stable code: `ok`, an OAuth 2.0 error code (`invalid_client`, `invalid_grant`, `authorization_pending`, …), a gRPC code (`not_found`, `invalid_argument`, …) or one of `invalid_credentials`, `connector_error`, `not_in_required_groups`, `access_denied`, `already_exists`, `server_error`, `write_failed`, `unmet_authentication_requirements`. A value longer than 64 bytes or with characters other than letters, digits, `_`, `.`, `:` and `-` is replaced by `other`, in the event and in the metrics; this applies to `operation`, `action` and `outcome` too. |
 | `policy_revision` | `sha256:` plus the first 16 hex characters of the configuration file's digest. Storage-managed objects (clients, connectors, passwords) are not covered; changes to them appear as `admin` events. |
 | `client` | The client the decision applies to. `authenticated: true` only after the shared client authenticator verified it; browser flows only *identify* the client (`authenticated: false`). `source: "metadata_document"` marks a client resolved from a Client ID Metadata Document ([client-metadata.md](client-metadata.md)); registered clients have no `source`. A client identified only by a verified DPoP-bound ID-JAG has `authenticated: false` and `auth_method: "dpop_bound_assertion"` ([id-jag-dpop.md](id-jag-dpop.md#client-authentication)). |
 | `principal` | The verified subject (`subject`, `connector`), taken only from a connector, a stored grant or a verified token |
-| `actor` | A verified acting party other than client and principal. Today this is only the mTLS-verified gRPC caller (`mtls:<subject DN>`); without mTLS it is absent. |
+| `actor` | A verified acting party other than client and principal: the mTLS-verified gRPC caller of an `admin` event (`mtls:<subject DN>`; without mTLS it is absent), or the agent of a delegated token exchange (its `sub` at its issuer, [delegation.md](delegation.md#audit)) |
+| `delegation` | The delegation references a delegated token exchange rests on, current first, space-separated ([delegation.md](delegation.md#audit)) |
 | `dpop_jkt` | The RFC 7638 thumbprint of the key of a DPoP proof that passed every check, including replay ([dpop.md](dpop.md#audit)); a public-key digest, never the proof |
-| `assertion_issuer` / `assertion_tenant` | The issuer and tenant of a **verified** assertion (ID-JAG redemption, [id-jag-acceptance.md](id-jag-acceptance.md#audit)); absent before verification succeeds |
+| `assertion_issuer` / `assertion_tenant` | The issuer and tenant of a **verified** assertion: an ID-JAG redemption ([id-jag-acceptance.md](id-jag-acceptance.md#audit)), a WAG redemption ([wag.md](wag.md#audit)), or the agent's WAG in a delegated exchange ([delegation.md](delegation.md#audit)); absent before verification succeeds |
+| `resource` | The RFC 8707 resource the decision concerns, recorded once it is a syntactically valid resource identifier |
+| `audience` / `resources` | The target authorization server and the resources of an ID-JAG Dex issues ([id-jag.md](id-jag.md#audit)) |
 | `attempted_client_id` | The **unverified** client ID that a failed request named. It is kept apart from `client`, so it can never read as an authenticated identity. |
 | `requested_scopes` / `granted_scopes` | Requested and granted authority, kept separate |
 | `requested_authorization_details` / `granted_authorization_details` | The *types* of requested and granted RFC 9396 authorization details ([rar.md](rar.md#audit)); identifiers and actions are never recorded |
@@ -70,7 +73,7 @@ with the `text` log format.
 | Introspection | `introspect` with `active`/`inactive`, `invalid_client` or `unauthorized_client` |
 | Device authorization (`/device/code`) | `device_authorization` with the authenticated client, or `invalid_client`, `unauthorized_client`, `invalid_scope`, `invalid_target` and the attempted `client_id` |
 | RP-initiated logout | `logout` `session_terminate` |
-| gRPC API | `admin` for every state-changing method (client, connector, password, identity and MFA changes, refresh and consent revocation, session termination). `Get*`, `List*` and `VerifyPassword` are not recorded. |
+| gRPC API | `admin` for every state-changing method (client, connector, password, identity and MFA changes, refresh and consent revocation, session termination, resource changes, `UpdateAuthorizationControl`, `CreateDelegation` and `DeleteDelegation`), with the method as `action`. `Get*`, `List*` and `VerifyPassword` are not recorded. |
 
 ## Metrics
 

@@ -36,10 +36,11 @@ Each grant declares what it requires:
 | `/device/code` | Authenticated confidential client, or an identified public client |
 | Device callback (browser) | No client credentials; the client authenticates when it polls |
 
-## Behaviour changes
+## Behavior changes
 
 The following requests were accepted by earlier Dex versions and are now
-rejected.
+rejected. [upgrading.md](upgrading.md) collects the behavior changes of all
+features.
 
 | Request | Before | Now | Configuration correction |
 | --- | --- | --- | --- |
@@ -147,6 +148,24 @@ reason is logged (`client assertion rejected`, `reason=…`) and never returned:
 | `exp` is present and not past; `nbf` and `iat`, if present, are not in the future (one minute of clock skew). Each is a JSON number, not necessarily an integer, between 0 and 253402300799 (year 9999); a string or an out-of-range value rejects the assertion | RFC 7523 §3 items 4–6; RFC 7519 §2 |
 | `jti` is present and has not been used before by this client | RFC 7523 §3 item 7 |
 
+The logged reasons:
+
+| Reason | Meaning |
+| --- | --- |
+| `private_key_jwt_unavailable` | the endpoint has no issuer, key resolver or replay store configured for `private_key_jwt` |
+| `method_not_allowed` | the client is public or not registered for `private_key_jwt` |
+| `malformed_assertion` | larger than 16 KiB, not a compact JWS with one signature, an unparseable payload, a `jti` longer than the replay store allows, or replay state that cannot be prepared |
+| `disallowed_algorithm` | a JWS algorithm the client (or the global list) does not allow |
+| `incompatible_type` | an explicit `typ` other than `JWT` or `client-authentication+jwt` |
+| `invalid_signature` | no registered key verifies the signature, or the keys are unavailable |
+| `issuer_subject_mismatch` | `iss` or `sub` is not the client ID |
+| `invalid_audience` | `aud` is not Dex's issuer as its only value |
+| `missing_claim` | no `exp` or no `jti` |
+| `expired` | `exp` is past, beyond the clock skew |
+| `lifetime_too_long` | `exp` is more than 10 minutes ahead |
+| `not_yet_valid` | `nbf` or `iat` is in the future, beyond the clock skew |
+| `replayed` | the `jti` was already consumed |
+
 Local requirements beyond the RFCs:
 
 | Requirement | Value | Why |
@@ -227,7 +246,8 @@ method (§4.1).
 
 `token_endpoint_auth_methods_supported` lists `client_secret_basic`,
 `client_secret_post`, `private_key_jwt` and, last, `none` for public clients
-(registered or by metadata document, which always use S256 PKCE). Anthropic
+(registered clients, and [metadata clients](client-metadata.md), which
+always use S256 PKCE). Anthropic
 documents that Claude uses a metadata document only when `none` is listed.
 `introspection_endpoint_auth_methods_supported` lists the three
 authenticating methods;

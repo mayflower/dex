@@ -263,6 +263,6 @@ them.
 - A target's `dpop` flag is Dex's record of what the target accepts; Dex
   cannot verify it. A target that ignores `cnf` would accept a bound ID-JAG
   as a bearer grant.
-- Client ID Metadata Document clients cannot be identified from a bound
-  ID-JAG; they must authenticate.
+- [Metadata clients](client-metadata.md) cannot be identified from a
+  bound ID-JAG; they must authenticate.
 - WAG output binding: [wag.md](wag.md#dpop-output-binding).

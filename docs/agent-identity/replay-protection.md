@@ -116,6 +116,7 @@ fallback and no silent downgrade. With the Kubernetes backend and
 upgrading.
 
 The SQL migration adds the table `replay_entry` with an index on `expiry`.
+The upgrade notes of all features are in [upgrading.md](upgrading.md).
 
 ## Observability
 

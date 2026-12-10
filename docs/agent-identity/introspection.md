@@ -14,9 +14,9 @@ Tracking: [mayflower/dex#1](https://github.com/mayflower/dex/issues/1) · Implem
 
 1. **Caller authentication.** The caller authenticates with the shared client
    authenticator ([client-authentication.md](client-authentication.md)):
-   `client_secret_basic` or `client_secret_post`. Identifying a public client
-   by `client_id` alone is not enough. Missing, invalid or malformed
-   credentials return `401 invalid_client` with
+   `client_secret_basic`, `client_secret_post` or `private_key_jwt`.
+   Identifying a public client by `client_id` alone is not enough. Missing,
+   invalid or malformed credentials return `401 invalid_client` with
    `WWW-Authenticate: Basic realm="dex"`.
 2. **Endpoint permission.** The authenticated client must have
    `authorization.introspection.enabled: true`. Otherwise Dex returns
@@ -109,6 +109,9 @@ With the gRPC API, set `Client.authorization` on `CreateClient`, or
 `UpdateClientReq.clear_authorization` removes it.
 
 ## Upgrade steps
+
+These steps are specific to introspection; [upgrading.md](upgrading.md)
+collects the behavior changes of all features.
 
 1. **Inventory** every component that calls `/token/introspect` today (API
    gateways, resource servers, sidecars). Each one needs its own confidential

@@ -5379,7 +5379,9 @@ type IDJAGSource struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// The IdP's issuer identifier.
 	Issuer string `protobuf:"bytes,1,opt,name=issuer,proto3" json:"issuer,omitempty"`
-	// Only ID-JAGs verified for this tenant of the issuer; empty for all.
+	// Only ID-JAGs verified for this tenant of the issuer. Empty admits only
+	// ID-JAGs of an issuer whose trust is not tenant-scoped, never the
+	// tenants of a tenant-scoped issuer.
 	Tenant string `protobuf:"bytes,2,opt,name=tenant,proto3" json:"tenant,omitempty"`
 	// The resource scopes its ID-JAGs may yield.
 	Scopes []string `protobuf:"bytes,3,rep,name=scopes,proto3" json:"scopes,omitempty"`
@@ -6234,6 +6236,9 @@ func (x *AuthorizationControl) GetUpdatedAt() int64 {
 	return 0
 }
 
+// UpdateAuthorizationControlReq is a request to apply an action to the
+// control of one target. The reason (at most 1024 bytes) is stored with the
+// control.
 type UpdateAuthorizationControlReq struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Target        *AuthorizationTarget   `protobuf:"bytes,1,opt,name=target,proto3" json:"target,omitempty"`
@@ -6294,6 +6299,7 @@ func (x *UpdateAuthorizationControlReq) GetReason() string {
 	return ""
 }
 
+// UpdateAuthorizationControlResp returns the control after the action.
 type UpdateAuthorizationControlResp struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Control       *AuthorizationControl  `protobuf:"bytes,1,opt,name=control,proto3" json:"control,omitempty"`
@@ -6338,6 +6344,8 @@ func (x *UpdateAuthorizationControlResp) GetControl() *AuthorizationControl {
 	return nil
 }
 
+// ListAuthorizationControlsReq is a request to enumerate authorization
+// controls.
 type ListAuthorizationControlsReq struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -6374,6 +6382,7 @@ func (*ListAuthorizationControlsReq) Descriptor() ([]byte, []int) {
 	return file_api_v2_api_proto_rawDescGZIP(), []int{104}
 }
 
+// ListAuthorizationControlsResp returns a list of authorization controls.
 type ListAuthorizationControlsResp struct {
 	state         protoimpl.MessageState  `protogen:"open.v1"`
 	Controls      []*AuthorizationControl `protobuf:"bytes,1,rep,name=controls,proto3" json:"controls,omitempty"`
@@ -6600,6 +6609,8 @@ func (x *DelegationActor) GetSubject() string {
 	return ""
 }
 
+// CreateDelegationReq is a request to record a delegation. Its id and
+// created_at are set by the server.
 type CreateDelegationReq struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Delegation    *Delegation            `protobuf:"bytes,1,opt,name=delegation,proto3" json:"delegation,omitempty"`
@@ -6644,6 +6655,8 @@ func (x *CreateDelegationReq) GetDelegation() *Delegation {
 	return nil
 }
 
+// CreateDelegationResp returns the recorded delegation, or already_exists
+// when a delegation with the same id exists.
 type CreateDelegationResp struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Delegation    *Delegation            `protobuf:"bytes,1,opt,name=delegation,proto3" json:"delegation,omitempty"`
@@ -6696,6 +6709,7 @@ func (x *CreateDelegationResp) GetAlreadyExists() bool {
 	return false
 }
 
+// GetDelegationReq is a request to retrieve a delegation by id.
 type GetDelegationReq struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -6740,6 +6754,7 @@ func (x *GetDelegationReq) GetId() string {
 	return ""
 }
 
+// GetDelegationResp returns a delegation.
 type GetDelegationResp struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Delegation    *Delegation            `protobuf:"bytes,1,opt,name=delegation,proto3" json:"delegation,omitempty"`
@@ -6792,6 +6807,7 @@ func (x *GetDelegationResp) GetNotFound() bool {
 	return false
 }
 
+// ListDelegationsReq is a request to enumerate delegations.
 type ListDelegationsReq struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -6828,6 +6844,7 @@ func (*ListDelegationsReq) Descriptor() ([]byte, []int) {
 	return file_api_v2_api_proto_rawDescGZIP(), []int{112}
 }
 
+// ListDelegationsResp returns a list of delegations.
 type ListDelegationsResp struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Delegations   []*Delegation          `protobuf:"bytes,1,rep,name=delegations,proto3" json:"delegations,omitempty"`
@@ -6872,6 +6889,7 @@ func (x *ListDelegationsResp) GetDelegations() []*Delegation {
 	return nil
 }
 
+// DeleteDelegationReq is a request to delete a delegation by id.
 type DeleteDelegationReq struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
@@ -6916,6 +6934,7 @@ func (x *DeleteDelegationReq) GetId() string {
 	return ""
 }
 
+// DeleteDelegationResp returns the response from deleting a delegation.
 type DeleteDelegationResp struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	NotFound      bool                   `protobuf:"varint,1,opt,name=not_found,json=notFound,proto3" json:"not_found,omitempty"`

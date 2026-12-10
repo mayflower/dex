@@ -252,11 +252,13 @@ carries the reason `invalid_dpop_proof` or `use_dpop_nonce`.
 - WAG output binding: [wag.md](wag.md#dpop-output-binding). DPoP-bound ID-JAGs:
   [id-jag-dpop.md](id-jag-dpop.md).
 - Client ID Metadata Documents cannot yet declare
-  `dpop_bound_access_tokens`; such clients can still use DPoP voluntarily,
-  and resources can require it.
-- `UpdateClient` and `UpdateResource` replace the whole record: a gRPC client
-  built before these fields existed clears `dpop.required` and
-  `require_dpop` when it updates the object.
+  `dpop_bound_access_tokens`; [metadata clients](client-metadata.md) can
+  still use DPoP voluntarily, and resources can require it.
+- `UpdateResource` replaces the whole record, so a gRPC client built before
+  these fields existed clears `require_dpop` when it updates a resource.
+  `UpdateClient` keeps a client's `authorization` unless the request sends
+  one; such an older client clears `dpop.required` only when it replaces
+  `authorization`.
 - Bearer tokens issued for a resource before it switched to `requireDPoP`
   stay valid until they expire.
 - Dex does not act as a proxy or gateway that enforces DPoP in front of other

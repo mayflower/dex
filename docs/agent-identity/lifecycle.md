@@ -21,6 +21,11 @@ An **authorization control** is a stored record for one **target**:
 | `user_client` | `connector_id`, `subject`, `client_id` | One principal's relationship with one client: consent withdrawal, "sign this app out". Not for workload principals, which act without a client of their own: the API refuses `principal_kind: workload` here. |
 | `delegation` | `delegation` | One delegation reference: the ID of a user-to-agent delegation ([delegation.md](delegation.md), #12). |
 
+An empty tenant means the opposite elsewhere: an `idJAG` source
+([id-jag-acceptance.md](id-jag-acceptance.md#configuration)) or a workload
+grant ([wag.md](wag.md#local-authorization)) without a tenant admits only an
+issuer whose trust has no tenant partition.
+
 A control has two effects:
 
 - **`disabled`** stops new authority. While it is set, Dex redeems no code,
@@ -252,12 +257,12 @@ Controls are stored as JSON documents: the tables `authorization_control`
 `scripts/manifests/crds/authorizationcontrols.yaml`). The storage
 conformance suite runs on all backends.
 
-Dex itself writes controls for clients identified by a Client ID Metadata
-Document ([client-metadata.md](client-metadata.md#changes-and-identity-mismatch)):
+Dex itself writes controls for metadata clients
+([client-metadata.md](client-metadata.md#changes-and-identity-mismatch)):
 an inert one (reason `grants issued`) when the first code is issued to such a
 client, and a revocation when its document later names another client.
 
-## Limitations
+## Boundaries
 
 - Controls are never deleted, and the list is not paginated.
 - Introspection derives the principal from the token's `sub`. A token whose

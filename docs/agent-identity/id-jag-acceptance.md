@@ -54,6 +54,16 @@ resources:
           #   scopes: [orders.read]             # one source per tenant, none covers them all
 ```
 
+A connector may be bound by only one issuer and tenant, since the bound
+partitions would share its users. When you copy an entry once per tenant,
+give each copy its own connector or no `identityBinding`: Dex refuses to
+start when two partitions bind one connector.
+
+An `idJAG` source without `tenant` admits only an issuer whose trust has no
+tenant partition. An issuer authorization control is the opposite: there an
+empty tenant covers all of the issuer's tenants
+([lifecycle.md](lifecycle.md#authorization-controls)).
+
 The JWT bearer grant is served, and advertised in discovery, when an issuer
 is trusted for `id_jag` and the grant type is not excluded by
 `oauth2.grantTypes`. Without that setting `dex serve` enables it by default;
@@ -155,9 +165,11 @@ ID-JAG's own checks follow:
    - Without a parameter, the one claimed resource the client is entitled to
      is chosen. Several give `invalid_target` with a request to select one.
 8. **Entitlement:** the client's grant for the resource must allow the JWT
-   bearer grant and list an `idJAG` source for the verified issuer and
-   tenant: one for that tenant, else one without a tenant. Otherwise the
-   result is `access_denied`, which a new ID-JAG does not resolve.
+   bearer grant and list an `idJAG` source for exactly the verified issuer
+   and tenant. A source without a tenant admits only ID-JAGs of an issuer
+   whose trust has no tenant partition, never the tenants of a tenant-scoped
+   issuer. Otherwise the result is `access_denied`, which a new ID-JAG does
+   not resolve.
 9. **Scopes:**
    - The ID-JAG's `scope` is the ceiling: a requested scope beyond it is
      `invalid_scope`. An ID-JAG without `scope` sets no ceiling of its own;

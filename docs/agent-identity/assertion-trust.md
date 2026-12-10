@@ -79,13 +79,19 @@ member twice (RFC 7519 §4), and the registered claims are read by their exact
 names and must have their registered types. `SUB` is an unregistered claim,
 never `sub`. A member named twice is `malformed_assertion`.
 
-Every rejection is `invalid_grant`, carrying a stable reason for logs and
-audit (`untrusted_issuer`, `tenant_mismatch`, `unexpected_type`,
-`disallowed_algorithm`, `invalid_signature`, `invalid_audience`, `expired`,
-`not_yet_valid`, `lifetime_too_long`, `missing_claim`, `unmapped_subject`,
-`malformed_assertion`). Two outages are not rejections:
+Every rejection is `invalid_grant`; a rejected actor token of a delegated
+exchange is `invalid_request` ([delegation.md](delegation.md#errors)). The
+audit event's `reason` is that OAuth error code ([audit.md](audit.md)). The detailed reason goes only to the
+log line of the grant (`ID-JAG rejected`, `WAG rejected`, or `delegated
+token exchange refused` with the prefix `actor_`): `untrusted_issuer`,
+`tenant_mismatch`, `unexpected_type`, `disallowed_algorithm`,
+`invalid_signature`, `invalid_audience`, `expired`, `not_yet_valid`,
+`lifetime_too_long`, `missing_claim`, `unmapped_subject`,
+`malformed_assertion` and `unsupported_profile` (a profile this Dex does
+not serve). Two outages are not rejections:
 
-- unavailable replay protection fails closed with `server_error`;
+- unavailable replay protection (reason `replay_unavailable`) fails closed
+  with `server_error`;
 - an outage of the issuer's key endpoint (reason `keys_unavailable`) is
   `503 temporarily_unavailable` with `Retry-After: 30`. `invalid_grant`
   would tell an ID-JAG client to give up (draft-06 §4.4.3) although the

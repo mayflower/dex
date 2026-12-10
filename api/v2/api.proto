@@ -724,7 +724,9 @@ message ResourceGrant {
 message IDJAGSource {
   // The IdP's issuer identifier.
   string issuer = 1;
-  // Only ID-JAGs verified for this tenant of the issuer; empty for all.
+  // Only ID-JAGs verified for this tenant of the issuer. Empty admits only
+  // ID-JAGs of an issuer whose trust is not tenant-scoped, never the
+  // tenants of a tenant-scoped issuer.
   string tenant = 2;
   // The resource scopes its ID-JAGs may yield.
   repeated string scopes = 3;
@@ -850,18 +852,25 @@ enum AuthorizationAction {
   AUTHORIZATION_ACTION_REVOKE = 3;
 }
 
+// UpdateAuthorizationControlReq is a request to apply an action to the
+// control of one target. The reason (at most 1024 bytes) is stored with the
+// control.
 message UpdateAuthorizationControlReq {
   AuthorizationTarget target = 1;
   AuthorizationAction action = 2;
   string reason = 3;
 }
 
+// UpdateAuthorizationControlResp returns the control after the action.
 message UpdateAuthorizationControlResp {
   AuthorizationControl control = 1;
 }
 
+// ListAuthorizationControlsReq is a request to enumerate authorization
+// controls.
 message ListAuthorizationControlsReq {}
 
+// ListAuthorizationControlsResp returns a list of authorization controls.
 message ListAuthorizationControlsResp {
   repeated AuthorizationControl controls = 1;
 }
@@ -898,34 +907,44 @@ message DelegationActor {
   string subject = 3;
 }
 
+// CreateDelegationReq is a request to record a delegation. Its id and
+// created_at are set by the server.
 message CreateDelegationReq {
   Delegation delegation = 1;
 }
 
+// CreateDelegationResp returns the recorded delegation, or already_exists
+// when a delegation with the same id exists.
 message CreateDelegationResp {
   Delegation delegation = 1;
   bool already_exists = 2;
 }
 
+// GetDelegationReq is a request to retrieve a delegation by id.
 message GetDelegationReq {
   string id = 1;
 }
 
+// GetDelegationResp returns a delegation.
 message GetDelegationResp {
   Delegation delegation = 1;
   bool not_found = 2;
 }
 
+// ListDelegationsReq is a request to enumerate delegations.
 message ListDelegationsReq {}
 
+// ListDelegationsResp returns a list of delegations.
 message ListDelegationsResp {
   repeated Delegation delegations = 1;
 }
 
+// DeleteDelegationReq is a request to delete a delegation by id.
 message DeleteDelegationReq {
   string id = 1;
 }
 
+// DeleteDelegationResp returns the response from deleting a delegation.
 message DeleteDelegationResp {
   bool not_found = 1;
 }
