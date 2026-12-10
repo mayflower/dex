@@ -25,6 +25,8 @@ import (
 	"github.com/dexidp/dex/api/v2"
 	"github.com/dexidp/dex/pkg/featureflags"
 	"github.com/dexidp/dex/server/apiserver"
+	"github.com/dexidp/dex/server/assertion"
+	"github.com/dexidp/dex/server/grants"
 	"github.com/dexidp/dex/server/signer"
 	"github.com/dexidp/dex/server/tokens"
 	"github.com/dexidp/dex/storage"
@@ -41,7 +43,7 @@ func enableCIMDUncached(f *cimdFixture) func(c *Config) {
 	return func(c *Config) {
 		enableCIMD(f)(c)
 		m := c.ClientMetadata
-		m.MinTTL, m.DefaultTTL, m.RetryInterval = time.Nanosecond, time.Nanosecond, time.Nanosecond
+		m.MinTTL, m.DefaultTTL, m.RetryInterval, m.FailureTTL = time.Nanosecond, time.Nanosecond, time.Nanosecond, time.Nanosecond
 	}
 }
 
@@ -186,6 +188,8 @@ func TestInteropCIMDAuthorizationCode(t *testing.T) {
 			require.Contains(t, page, "data-redirect-host>client.example<")
 			require.Contains(t, page, "data-declared-name>Agent<")
 			require.Contains(t, page, "crm.read")
+			require.NotContains(t, page, "data-redirect-scheme")
+			require.NotContains(t, page, "data-loopback-warning")
 
 			status, body := postForm(t, e.client, e.issuer+"/token", codeForm(tc.auth(), params.Get("code"), verifier))
 			require.Equal(t, http.StatusOK, status, body)
@@ -251,6 +255,10 @@ func TestCIMDAuthorizationRejections(t *testing.T) {
 	noRedirects := f.serveJSON(t, "/no-redirects.json", map[string]any{"client_id": f.URL + "/no-redirects.json", "grant_types": []string{"refresh_token"}})
 	f.set("/down.json", func(w http.ResponseWriter) { w.WriteHeader(http.StatusServiceUnavailable) })
 	require.NoError(t, e.server.storage.CreateResource(t.Context(), metadataResource(crmResource, id)))
+	// CIMD draft-03 §10.1: a client ID naming a resource server is refused,
+	// although its document is valid.
+	namesResource := f.serveJSON(t, "/api.json", cimdDoc(f.URL+"/api.json", nil))
+	require.NoError(t, e.server.storage.CreateResource(t.Context(), metadataResource(namesResource)))
 	c := browserFor(e.client.Transport, e.issuer)
 
 	request := func(clientID string, edit func(q url.Values)) *http.Response {
@@ -273,13 +281,14 @@ func TestCIMDAuthorizationRejections(t *testing.T) {
 		edit     func(q url.Values)
 		status   int
 	}{
-		"unregistered callback":   {id, func(q url.Values) { q.Set("redirect_uri", "https://attacker.example/cb") }, http.StatusBadRequest},
-		"out-of-band callback":    {id, func(q url.Values) { q.Set("redirect_uri", "urn:ietf:wg:oauth:2.0:oob") }, http.StatusBadRequest},
-		"no redirect_uris":        {noRedirects, func(q url.Values) { q.Set("redirect_uri", "http://localhost:1234/cb") }, http.StatusBadRequest},
-		"document names another":  {mismatch, nil, http.StatusBadRequest},
-		"no document":             {f.URL + "/missing.json", nil, http.StatusBadRequest},
-		"document unavailable":    {f.URL + "/down.json", nil, http.StatusServiceUnavailable},
-		"non-https client id URL": {"http://127.0.0.1/c.json", nil, http.StatusBadRequest},
+		"unregistered callback":      {id, func(q url.Values) { q.Set("redirect_uri", "https://attacker.example/cb") }, http.StatusBadRequest},
+		"out-of-band callback":       {id, func(q url.Values) { q.Set("redirect_uri", "urn:ietf:wg:oauth:2.0:oob") }, http.StatusBadRequest},
+		"no redirect_uris":           {noRedirects, func(q url.Values) { q.Set("redirect_uri", "http://localhost:1234/cb") }, http.StatusBadRequest},
+		"document names another":     {mismatch, nil, http.StatusBadRequest},
+		"no document":                {f.URL + "/missing.json", nil, http.StatusBadRequest},
+		"document unavailable":       {f.URL + "/down.json", nil, http.StatusServiceUnavailable},
+		"non-https client id URL":    {"http://127.0.0.1/c.json", nil, http.StatusBadRequest},
+		"client id names a resource": {namesResource, nil, http.StatusBadRequest},
 	} {
 		t.Run("displayed: "+name, func(t *testing.T) {
 			resp := request(tc.clientID, tc.edit)
@@ -326,7 +335,12 @@ func TestCIMDLoopbackRedirect(t *testing.T) {
 	c := browserFor(e.client.Transport, e.issuer)
 
 	authURL, _ := metadataAuthURL(e.issuer, id, "http://127.0.0.1:49152/callback", "mock", "", oidc.ScopeOpenID)
-	loc, _ := consentAndAuthorize(t, c, authURL)
+	loc, page := consentAndAuthorize(t, c, authURL)
+	// MCP authorization: the redirect host is shown clearly, here with its
+	// scheme, and a loopback redirect is warned about.
+	require.Contains(t, page, "data-redirect-host>127.0.0.1:49152<")
+	require.Contains(t, page, "data-redirect-scheme>http<")
+	require.Contains(t, page, "data-loopback-warning")
 	require.Equal(t, "127.0.0.1:49152", loc.Host)
 	require.Equal(t, "/callback", loc.Path)
 	require.NotEmpty(t, loc.Query().Get("code"))
@@ -338,6 +352,67 @@ func TestCIMDLoopbackRedirect(t *testing.T) {
 		resp.Body.Close()
 		require.Equal(t, http.StatusBadRequest, resp.StatusCode, bad)
 	}
+}
+
+// TestCIMDConsentPageUnavailable: when the document of a metadata client
+// becomes unavailable between /auth and the consent page, and no cached copy
+// may be used, the page answers 503 with Retry-After, not 500.
+func TestCIMDConsentPageUnavailable(t *testing.T) {
+	f := newCIMDFixture(t)
+	e := newInteropEnv(t, func(c *Config) {
+		enableCIMDUncached(f)(c)
+		c.ClientMetadata.MaxStale = time.Nanosecond
+	})
+	id := f.serveJSON(t, "/flaky.json", cimdDoc(f.URL+"/flaky.json", nil))
+	c := browserFor(e.client.Transport, e.issuer)
+	next := c.CheckRedirect
+	c.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if strings.HasSuffix(req.URL.Path, "/approval") {
+			return http.ErrUseLastResponse
+		}
+		return next(req, via)
+	}
+	authURL, _ := metadataAuthURL(e.issuer, id, interopRedirect, "mock", "", oidc.ScopeOpenID)
+	resp, err := c.Get(authURL)
+	require.NoError(t, err)
+	resp.Body.Close()
+	approval, err := resp.Location()
+	require.NoError(t, err)
+	require.True(t, strings.HasSuffix(approval.Path, "/approval"), approval.String())
+
+	f.set("/flaky.json", func(w http.ResponseWriter) { w.WriteHeader(http.StatusServiceUnavailable) })
+	resp, err = c.Get(approval.String())
+	require.NoError(t, err)
+	resp.Body.Close()
+	require.Equal(t, http.StatusServiceUnavailable, resp.StatusCode)
+	require.Equal(t, "30", resp.Header.Get("Retry-After"))
+}
+
+// TestCIMDReservedTrustedServers: the identifiers of trusted assertion
+// issuers and ID-JAG audiences are reserved (CIMD draft-03 §10.1).
+func TestCIMDReservedTrustedServers(t *testing.T) {
+	ids := trustedServerIDs(Config{
+		AssertionTrust: &assertion.Config{Issuers: []assertion.TrustedIssuer{{Issuer: "https://idp.example.com/tenant"}}},
+		IDJAG: &grants.IDJAGConfig{
+			KnownAudiences: []string{"https://as1.example.com/oauth"},
+			Policies:       map[string]grants.IDJAGPolicy{"c": {AllowedAudiences: []string{"https://as2.example.com/oauth"}}},
+		},
+	})
+	require.ElementsMatch(t, []string{"https://idp.example.com/tenant", "https://as1.example.com/oauth", "https://as2.example.com/oauth"}, ids)
+
+	f := newCIMDFixture(t)
+	issuerDoc := f.URL + "/idp.json"
+	e := newInteropEnv(t, func(c *Config) {
+		enableCIMD(f)(c)
+		c.IDJAG = &grants.IDJAGConfig{KnownAudiences: []string{issuerDoc}}
+	})
+	f.serveJSON(t, "/idp.json", cimdDoc(issuerDoc, nil))
+	authURL, _ := metadataAuthURL(e.issuer, issuerDoc, interopRedirect, "mock", "", oidc.ScopeOpenID)
+	resp, err := browserFor(e.client.Transport, e.issuer).Get(authURL)
+	require.NoError(t, err)
+	resp.Body.Close()
+	require.Equal(t, http.StatusBadRequest, resp.StatusCode)
+	require.Zero(t, f.count("/idp.json"), "not fetched")
 }
 
 // TestCIMDClientSourceBinding: codes and refresh tokens are bound to the

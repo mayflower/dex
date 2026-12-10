@@ -3,6 +3,7 @@ package consent
 import (
 	"context"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/url"
 	"slices"
@@ -52,6 +53,24 @@ func hostOf(raw string) string {
 		return u.Host
 	}
 	return raw
+}
+
+// approvalClient describes a metadata client on the consent page (MCP
+// authorization: the redirect URI's host is displayed clearly, with a
+// warning for a loopback redirect). Document redirect URIs are https or
+// loopback http with an ASCII host (server/cimd), so the host is shown as
+// the browser will reach it; a scheme other than https is shown too.
+func approvalClient(client clientlookup.Client, redirectURI string) *templates.ApprovalClient {
+	a := &templates.ApprovalClient{Host: hostOf(client.ID), RedirectHost: hostOf(redirectURI), DeclaredName: client.Name}
+	if u, err := url.Parse(redirectURI); err == nil {
+		if u.Scheme != "https" {
+			a.RedirectScheme = u.Scheme
+		}
+		host := u.Hostname()
+		ip := net.ParseIP(host)
+		a.Loopback = host == "localhost" || (ip != nil && ip.IsLoopback())
+	}
+	return a
 }
 
 // renderError renders a user-facing HTML error page.
@@ -204,12 +223,19 @@ func (h *Handler) handleApproval(w http.ResponseWriter, r *http.Request) {
 		client, err := h.clients().Get(ctx, authReq.ClientID)
 		if err != nil {
 			h.Logger.ErrorContext(ctx, "Failed to get client", "client_id", authReq.ClientID, "err", err)
+			if clientlookup.IsTransient(err) {
+				// The client's metadata document is unavailable for now
+				// (CIMD draft-03 §6.1): the user can retry.
+				w.Header().Set("Retry-After", "30")
+				h.renderError(r, w, http.StatusServiceUnavailable, "Client metadata is temporarily unavailable.")
+				return
+			}
 			h.renderError(r, w, http.StatusInternalServerError, "Failed to retrieve client.")
 			return
 		}
 		var metadataClient *templates.ApprovalClient
 		if client.Provenance.StoredSource() != "" {
-			metadataClient = &templates.ApprovalClient{Host: hostOf(client.ID), RedirectHost: hostOf(authReq.RedirectURI), DeclaredName: client.Name}
+			metadataClient = approvalClient(client, authReq.RedirectURI)
 		}
 		scopes := authReq.Scopes
 		var api *templates.ApprovalResource

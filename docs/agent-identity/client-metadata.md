@@ -117,13 +117,24 @@ refresh token is issued only to a client whose resolved grants include
 A metadata client is asked for consent unless the user approved this
 client, in this document version, before: `skipApprovalScreen` does not
 apply to it, and a request for `openid` alone needs a recorded approval too.
-A client whose callback is not `https` (loopback or custom scheme) is asked
-every time ([RFC 8252 §8.6](https://www.rfc-editor.org/rfc/rfc8252#section-8.6)):
-such a callback does not prove which application receives the response. The page names the client by the **host of its client ID**
-and shows the **host the response is sent to**, the resource and the
-permissions. The document's `client_name` is shown as a self-declared name,
-marked as not verified. `logo_uri` is not displayed (§10.9 asks for prefetch
-and validation first).
+A client whose callback is not `https` (a loopback callback; documents allow
+no other) is asked every time
+([RFC 8252 §8.6](https://www.rfc-editor.org/rfc/rfc8252#section-8.6)): such
+a callback does not prove which application receives the response. The page
+names the client by the **host of its client ID** and shows the **host the
+response is sent to**, the resource and the permissions. When the callback
+is not `https`, the page also shows its scheme (`http`); a loopback callback
+(`localhost`, `127.0.0.0/8`, `[::1]`) carries a warning that any program on
+the user's device can receive the result (MCP authorization: the redirect
+URI's host must be displayed clearly, loopback redirects warned about).
+Redirect hosts are always ASCII (see the document rules): an
+internationalized host is shown in its `xn--` form, never as Unicode that
+could imitate another host. The document's `client_name` is shown as a
+self-declared name, marked as not verified. `logo_uri` is not displayed
+(§10.9 asks for prefetch and validation first).
+
+If the document cannot be fetched when the consent page is shown and no
+cached copy may be used, the page answers `503` with `Retry-After: 30`.
 
 With sessions enabled, consent is remembered per client and **document
 version**: the key is the client ID and a digest of the properties the
@@ -145,26 +156,51 @@ Draft-03 §3, compared by simple string comparison and never normalized:
 | Rule | Source |
 | --- | --- |
 | Scheme `https` | §3 |
-| Host required; port allowed; no IPv6 zone identifier | §3, local |
+| Host required; port allowed (1–65535, not empty); no IPv6 zone identifier | §3, local |
 | Path required and not `/`; no `.` or `..` segments (also percent-encoded) | §3 |
 | No userinfo, no fragment | §3 |
 | No query | Local (§3: clients SHOULD NOT use one) |
 | At most 2048 characters, printable ASCII only | Local |
-| Not equal to Dex's issuer or a reserved identifier | §10.1 |
+| Not equal to Dex's issuer or the identifier of a server Dex trusts (below) | §10.1 |
+
+**Reserved identifiers** (§10.1). A client ID is refused, before anything is
+fetched, when it equals:
+
+- Dex's issuer;
+- a [resource](resources.md) identifier. Resources live in storage, so the
+  check reads the resource store on every resolution, also for a cached
+  document; a storage failure fails the request with `503`;
+- the issuer of a [trusted assertion](assertion-trust.md) (`assertionTrust`);
+- an ID-JAG audience named in the configuration file (static clients'
+  `idJAGPolicy` and `authorization.idJAG` targets). Audiences named only by
+  clients created through the API are not reserved: they are not known
+  without reading every client.
 
 ## Document rules
 
 | Rule | Result | Source |
 | --- | --- | --- |
-| JSON object, `client_id` equal to the fetched URL | otherwise terminal, `client_id` mismatch reported as `ErrIdentityMismatch` | §4 |
+| One JSON object; no member name twice in any object; at most 16 levels deep; nothing after it | terminal (malformed) | §4, local |
+| Member names matched exactly: `CLIENT_ID` or `Redirect_URIs` are unknown members and ignored, never read as `client_id` or `redirect_uris` | – | §4 (RFC 8259) |
+| `client_id` present, a non-empty string | terminal (malformed, grants untouched) | §4 |
+| `client_id` equal to the fetched URL | terminal, reported as `ErrIdentityMismatch` (grants revoked, below) | §4, §6.1 |
 | No `client_secret`, `client_secret_expires_at` | terminal | §4.1 |
-| No shared-secret authentication method, no private keys, not both `jwks` and `jwks_uri` | terminal | §4.1, §5 |
+| No shared-secret authentication method, not both `jwks` and `jwks_uri` | terminal | §4.1, §5 |
+| `jwks`, whenever present (also for a client using `none`), holds 1 to 16 valid public asymmetric keys: no private parts, no symmetric (`oct`) keys | terminal | §4.1 |
 | Authentication method: plural list first; singular must be in the plural list; none declared means `none`; `private_key_jwt` preferred and then requires `jwks` or `jwks_uri` | as in [client-authentication.md](client-authentication.md#client-metadata-documents) | §5 |
 | `jwks_uri` is `https` | terminal | Local |
 | `grant_types` (default `authorization_code`) and `response_types` (default `code`) intersected with the resolver's policy | empty intersection is terminal | §6 |
 | `redirect_uris` absolute, without fragment; required when `authorization_code` is allowed | terminal | §4.2, local |
+| Every redirect URI is `https`, or `http` on a loopback host (`localhost`, `127.0.0.0/8`, `[::1]`); custom schemes (`com.example.app:/cb`), `javascript:`, `data:` and other `http` hosts are refused | terminal | MCP authorization; RFC 8252 §7.3 |
+| Redirect hosts are ASCII without percent-encoding and without userinfo; an internationalized host is registered in its A-label (`xn--`) form | terminal | Local (consent display) |
 
 A terminal failure makes the request fail with `401 invalid_client`.
+
+Native applications use a loopback redirect
+([RFC 8252 §7.3](https://www.rfc-editor.org/rfc/rfc8252#section-7.3)); the
+private-use URI scheme redirects of RFC 8252 §7.1 are not accepted for
+metadata clients, as the MCP authorization profile requires. A registered
+client may still use them.
 
 **Grant policy.** The default policy allows `authorization_code` and
 `refresh_token`, the grants that are bound to the client's source (above);
@@ -187,6 +223,10 @@ Documents are fetched with `GET`, `Accept: application/json`, a generic
   redirect the connection;
 - uses no proxy, follows no redirects (a `3xx` is a terminal failure, §6)
   and keeps no cookies;
+- verifies the server certificate; a certificate that does not verify
+  (unknown authority, expired, wrong host) is a terminal failure, like a
+  disallowed destination: the document is not served under the client ID's
+  authority, so no cached copy stands in for it;
 - times out after 5 seconds.
 
 Only `200` with `application/json` or `application/*+json` is accepted. At
@@ -206,17 +246,36 @@ Dex sets it only in tests.
 
 | Behaviour | Value | Source |
 | --- | --- | --- |
-| Valid document cached for `Cache-Control: max-age` | clamped to 1 minute … 24 hours | §6.2 |
+| Valid document cached for `Cache-Control: max-age` less the response's `Age` | clamped to 1 minute … 24 hours | §6.2, RFC 9111 §4.2.3 |
+| `Cache-Control` | every field line is read; of repeated `max-age` directives the first counts | RFC 9111 §4.2.1 |
 | Without `max-age` | 10 minutes | §6.2 |
 | `no-store` / `no-cache` | 1 minute (the minimum also limits how often one URL is fetched) | §6.2 |
 | `Expires` | ignored | §6.2 |
-| Errors, invalid documents | never cached; a terminal failure also drops the cached document | §6.2 |
-| Transient failure (network error, timeout, `5xx`, `408`, `429`) with a cached document | the last valid document stays in use, marked stale, for up to 24 hours after it was fetched; a new attempt at most every 30 seconds | §6.1 |
+| Invalid documents | never cached as documents; a terminal failure also drops the cached document | §6.2 |
+| Failure without a usable document (terminal, or transient without a cached copy) | remembered for 30 seconds per URL (negative cache, at most 1024 URLs): requests in that time get the same failure without a fetch. A fetch refused for capacity (below) is not remembered | Local |
+| Transient failure (network error, timeout, `5xx`, `403`, `408`, `429`) with a cached document | the last valid document stays in use, marked stale, for up to 24 hours after it was fetched; a new attempt at most every 30 seconds | §6.1 |
 | Transient failure without a usable document | `503 temporarily_unavailable` | §6.1 |
 | Concurrent resolutions of one URL | one shared fetch; a caller that disconnects does not cancel it | Local |
 | Concurrent fetches | at most 16; a fetch that waits longer than 1 second for a slot fails transiently | Local |
-| Cached documents | at most 1024; expired entries are evicted first, then the oldest | Local |
+| Concurrent fetches to one registrable domain (eTLD+1, so `a.example.com` and `b.example.com` count together; an IP address counts alone) | at most 2; one more fails transiently at once, without waiting for a slot | Local |
+| Cached documents | at most 1024; expired entries are evicted first, then the one used least recently | Local |
 | Internal error during a resolution | fails that resolution (`invalid_client`), never the process | Local |
+
+**Status codes.** `200` is the only success. `5xx`, `408` and `429` are
+transient, and so is `403`: CDNs and web application firewalls answer
+automated clients with it (bot challenges), which says nothing about the
+document, and treating it as terminal would drop a working client at once.
+Every other status (`3xx`, `401`, `404`, `410`, …) is terminal. The owner
+of a client ID retires it with `404` or `410`; a client whose host answers
+`403` for good stops working when its cached document is 24 hours old.
+
+**Fetch limits.** Requests naming unknown client IDs make Dex fetch, so the
+limits above bound what one party can make it do: a slow host holds at most
+two of the 16 fetch slots per registrable domain, a URL that fails is not
+fetched again for 30 seconds, and documents in use are not evicted by a
+stream of new ones. A party with many registrable domains can still occupy
+the fetch slots; new metadata clients then get `503` until slots free up
+(at most 5 seconds per fetch), while cached clients keep working.
 
 ## Changes and identity mismatch
 
@@ -257,8 +316,11 @@ no registration to delete.
 document cached uses it (above); one without fails the request with
 `503 temporarily_unavailable` and consumes no code or refresh token;
 introspection keeps the client's tokens active. A terminal failure (invalid
-document, `4xx`) rejects the client's requests and reports its tokens
-inactive at introspection while it lasts. Introspection reports a metadata
+document, a `4xx` other than `403`, `408` and `429`, an untrusted
+certificate) rejects the client's requests and reports its tokens
+inactive at introspection while it lasts. A document without `client_id`
+is malformed, not a mismatch: it fails the client like any invalid
+document and revokes nothing. Introspection reports a metadata
 client's refresh token active only while the client could redeem it: same
 binding, `refresh_token` among its grants.
 

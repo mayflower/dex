@@ -382,6 +382,11 @@ type ApprovalClient struct {
 	Host string
 	// RedirectHost is the host the authorization response is sent to.
 	RedirectHost string
+	// RedirectScheme is the redirect URI's scheme when it is not https.
+	RedirectScheme string
+	// Loopback marks a redirect to this device (localhost or a loopback
+	// address), which any local program may be listening on.
+	Loopback bool
 	// DeclaredName is the document's client_name: display data only.
 	DeclaredName string
 }

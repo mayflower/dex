@@ -44,6 +44,7 @@ func metadataError(format string, args ...any) error {
 //     Without either, the method is none; the RFC 7591 default
 //     client_secret_basic is not applied.
 //   - Shared-secret methods must not appear, nor both jwks and jwks_uri.
+//     A jwks must hold only public asymmetric keys, whatever the method.
 //   - The declared methods are intersected with supported, in Dex's order of
 //     preference. When the client declares private_key_jwt and Dex supports
 //     it, it is required; the client must then publish jwks or jwks_uri.
@@ -80,6 +81,14 @@ func AuthenticationFromMetadata(md Metadata, supported []string) (*storage.Clien
 	}
 	if len(md.JWKS) > 0 && md.JWKSURI != "" {
 		return nil, false, metadataError("jwks and jwks_uri must not both be present")
+	}
+	// draft-03 §4.1: a document must not hold private or symmetric keys.
+	// The keys are checked whenever they are published, also when the
+	// client authenticates with none and never uses them.
+	if len(md.JWKS) > 0 {
+		if _, err := storage.ParseClientJWKS(md.JWKS); err != nil {
+			return nil, false, metadataError("%v", err)
+		}
 	}
 
 	var method string

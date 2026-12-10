@@ -361,6 +361,19 @@ func (s *Server) mount(routes router.Mux, c Config, rc resolvedConfig) {
 		if m.HTTPClient == nil {
 			m.HTTPClient = cimd.NewHTTPClient(httpclient.RestrictedOptions{})
 		}
+		// CIMD draft-03 §10.1: a client ID must not name a server Dex
+		// trusts: a resource (looked up on each resolution, as resources
+		// live in storage), a trusted assertion issuer, an ID-JAG audience.
+		m.ReservedIdentifiers = append(m.ReservedIdentifiers, trustedServerIDs(c)...)
+		if m.Reserved == nil {
+			m.Reserved = func(ctx context.Context, clientID string) (bool, error) {
+				_, err := s.storage.GetResource(ctx, clientID)
+				if errors.Is(err, storage.ErrNotFound) {
+					return false, nil
+				}
+				return err == nil, err
+			}
+		}
 		clients.Metadata = m
 		// CIMD draft-03 §6.1: a document that now names another client
 		// invalidates what was issued to the client ID. The revocation is an
@@ -580,6 +593,26 @@ func (s *Server) startGarbageCollection(ctx context.Context, frequency time.Dura
 // server still serves directly (e.g. /healthz).
 func (s *Server) renderError(r *http.Request, w http.ResponseWriter, status int, description string) {
 	templates.RenderError(s.templates, s.logger, r, w, status, description)
+}
+
+// trustedServerIDs are the identifiers of servers configured as trusted that a
+// Client ID Metadata Document URL must not equal (CIMD draft-03 §10.1): the
+// issuers of trusted assertions and the authorization servers ID-JAGs are
+// issued for.
+func trustedServerIDs(c Config) []string {
+	var ids []string
+	if c.AssertionTrust != nil {
+		for _, iss := range c.AssertionTrust.Issuers {
+			ids = append(ids, iss.Issuer)
+		}
+	}
+	if c.IDJAG != nil {
+		ids = append(ids, c.IDJAG.KnownAudiences...)
+		for _, p := range c.IDJAG.Policies {
+			ids = append(ids, p.AllowedAudiences...)
+		}
+	}
+	return ids
 }
 
 // revokeMismatchedClient retires everything issued to a metadata client whose

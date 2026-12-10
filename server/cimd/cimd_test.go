@@ -40,6 +40,10 @@ func TestValidateIdentifier(t *testing.T) {
 		"https://app.example.com/clïent":                                      false,
 		"https://[fe80::1%25eth0]/client":                                     false,
 		"https://[64:ff9b::a00:1%25x]:6379/c":                                 false,
+		"https://app.example.com:65535/client":                                true,
+		"https://app.example.com:99999/client":                                false,
+		"https://app.example.com:0/client":                                    false,
+		"https://app.example.com:/client":                                     false,
 		"https://app.example.com/" + strings.Repeat("a", MaxIdentifierLength): false,
 	} {
 		err := ValidateIdentifier(id)
@@ -510,14 +514,20 @@ func TestResolverCache(t *testing.T) {
 
 	t.Run("outage without a cached document", func(t *testing.T) {
 		f := newFixture(t)
-		r, _ := newResolver(t, f)
+		r, clk := newResolver(t, f)
 		f.handle("/down", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusBadGateway) })
 		_, err := r.Resolve(ctx, f.url("/down"))
 		require.True(t, clientlookup.IsTransient(err))
-		// Errors are not cached.
+		// The failure is remembered briefly (negative cache), then fetched
+		// again.
 		f.serve(t, "/down", publicDoc())
 		_, err = r.Resolve(ctx, f.url("/down"))
+		require.True(t, clientlookup.IsTransient(err))
+		require.Equal(t, int32(1), f.fetches.Load())
+		clk.add(DefaultFailureTTL)
+		_, err = r.Resolve(ctx, f.url("/down"))
 		require.NoError(t, err)
+		require.Equal(t, int32(2), f.fetches.Load())
 	})
 
 	t.Run("terminal mismatch drops the cached document", func(t *testing.T) {
@@ -535,6 +545,7 @@ func TestResolverCache(t *testing.T) {
 		require.ErrorIs(t, err, clientlookup.ErrIdentityMismatch)
 		// Not served from cache afterwards, also not during an outage.
 		f.handle("/c", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusServiceUnavailable) })
+		clk.add(DefaultFailureTTL)
 		_, err = r.Resolve(ctx, f.url("/c"))
 		require.True(t, clientlookup.IsTransient(err))
 	})

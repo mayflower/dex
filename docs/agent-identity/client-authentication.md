@@ -215,7 +215,8 @@ as draft-ietf-oauth-client-id-metadata-document-03 §5 specifies: the plural
 `token_endpoint_auth_methods_supported` takes precedence; a singular
 `token_endpoint_auth_method` must then be one of its values; without either the
 method is `none`; shared-secret methods and `jwks` together with `jwks_uri` are
-rejected.
+rejected, and so is a `jwks` with private or symmetric keys, whatever the
+method (§4.1).
 
 ### Discovery
 

@@ -2,18 +2,23 @@ package cimd
 
 import (
 	"context"
+	"crypto/tls"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
+	"math"
 	"mime"
 	"net"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"golang.org/x/net/publicsuffix"
 	"golang.org/x/sync/singleflight"
 
 	"github.com/dexidp/dex/pkg/httpclient"
@@ -33,7 +38,9 @@ const (
 	DefaultRetryInterval              = 30 * time.Second
 	DefaultMaxEntries                 = 1024
 	DefaultMaxConcurrentFetches       = 16
+	DefaultMaxFetchesPerHost          = 2
 	DefaultCapacityWait               = time.Second
+	DefaultFailureTTL                 = 30 * time.Second
 )
 
 // DefaultGrantTypes are the grants a metadata client may use unless the
@@ -51,12 +58,16 @@ var (
 // Issuer and HTTPClient (see NewHTTPClient).
 //
 // Caching (draft-03 §6.2): a valid document is cached for its Cache-Control
-// max-age, clamped to [MinTTL, MaxTTL], or DefaultTTL without one. Errors and
-// invalid documents are never cached; a terminal failure also drops the
-// cached document. After a transient failure the last valid document stays in
-// use (draft-03 §6.1) for up to MaxStale after it was fetched, with a new
-// attempt at most every RetryInterval. Concurrent resolutions of one URL
-// share one fetch; at most MaxConcurrentFetches fetches run at once.
+// max-age less its Age (RFC 9111 §4.2.3), clamped to [MinTTL, MaxTTL], or
+// DefaultTTL without one. A terminal failure drops the cached document.
+// After a transient failure the last valid document stays in use (draft-03
+// §6.1) for up to MaxStale after it was fetched, with a new attempt at most
+// every RetryInterval. A failure without a usable document is remembered for
+// FailureTTL, so a failing URL is not fetched again on every request.
+// Concurrent resolutions of one URL share one fetch; at most
+// MaxConcurrentFetches fetches run at once, at most MaxFetchesPerHost of them
+// to one registrable domain. When the cache is full, the least recently used
+// document is evicted.
 type Resolver struct {
 	// HTTPClient fetches documents. It must refuse special-use addresses
 	// and redirects. Nil uses NewHTTPClient with its defaults.
@@ -65,6 +76,10 @@ type Resolver struct {
 	// ReservedIdentifiers entry, is rejected (draft-03 §10.1).
 	Issuer              string
 	ReservedIdentifiers []string
+	// Reserved, if set, reports whether clientID names something else Dex
+	// trusts, such as a resource server (draft-03 §10.1). It is asked on
+	// every resolution; an error fails the resolution transiently.
+	Reserved func(ctx context.Context, clientID string) (bool, error)
 	// Policy limits grant types, response types and authentication methods
 	// of resolved clients; zero fields use the defaults.
 	Policy Policy
@@ -78,18 +93,26 @@ type Resolver struct {
 	RetryInterval        time.Duration
 	MaxEntries           int
 	MaxConcurrentFetches int
+	// MaxFetchesPerHost bounds the fetches to one registrable domain (or IP
+	// address) that run at once; one more fails transiently at once.
+	MaxFetchesPerHost int
 	// CapacityWait is how long a fetch waits for a free slot before it
 	// fails transiently.
 	CapacityWait time.Duration
+	// FailureTTL is how long a failed resolution without a usable cached
+	// document is answered from memory before the URL is fetched again.
+	FailureTTL time.Duration
 
 	Logger *slog.Logger
 	Now    func() time.Time
 
-	initOnce sync.Once
-	sem      chan struct{}
-	group    singleflight.Group
-	mu       sync.Mutex
-	entries  map[string]*entry
+	initOnce    sync.Once
+	sem         chan struct{}
+	group       singleflight.Group
+	mu          sync.Mutex
+	entries     map[string]*entry
+	failures    map[string]*failure
+	hostFetches map[string]int
 }
 
 type entry struct {
@@ -98,6 +121,13 @@ type entry struct {
 	fetchedAt  time.Time
 	expiresAt  time.Time
 	retryAfter time.Time
+	usedAt     time.Time
+}
+
+// failure is a remembered failed resolution (the negative cache).
+type failure struct {
+	err   clientlookup.Error
+	until time.Time
 }
 
 // NewHTTPClient returns the restricted HTTP client documents and their key
@@ -121,6 +151,8 @@ func (r *Resolver) init() {
 	r.initOnce.Do(func() {
 		r.sem = make(chan struct{}, or(r.MaxConcurrentFetches, DefaultMaxConcurrentFetches))
 		r.entries = map[string]*entry{}
+		r.failures = map[string]*failure{}
+		r.hostFetches = map[string]int{}
 		if r.Logger == nil {
 			r.Logger = slog.New(slog.DiscardHandler)
 		}
@@ -170,20 +202,39 @@ func (r *Resolver) Resolve(ctx context.Context, clientID string) (clientlookup.C
 			return clientlookup.Client{}, terminal(ReasonReservedIdentifier, errors.New("client ID is reserved"))
 		}
 	}
+	if r.Reserved != nil {
+		reserved, err := r.Reserved(ctx, clientID)
+		if err != nil {
+			return clientlookup.Client{}, transient(ReasonReservedCheck, err)
+		}
+		if reserved {
+			return clientlookup.Client{}, terminal(ReasonReservedIdentifier, errors.New("client ID names a trusted server"))
+		}
+	}
 
 	now := r.now()
 	r.mu.Lock()
 	if e, ok := r.entries[clientID]; ok {
 		if now.Before(e.expiresAt) {
+			e.usedAt = now
 			c := e.cached(false)
 			r.mu.Unlock()
 			return c, nil
 		}
 		if now.Before(e.retryAfter) {
+			e.usedAt = now
 			c := e.cached(true)
 			r.mu.Unlock()
 			return c, nil
 		}
+	}
+	if f, ok := r.failures[clientID]; ok {
+		if now.Before(f.until) {
+			err := f.err
+			r.mu.Unlock()
+			return clientlookup.Client{}, &err
+		}
+		delete(r.failures, clientID)
 	}
 	r.mu.Unlock()
 
@@ -234,6 +285,10 @@ func (r *Resolver) refresh(ctx context.Context, clientID string) (clientlookup.C
 			return prev.cached(true), nil
 		}
 		delete(r.entries, clientID)
+		if errors.As(err, &lerr) && lerr.Reason != ReasonCapacity {
+			// Remembered without Changed: the change is reported once.
+			r.rememberFailureLocked(clientID, *lerr, now)
+		}
 		if prev != nil && errors.As(err, &lerr) {
 			changed := *lerr
 			changed.Changed = true
@@ -241,6 +296,7 @@ func (r *Resolver) refresh(ctx context.Context, clientID string) (clientlookup.C
 		}
 		return clientlookup.Client{}, err
 	}
+	delete(r.failures, clientID)
 
 	client.Provenance = clientlookup.Provenance{
 		Source:        clientlookup.SourceMetadataDocument,
@@ -258,30 +314,93 @@ func (r *Resolver) refresh(ctx context.Context, clientID string) (clientlookup.C
 	if prev == nil && len(r.entries) >= or(r.MaxEntries, DefaultMaxEntries) {
 		r.evictLocked(now)
 	}
-	r.entries[clientID] = &entry{client: client, digest: dig, fetchedAt: now, expiresAt: now.Add(ttl)}
+	r.entries[clientID] = &entry{client: client, digest: dig, fetchedAt: now, expiresAt: now.Add(ttl), usedAt: now}
 	return client, nil
 }
 
 // evictLocked frees one cache slot: an expired entry if there is one, else
-// the entry fetched longest ago.
+// the entry used least recently, so documents in active use stay.
 func (r *Resolver) evictLocked(now time.Time) {
-	var oldest string
-	var oldestAt time.Time
+	var lru string
+	var lruAt time.Time
 	for id, e := range r.entries {
 		if !now.Before(e.expiresAt) && !now.Before(e.retryAfter) {
 			delete(r.entries, id)
 			return
 		}
-		if oldest == "" || e.fetchedAt.Before(oldestAt) {
-			oldest, oldestAt = id, e.fetchedAt
+		if lru == "" || e.usedAt.Before(lruAt) {
+			lru, lruAt = id, e.usedAt
 		}
 	}
-	delete(r.entries, oldest)
+	delete(r.entries, lru)
+}
+
+// rememberFailureLocked records a failed resolution for FailureTTL. The
+// negative cache is bounded like the document cache.
+func (r *Resolver) rememberFailureLocked(clientID string, err clientlookup.Error, now time.Time) {
+	err.Changed = false
+	if _, ok := r.failures[clientID]; !ok && len(r.failures) >= or(r.MaxEntries, DefaultMaxEntries) {
+		var first string
+		var firstUntil time.Time
+		for id, f := range r.failures {
+			if !now.Before(f.until) {
+				first = id
+				break
+			}
+			if first == "" || f.until.Before(firstUntil) {
+				first, firstUntil = id, f.until
+			}
+		}
+		delete(r.failures, first)
+	}
+	r.failures[clientID] = &failure{err: err, until: now.Add(or(r.FailureTTL, DefaultFailureTTL))}
+}
+
+// hostKey is what the per-host fetch limit counts: the registrable domain
+// (eTLD+1), so the subdomains of one domain share a limit, or the host
+// itself for an IP address or a name without a known suffix.
+func hostKey(clientID string) string {
+	u, err := url.Parse(clientID)
+	if err != nil {
+		return clientID
+	}
+	host := strings.ToLower(u.Hostname())
+	if net.ParseIP(host) != nil {
+		return host
+	}
+	if d, err := publicsuffix.EffectiveTLDPlusOne(host); err == nil {
+		return d
+	}
+	return host
+}
+
+func (r *Resolver) acquireHost(key string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.hostFetches[key] >= or(r.MaxFetchesPerHost, DefaultMaxFetchesPerHost) {
+		return false
+	}
+	r.hostFetches[key]++
+	return true
+}
+
+func (r *Resolver) releaseHost(key string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.hostFetches[key]--; r.hostFetches[key] <= 0 {
+		delete(r.hostFetches, key)
+	}
 }
 
 // fetch retrieves and validates the document at clientID (draft-03 §6).
 func (r *Resolver) fetch(ctx context.Context, clientID string) (clientlookup.Client, string, time.Duration, error) {
 	timeout := or(r.FetchTimeout, DefaultFetchTimeout)
+	// One slow or hostile domain must not hold every fetch slot.
+	host := hostKey(clientID)
+	if !r.acquireHost(host) {
+		return clientlookup.Client{}, "", 0, transient(ReasonCapacity, fmt.Errorf("too many concurrent metadata fetches to %s", host))
+	}
+	defer r.releaseHost(host)
 	select {
 	case r.sem <- struct{}{}:
 		defer func() { <-r.sem }()
@@ -308,7 +427,11 @@ func (r *Resolver) fetch(ctx context.Context, clientID string) (clientlookup.Cli
 	case resp.StatusCode == http.StatusOK:
 	case resp.StatusCode >= 300 && resp.StatusCode < 400:
 		return clientlookup.Client{}, "", 0, terminal(ReasonRedirect, fmt.Errorf("status %d", resp.StatusCode))
-	case resp.StatusCode >= 500 || resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode == http.StatusRequestTimeout:
+	// 403 is transient: CDNs and web application firewalls answer
+	// automated clients with it (bot challenges), which says nothing about
+	// the document. A client is retired with 404 or 410.
+	case resp.StatusCode >= 500 || resp.StatusCode == http.StatusTooManyRequests ||
+		resp.StatusCode == http.StatusRequestTimeout || resp.StatusCode == http.StatusForbidden:
 		return clientlookup.Client{}, "", 0, transient(ReasonUnexpectedStatus, fmt.Errorf("status %d", resp.StatusCode))
 	default:
 		return clientlookup.Client{}, "", 0, terminal(ReasonUnexpectedStatus, fmt.Errorf("status %d", resp.StatusCode))
@@ -339,6 +462,16 @@ func classifyFetchError(err error) error {
 	if errors.As(err, &dnsErr) && dnsErr.IsNotFound {
 		return terminal(ReasonFetchFailed, err)
 	}
+	// A certificate that does not verify is a trust failure, like a
+	// disallowed destination: the document is not served under the client
+	// ID's authority, and no cached copy may stand in for it.
+	var certErr *tls.CertificateVerificationError
+	var unknownCA x509.UnknownAuthorityError
+	var invalidCert x509.CertificateInvalidError
+	var hostErr x509.HostnameError
+	if errors.As(err, &certErr) || errors.As(err, &unknownCA) || errors.As(err, &invalidCert) || errors.As(err, &hostErr) {
+		return terminal(ReasonCertificate, err)
+	}
 	return transient(ReasonFetchFailed, err)
 }
 
@@ -351,20 +484,37 @@ func jsonContentType(v string) bool {
 	return mt == "application/json" || (strings.HasPrefix(mt, "application/") && strings.HasSuffix(mt, "+json"))
 }
 
-// ttl derives the cache lifetime from Cache-Control (RFC 9111). Expires is
-// not honored (draft-03 §6.2).
+// ttl derives the cache lifetime from Cache-Control and Age (RFC 9111).
+// Every Cache-Control field line counts; of repeated max-age directives the
+// first is used (§4.2.1). The lifetime is max-age less the response's age
+// (§4.2.3), so a document a CDN has held for a while is not cached for its
+// full max-age again. Expires is not honored (draft-03 §6.2).
 func (r *Resolver) ttl(h http.Header) time.Duration {
 	minTTL, maxTTL := or(r.MinTTL, DefaultMinTTL), or(r.MaxTTL, DefaultMaxTTL)
 	noStore, maxAge := false, int64(-1)
-	for _, directive := range strings.Split(h.Get("Cache-Control"), ",") {
-		name, value, _ := strings.Cut(strings.ToLower(strings.TrimSpace(directive)), "=")
-		switch name {
-		case "no-store", "no-cache":
-			noStore = true
-		case "max-age":
-			if s, err := strconv.ParseInt(strings.Trim(value, `"`), 10, 64); err == nil && s >= 0 {
-				maxAge = s
+	for _, line := range h.Values("Cache-Control") {
+		for _, directive := range strings.Split(line, ",") {
+			name, value, _ := strings.Cut(strings.ToLower(strings.TrimSpace(directive)), "=")
+			switch name {
+			case "no-store", "no-cache":
+				noStore = true
+			case "max-age":
+				if s, err := strconv.ParseInt(strings.Trim(value, `"`), 10, 64); err == nil && s >= 0 && maxAge < 0 {
+					maxAge = s
+				}
 			}
+		}
+	}
+	// §5.1: Age is a non-negative integer, the first if repeated; an
+	// invalid value is ignored, one too large to represent is very old.
+	var age int64
+	if v := h.Get("Age"); v != "" {
+		a, err := strconv.ParseUint(strings.TrimSpace(v), 10, 63)
+		switch {
+		case err == nil:
+			age = int64(a)
+		case errors.Is(err, strconv.ErrRange):
+			age = math.MaxInt64
 		}
 	}
 	ttl := or(r.DefaultTTL, DefaultTTL)
@@ -372,7 +522,7 @@ func (r *Resolver) ttl(h http.Header) time.Duration {
 	case noStore:
 		ttl = 0
 	case maxAge >= 0:
-		ttl = time.Duration(min(maxAge, int64(maxTTL/time.Second))) * time.Second
+		ttl = time.Duration(min(max(maxAge-age, 0), int64(maxTTL/time.Second))) * time.Second
 	}
 	// The minimum also rate-limits fetches of one URL (draft-03 §6.2 allows
 	// fetching less often than the headers ask).

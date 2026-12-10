@@ -16,8 +16,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
+	"net"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/dexidp/dex/server/clientauth"
@@ -42,6 +45,8 @@ const (
 	ReasonUnsupportedTypes      = "metadata_unsupported_grant_or_response_types"
 	ReasonAuthentication        = "metadata_unusable_authentication"
 	ReasonCapacity              = "metadata_fetch_capacity"
+	ReasonCertificate           = "metadata_untrusted_certificate"
+	ReasonReservedCheck         = "reserved_client_id_check_failed"
 )
 
 // MaxIdentifierLength bounds a client identifier URL (local limit).
@@ -95,6 +100,14 @@ func ValidateIdentifier(clientID string) error {
 	}
 	if strings.Contains(u.Host, "%") {
 		return errors.New("zone identifiers are not allowed")
+	}
+	if strings.HasSuffix(u.Host, ":") {
+		return errors.New("empty port")
+	}
+	if p := u.Port(); p != "" {
+		if n, err := strconv.Atoi(p); err != nil || n < 1 || n > 65535 {
+			return errors.New("port out of range")
+		}
 	}
 	if u.Opaque != "" || u.EscapedPath() == "" || u.EscapedPath() == "/" {
 		return errors.New("a path other than / is required")
@@ -152,25 +165,130 @@ func (p Policy) authMethods(clientID string) []string {
 	return slices.DeleteFunc(slices.Clone(methods), func(m string) bool { return m == storage.AuthMethodPrivateKeyJWT })
 }
 
+// maxDepth bounds the nesting of a document. Every property Dex reads is at
+// most four levels deep (jwks.keys[i].x5c[j]).
+const maxDepth = 16
+
+// checkShape walks the JSON tokens of a document: one top-level object, no
+// duplicate member names in any object (parsers resolve them differently, so
+// two readers of one document could see two clients), bounded nesting and
+// no trailing data.
+func checkShape(b []byte) error {
+	dec := json.NewDecoder(bytes.NewReader(b))
+	tok, err := dec.Token()
+	if err != nil {
+		return err
+	}
+	if d, ok := tok.(json.Delim); !ok || d != '{' {
+		return errors.New("not an object")
+	}
+	type frame struct {
+		object bool
+		names  map[string]bool
+		key    bool // the next token of an object is a member name
+	}
+	stack := []frame{{object: true, names: map[string]bool{}, key: true}}
+	for len(stack) > 0 {
+		tok, err := dec.Token()
+		if err != nil {
+			return err
+		}
+		top := &stack[len(stack)-1]
+		if top.object && top.key {
+			if d, ok := tok.(json.Delim); ok && d == '}' {
+				stack = stack[:len(stack)-1]
+				continue
+			}
+			name, ok := tok.(string)
+			if !ok {
+				return errors.New("invalid member name")
+			}
+			if top.names[name] {
+				return fmt.Errorf("duplicate member %q", name)
+			}
+			top.names[name] = true
+			top.key = false
+			continue
+		}
+		if top.object {
+			top.key = true
+		}
+		switch d, _ := tok.(json.Delim); d {
+		case '{', '[':
+			if len(stack) >= maxDepth {
+				return errors.New("too deeply nested")
+			}
+			stack = append(stack, frame{object: d == '{', names: map[string]bool{}, key: d == '{'})
+		case ']', '}':
+			stack = stack[:len(stack)-1]
+		}
+	}
+	if _, err := dec.Token(); !errors.Is(err, io.EOF) {
+		return errors.New("trailing data")
+	}
+	return nil
+}
+
+// decodeDocument decodes a document strictly. Member names are matched
+// exactly, as JSON defines them: encoding/json would match struct fields
+// case-insensitively, so a "CLIENT_ID" member could stand in for client_id
+// or a "Redirect_URIs" member for redirect_uris. Members Dex does not use,
+// in any spelling, are ignored.
+func decodeDocument(body []byte) (Document, map[string]json.RawMessage, error) {
+	var doc Document
+	if err := checkShape(body); err != nil {
+		return doc, nil, err
+	}
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(body, &raw); err != nil {
+		return doc, nil, err
+	}
+	for name, dst := range map[string]any{
+		"client_id":                             &doc.ClientID,
+		"client_name":                           &doc.ClientName,
+		"client_uri":                            &doc.ClientURI,
+		"logo_uri":                              &doc.LogoURI,
+		"redirect_uris":                         &doc.RedirectURIs,
+		"grant_types":                           &doc.GrantTypes,
+		"response_types":                        &doc.ResponseTypes,
+		"scope":                                 &doc.Scope,
+		"token_endpoint_auth_method":            &doc.TokenEndpointAuthMethod,
+		"token_endpoint_auth_methods_supported": &doc.TokenEndpointAuthMethodsSupported,
+		"token_endpoint_auth_signing_alg":       &doc.TokenEndpointAuthSigningAlg,
+		"jwks_uri":                              &doc.JWKSURI,
+	} {
+		if v, ok := raw[name]; ok {
+			if err := json.Unmarshal(v, dst); err != nil {
+				return doc, nil, fmt.Errorf("%s: %v", name, err)
+			}
+		}
+	}
+	// A null jwks is an absent one.
+	if v, ok := raw["jwks"]; ok && string(v) != "null" {
+		doc.JWKS = v
+	}
+	return doc, raw, nil
+}
+
 // parseDocument decodes and validates a document fetched from clientID and
 // converts it into Dex's client model.
 func parseDocument(clientID string, body []byte, policy Policy) (clientlookup.Client, string, error) {
-	var raw map[string]json.RawMessage
-	if err := json.Unmarshal(body, &raw); err != nil || raw == nil {
-		return clientlookup.Client{}, "", terminal(ReasonMalformed, errors.New("document is not a JSON object"))
+	doc, raw, err := decodeDocument(body)
+	if err != nil {
+		return clientlookup.Client{}, "", terminal(ReasonMalformed, err)
 	}
 	for _, p := range forbiddenProperties {
 		if _, ok := raw[p]; ok {
 			return clientlookup.Client{}, "", terminal(ReasonForbiddenProperty, fmt.Errorf("property %q is not allowed", p))
 		}
 	}
-	var doc Document
-	d := json.NewDecoder(bytes.NewReader(body))
-	if err := d.Decode(&doc); err != nil {
-		return clientlookup.Client{}, "", terminal(ReasonMalformed, err)
-	}
 	// draft-03 §4: client_id is required and equals the URL the document
-	// was fetched from, by simple string comparison.
+	// was fetched from, by simple string comparison. A document without one
+	// is malformed; only a document naming another client is a mismatch
+	// (which revokes the client's grants, §6.1).
+	if doc.ClientID == "" {
+		return clientlookup.Client{}, "", terminal(ReasonMalformed, errors.New("client_id is required"))
+	}
 	if doc.ClientID != clientID {
 		return clientlookup.Client{}, "", terminal(ReasonIdentityMismatch, clientlookup.ErrIdentityMismatch)
 	}
@@ -258,6 +376,13 @@ func consentDigest(doc Document) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// validRedirectURI applies the MCP authorization profile: every redirect
+// URI is https, or http on a loopback host (localhost, 127.0.0.0/8, [::1];
+// RFC 8252 §7.3). Custom schemes and other http hosts are refused. The host
+// must be ASCII without percent-encoding, so the consent page shows it as the
+// browser will reach it (an internationalized host is registered in its
+// A-label form, xn--…), and must carry no userinfo, which could make the
+// URI look as if it went to another host.
 func validRedirectURI(raw string) error {
 	u, err := url.Parse(raw)
 	if err != nil {
@@ -266,7 +391,31 @@ func validRedirectURI(raw string) error {
 	if !u.IsAbs() || u.Fragment != "" || strings.Contains(raw, "#") {
 		return fmt.Errorf("redirect_uri %q must be absolute and without fragment", raw)
 	}
-	return nil
+	if u.Opaque != "" || u.Host == "" || u.User != nil {
+		return fmt.Errorf("redirect_uri %q must have a host and no userinfo", raw)
+	}
+	authority, _, _ := strings.Cut(raw[len(u.Scheme)+len("://"):], "/")
+	authority, _, _ = strings.Cut(authority, "?")
+	if strings.ContainsFunc(authority, func(r rune) bool { return r <= 0x20 || r >= 0x7f || r == '%' }) {
+		return fmt.Errorf("redirect_uri %q: the host must be ASCII without percent-encoding", raw)
+	}
+	switch {
+	case u.Scheme == "https":
+		return nil
+	case u.Scheme == "http" && isLoopbackHost(u.Hostname()):
+		return nil
+	}
+	return fmt.Errorf("redirect_uri %q must be https, or http on a loopback host", raw)
+}
+
+// isLoopbackHost reports whether host (without port or brackets) is
+// localhost or a loopback address (127.0.0.0/8, ::1).
+func isLoopbackHost(host string) bool {
+	if host == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
 
 func intersect(declared, supported []string) []string {
