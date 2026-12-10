@@ -190,6 +190,7 @@ Header `typ: oauth-id-jag+jwt`, signed with Dex's keys (`jwks_uri`).
 | `email` | only when verified |
 | `name`, `preferred_username`, `groups` | only when the target lists them |
 | `auth_time` | from the ID token; for a refresh token, the last login |
+| `cnf` | `{"jkt": …}`, the key of the request's DPoP proof, for targets with `dpop: true` ([id-jag-dpop.md](id-jag-dpop.md)) |
 
 Dex is a single-tenant issuer and sets no `tenant` claim.
 
@@ -205,7 +206,9 @@ Dex is a single-tenant issuer and sets no `tenant` claim.
 | Subject token invalid: another client's, expired, not typed as an ID token, an access token or ID-JAG, rotated away, resource-bound, from another connector, session ended, user locked; a refresh token without sessions or whose connector does not allow refresh | `invalid_request` |
 | Subject or client disabled or revoked ([lifecycle.md](lifecycle.md)) | `invalid_grant`; `unauthorized_client` for a disabled client |
 | Connector not allowed for the client | `invalid_grant` |
-| More than one audience, `actor_token`, unsupported `subject_token_type`, `authorization_details`, a `DPoP` header | `invalid_request` |
+| More than one audience, `actor_token`, unsupported `subject_token_type`, `authorization_details` | `invalid_request` |
+| A `DPoP` proof for a target without `dpop: true`; a DPoP-bound subject token with a proof of another key | `invalid_request` ([id-jag-dpop.md](id-jag-dpop.md)) |
+| An invalid proof; a DPoP-bound subject token without a proof | `invalid_dpop_proof` |
 
 An audience that only gRPC-managed policies of *other* clients name is
 `invalid_target` rather than `access_denied`: Dex does not scan all clients'
@@ -256,6 +259,7 @@ Subject tokens, issued ID-JAGs and client secrets are never logged
   (draft-06 §4.4.1), so keep the mapping one-to-one.
 - Dex as Resource AS, accepting ID-JAGs from other IdPs, is described in [id-jag-acceptance.md](id-jag-acceptance.md) (#10).
 - No SAML assertions as subject tokens, no external refresh tokens.
-- Sender-constrained ID-JAGs (DPoP, #24), RAR and step-up (#16, #17) are not
-  implemented. A request with `authorization_details` or a `DPoP` header is
-  refused (`invalid_request`) rather than served with an unconstrained grant.
+- RAR and step-up (#16, #17) are not implemented. A request with
+  `authorization_details` is refused (`invalid_request`) rather than served
+  with an unconstrained grant. DPoP-bound ID-JAGs are described in
+  [id-jag-dpop.md](id-jag-dpop.md) (#24).

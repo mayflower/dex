@@ -56,7 +56,8 @@ resources:
 
 The JWT bearer grant is served, and advertised in discovery, when an issuer
 is trusted for `id_jag` and the grant type is not excluded by
-`oauth2.grantTypes`.
+`oauth2.grantTypes`. Without that setting `dex serve` enables it by default;
+an explicit list must name it. A connector's `grantTypes` may list it too.
 
 Validation rejects:
 
@@ -101,8 +102,10 @@ The client must authenticate, with its secret or `private_key_jwt`
 ([client-authentication.md](client-authentication.md)), as the client the
 ID-JAG names. The ID-JAG's `client_id` is the client's registration **at
 Dex**; the IdP maps its own client to it, so the two identifiers may differ.
-An `act` claim is never client authentication. Sender-constrained ID-JAGs are
-not supported (DPoP, #24), so there is no unauthenticated alternative.
+An `act` claim is never client authentication. The only alternative is a
+DPoP-bound ID-JAG redeemed through the JWT-DPoP grant, where the resource's
+`idJAG` source allows it with `bindingAuthenticatesClient`
+([id-jag-dpop.md](id-jag-dpop.md#client-authentication)).
 
 ### Validation
 
@@ -110,8 +113,9 @@ Every failure is `invalid_grant` unless stated otherwise; a new ID-JAG from
 the IdP may resolve it. The JOSE `typ` routes the request first: it must be
 `oauth-id-jag+jwt`, so WAGs, ID tokens, client assertions and untyped tokens
 are refused before anything else. Then the token endpoint's shared checks
-run: client authentication, the syntax of `resource` and `scope`, and the
-refusal of DPoP and `authorization_details` requests. The ID-JAG's own checks
+run: a DPoP proof, if sent, is verified ([id-jag-dpop.md](id-jag-dpop.md));
+then client authentication, the syntax of `resource` and `scope`, and the
+refusal of `authorization_details` requests. The ID-JAG's own checks
 follow:
 
 1. **Profile:** the ID-JAG is verified for the `id_jag` profile only.
@@ -133,9 +137,11 @@ follow:
    the issuer's tenants: configure one entry per tenant instead.
    `auth_time`, when present, must be a positive integer no later than one
    minute after `iat`.
-6. **No unsupported constraints:** an ID-JAG carrying `cnf`, `act` or
+6. **No unsupported constraints:** an ID-JAG carrying `act` or
    `authorization_details` is refused, not served as if it were
-   unconstrained.
+   unconstrained. An ID-JAG with `cnf` is DPoP-bound and is redeemed only
+   through the JWT-DPoP grant ([id-jag-dpop.md](id-jag-dpop.md)); the JWT
+   bearer grant refuses it.
    Then the principal's connector, for a bound principal, is checked against
    the client's `allowedConnectors` and the connector's `grantTypes`.
 7. **Resources:**
@@ -200,6 +206,7 @@ An RFC 9068 access token for the resource:
 | `scope` | the granted scopes |
 | `auth_time` | from the ID-JAG |
 | `assertion` | `{"iss": …, "tenant": …}`: the verified issuer partition |
+| `cnf` | `{"jkt": …}` when the request carried a DPoP proof ([id-jag-dpop.md](id-jag-dpop.md)) |
 
 The lifetime is the resource's access-token lifetime. Introspection
 ([introspection.md](introspection.md)) reports the same subject, resource and
@@ -219,14 +226,20 @@ An ID-JAG may be redeemed **more than once within its lifetime**
 single use. The lifetime is bounded by the trust entry's `maxLifetime`
 (default 10 minutes, at most one hour). Each redemption is checked against
 the current authorization, including revocations (see above). The policy is
-a property of the profile, so every replica applies the same one; no replay
-state is stored for reusable ID-JAGs.
+a property of the profile and the trust entry, so every replica applies the
+same one; no replay state is stored for reusable ID-JAGs.
+
+`singleUse: true` on a trust entry accepts each of the issuer's ID-JAGs once,
+across all replicas ([replay-protection.md](replay-protection.md)). The
+`jti` is recorded only after every other check of the request passed.
 
 ## Discovery
 
 With acceptance enabled, discovery adds:
 
-- `urn:ietf:params:oauth:grant-type:jwt-bearer` to `grant_types_supported`;
+- `urn:ietf:params:oauth:grant-type:jwt-bearer` to `grant_types_supported`,
+  and `urn:ietf:params:oauth:grant-type:jwt-dpop` while DPoP is enabled
+  ([id-jag-dpop.md](id-jag-dpop.md#discovery));
 - `authorization_grant_profiles_supported: ["urn:ietf:params:oauth:grant-profile:id-jag"]`
   (draft-06 §7.2).
 
@@ -238,8 +251,10 @@ is advertised and the grant type is `unsupported_grant_type`.
 | Situation | Result |
 | --- | --- |
 | Missing or failed client authentication | `401 invalid_client` |
-| Missing `assertion`, `authorization_details` parameter, `DPoP` header | `invalid_request` |
-| Not an ID-JAG, untrusted issuer or tenant, bad signature or algorithm, wrong audience, other `client_id`, wrong recipient tenant, a `tenant` claim under an entry without tenants, invalid `auth_time`, expired or too long-lived, missing claims, `cnf`/`act`/`authorization_details` claims, a resource Dex does not govern, no resource at all | `invalid_grant` |
+| Missing `assertion`, `authorization_details` parameter | `invalid_request` |
+| Invalid DPoP proof; nonce required | `invalid_dpop_proof`; `use_dpop_nonce` ([id-jag-dpop.md](id-jag-dpop.md#error-codes)) |
+| Not an ID-JAG, untrusted issuer or tenant, bad signature or algorithm, wrong audience, other `client_id`, wrong recipient tenant, a `tenant` claim under an entry without tenants, invalid `auth_time`, expired or too long-lived, missing claims, `cnf` (a DPoP-bound ID-JAG) or `act`/`authorization_details` claims, a resource Dex does not govern, no resource at all, a single-use ID-JAG already redeemed | `invalid_grant` |
+| No proof for a resource with `requireDPoP` | `invalid_grant` ("Sender-constrained tokens required for this resource server") |
 | `resource` parameter outside the ID-JAG, several entitled resources without a selection | `invalid_target` |
 | Scope beyond the ID-JAG or the entitlement, identity scope | `invalid_scope` |
 | Client not entitled for the issuer, tenant and resource; none of the ID-JAG's scopes permitted | `access_denied` |
@@ -251,7 +266,7 @@ is advertised and the grant type is `unsupported_grant_type`.
 ## Audit
 
 Each request is one `token` event with action
-`urn:ietf:params:oauth:grant-type:jwt-bearer`. It records:
+`urn:ietf:params:oauth:grant-type:jwt-bearer` (or `jwt-dpop`). It records:
 
 - the client;
 - the verified `assertion_issuer` and `assertion_tenant`;
@@ -265,9 +280,9 @@ Assertions, issued tokens and client secrets are never logged
 
 ## Boundaries
 
-- WAG (#11), delegation and `act` (#12), DPoP-bound ID-JAGs (#24) and RAR
-  (#16) are separate issues. Their constraints are refused until then, never
-  dropped.
+- WAG (#11), delegation and `act` (#12) and RAR (#16) are separate issues.
+  Their constraints are refused until then, never dropped. DPoP-bound
+  ID-JAGs are described in [id-jag-dpop.md](id-jag-dpop.md) (#24).
 - SAML subject identifiers (`sub_id`) are not supported: the principal is
   always taken from `sub` (or the bound claim), and `sub_id` is ignored.
 - With `maxLifetime: 1h`, an IdP clock ahead of Dex's can push `exp` past

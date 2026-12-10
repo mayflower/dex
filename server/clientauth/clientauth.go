@@ -41,6 +41,11 @@ const (
 	// MethodPrivateKeyJWT is a JWT signed with the client's private key
 	// (RFC 7523 §2.2, as updated by RFC 10070 §4).
 	MethodPrivateKeyJWT Method = "private_key_jwt"
+	// MethodBoundAssertion identifies, without authenticating, the client a
+	// verified sender-constrained grant assertion names; the proof of the
+	// assertion's bound key stands in for the client's credential where the
+	// policy allows it (ID-JAG draft-06 §4.4).
+	MethodBoundAssertion Method = "dpop_bound_assertion"
 )
 
 // AssertionTypeJWTBearer is the client_assertion_type of a JWT client
@@ -319,6 +324,10 @@ func (a *Authenticator) authenticate(ctx context.Context, resolved clientlookup.
 			return Result{}, invalidClient()
 		}
 		return a.identifyPublic(ctx, client, MethodNone, req)
+	case MethodBoundAssertion:
+		// Never a credential a request presents: only a grant that verified
+		// a sender-constrained assertion identifies a client this way.
+		return Result{}, invalidClient()
 	default:
 		return Result{}, invalidClient()
 	}

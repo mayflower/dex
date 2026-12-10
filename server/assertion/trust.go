@@ -123,10 +123,14 @@ type TrustedIssuer struct {
 	// addresses Dex as one tenant of a multi-tenant authorization server
 	// (the ID-JAG aud_tenant claim). When set, ID-JAGs must carry it; when
 	// empty, ID-JAGs naming any recipient tenant are refused.
-	AudienceTenant string            `json:"audienceTenant,omitempty"`
-	MaxLifetime    string            `json:"maxLifetime,omitempty"`
-	maxLifetime    time.Duration     // parsed MaxLifetime
-	keys           signatureVerifier // built from JWKS or JWKSURI
+	AudienceTenant string `json:"audienceTenant,omitempty"`
+	MaxLifetime    string `json:"maxLifetime,omitempty"`
+	// SingleUse accepts each assertion of this issuer once, across all
+	// replicas, for profiles that otherwise permit reuse within the
+	// assertion's lifetime (ID-JAG, draft-06 §4.4.4).
+	SingleUse   bool              `json:"singleUse,omitempty"`
+	maxLifetime time.Duration     // parsed MaxLifetime
+	keys        signatureVerifier // built from JWKS or JWKSURI
 }
 
 // Config is the trust configuration.
@@ -265,7 +269,7 @@ func (s *Store) validate(ctx context.Context, e *TrustedIssuer) error {
 		e.maxLifetime = d
 	}
 	for _, p := range e.Profiles {
-		if r := s.specs[p].Replay; e.maxLifetime > r.MaxRetention && r.SingleUse {
+		if r := e.replayProfile(s.specs[p]); e.maxLifetime > r.MaxRetention && r.SingleUse {
 			return fmt.Errorf("maxLifetime exceeds the replay retention of profile %q", p)
 		}
 	}
@@ -334,4 +338,14 @@ func (s *Store) Spec(p Profile) (ProfileSpec, bool) {
 // hasPrefixFold reports whether s starts with prefix, ignoring case.
 func hasPrefixFold(s, prefix string) bool {
 	return len(s) >= len(prefix) && strings.EqualFold(s[:len(prefix)], prefix)
+}
+
+// replayProfile is the replay policy for this issuer's assertions of spec:
+// the profile's own, made single use when the entry asks for it.
+func (e *TrustedIssuer) replayProfile(spec ProfileSpec) replay.Profile {
+	p := spec.Replay
+	if e.SingleUse {
+		p.SingleUse = true
+	}
+	return p
 }

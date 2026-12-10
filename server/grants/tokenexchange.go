@@ -48,6 +48,21 @@ func (g *tokenExchange) isIDJAG(req *Request) bool {
 	return g.idJAG != nil && req.RequestedTokenType == oauth2.TokenTypeIDJAG
 }
 
+// DPoPMode: an ID-JAG request with a proof gets an ID-JAG bound to its key
+// (draft-06 §9.11.1.1); other exchanges do not bind their tokens.
+func (g *tokenExchange) DPoPMode(req *Request) DPoPMode {
+	if g.isIDJAG(req) {
+		return DPoPOptional
+	}
+	return DPoPIgnored
+}
+
+// DPoPBinding: the subject token's binding is checked with the subject
+// (idJAG.subject), since only the ID-JAG branch can honor it.
+func (g *tokenExchange) DPoPBinding(context.Context, *Request, storage.Client) (string, *oauth2.Error) {
+	return "", nil
+}
+
 func (g *tokenExchange) GrantType() string {
 	return oauth2.GrantTypeTokenExchange
 }

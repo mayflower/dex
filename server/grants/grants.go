@@ -63,11 +63,10 @@ type Request struct {
 	ActorToken         string
 	ActorTokenType     string
 
-	// Constrained marks a request for a constraint a grant may not
-	// implement: RAR authorization_details (RFC 9396) or a DPoP proof
-	// (RFC 9449). A grant that cannot honor the constraint refuses the
-	// request rather than issue an unconstrained grant.
-	Constrained bool
+	// AuthorizationDetails marks a RAR request (RFC 9396), a constraint no
+	// grant implements yet: a grant that cannot honor it refuses the request
+	// rather than issue an unconstrained grant.
+	AuthorizationDetails bool
 
 	// dpopProofs are the request's DPoP header values.
 	dpopProofs []string
@@ -106,26 +105,26 @@ func parseRequest(r *http.Request) (*Request, *oauth2.Error) {
 	}
 
 	req := &Request{
-		Scopes:             strings.Fields(r.PostFormValue("scope")),
-		Nonce:              r.PostFormValue("nonce"),
-		ConnectorID:        r.PostFormValue("connector_id"),
-		DeviceCode:         r.PostFormValue("device_code"),
-		Code:               r.PostFormValue("code"),
-		RedirectURI:        r.PostFormValue("redirect_uri"),
-		CodeVerifier:       r.PostFormValue("code_verifier"),
-		RefreshToken:       r.PostFormValue("refresh_token"),
-		Username:           r.PostFormValue("username"),
-		Password:           r.PostFormValue("password"),
-		Assertion:          r.PostFormValue("assertion"),
-		SubjectToken:       r.PostFormValue("subject_token"),
-		SubjectTokenType:   r.PostFormValue("subject_token_type"),
-		RequestedTokenType: r.PostFormValue("requested_token_type"),
-		Audience:           r.PostForm["audience"],
-		Resource:           r.PostForm["resource"],
-		ActorToken:         r.PostFormValue("actor_token"),
-		ActorTokenType:     r.PostFormValue("actor_token_type"),
-		Constrained:        r.PostForm.Has("authorization_details") || len(r.Header.Values(dpop.HeaderName)) > 0,
-		dpopProofs:         r.Header.Values(dpop.HeaderName),
+		Scopes:               strings.Fields(r.PostFormValue("scope")),
+		Nonce:                r.PostFormValue("nonce"),
+		ConnectorID:          r.PostFormValue("connector_id"),
+		DeviceCode:           r.PostFormValue("device_code"),
+		Code:                 r.PostFormValue("code"),
+		RedirectURI:          r.PostFormValue("redirect_uri"),
+		CodeVerifier:         r.PostFormValue("code_verifier"),
+		RefreshToken:         r.PostFormValue("refresh_token"),
+		Username:             r.PostFormValue("username"),
+		Password:             r.PostFormValue("password"),
+		Assertion:            r.PostFormValue("assertion"),
+		SubjectToken:         r.PostFormValue("subject_token"),
+		SubjectTokenType:     r.PostFormValue("subject_token_type"),
+		RequestedTokenType:   r.PostFormValue("requested_token_type"),
+		Audience:             r.PostForm["audience"],
+		Resource:             r.PostForm["resource"],
+		ActorToken:           r.PostFormValue("actor_token"),
+		ActorTokenType:       r.PostFormValue("actor_token_type"),
+		AuthorizationDetails: r.PostForm.Has("authorization_details"),
+		dpopProofs:           r.Header.Values(dpop.HeaderName),
 	}
 
 	var oerr *oauth2.Error
@@ -193,7 +192,19 @@ const (
 	// request must present no client credentials, cannot request cross-client
 	// scopes and cannot use a connector.
 	ClientAuthClientless
+	// ClientAuthBoundAssertion identifies the client from a verified
+	// DPoP-bound assertion instead of client credentials (the JWT-DPoP grant
+	// without client authentication). The client is not authenticated; the
+	// grant decides whether its policy accepts that.
+	ClientAuthBoundAssertion
 )
+
+// BoundAssertionGrant identifies the client of a request under
+// ClientAuthBoundAssertion. It verifies the assertion and consumes nothing.
+type BoundAssertionGrant interface {
+	Grant
+	AssertionClient(ctx context.Context, req *Request) (clientauth.Result, *oauth2.Error)
+}
 
 // ProfileGrant is a grant whose client-authentication requirement depends on
 // the assertion profile a request selects (the JWT bearer grant carries
@@ -208,13 +219,30 @@ type ProfileGrant interface {
 	SelectProfile(req *Request) (ClientAuthPolicy, *oauth2.Error)
 }
 
-// DPoPGrant is a grant that binds the tokens it issues to the key of a DPoP
-// proof (RFC 9449). The endpoint verifies the proof before the grant runs.
-// For other grants a DPoP header is not verified and their tokens are
+// DPoPMode is how a grant treats DPoP proofs (RFC 9449) for a request.
+type DPoPMode int
+
+// DPoP modes.
+const (
+	// DPoPIgnored: the header is not verified and the result is not bound.
+	DPoPIgnored DPoPMode = iota
+	// DPoPOptional: a proof, when present, is verified and the result is
+	// bound to its key.
+	DPoPOptional
+	// DPoPRequired: a proof is required (the JWT-DPoP grant).
+	DPoPRequired
+)
+
+// DPoPGrant is a grant that binds what it issues to the key of a DPoP proof
+// (RFC 9449). The endpoint verifies the proof before the client is
+// authenticated and before the grant runs. For other grants, and requests a
+// grant's mode ignores, a DPoP header is not verified and the tokens are
 // bearer tokens (token_type Bearer); a client whose policy requires DPoP
 // cannot use them.
 type DPoPGrant interface {
 	Grant
+	// DPoPMode is the grant's treatment of DPoP for req.
+	DPoPMode(req *Request) DPoPMode
 	// DPoPBinding returns the DPoP key thumbprint the presented credential
 	// (an authorization code, a refresh token) is bound to, empty when it
 	// is unbound or unknown. The endpoint checks it against the proof
@@ -310,6 +338,11 @@ func (h *Handler) Mount(m router.Mux) {
 		h.register(h.SupportedGrantTypes,
 			&jwtBearer{store: h.Assertions, replay: h.Replay, storage: h.Storage, issuer: h.Issuer, lifecycle: h.Lifecycle, logger: h.Logger},
 		)
+		if h.DPoP != nil {
+			h.register(h.SupportedGrantTypes,
+				&jwtBearer{store: h.Assertions, replay: h.Replay, storage: h.Storage, issuer: h.Issuer, lifecycle: h.Lifecycle, logger: h.Logger, bound: true},
+			)
+		}
 	}
 	m.HandleCORS("/token", h.handleToken)
 }
@@ -369,6 +402,14 @@ func (h *Handler) dispatch(w http.ResponseWriter, r *http.Request, grantType str
 	}
 	ev.RequestedScopes = req.Scopes
 
+	// 0. Verify a DPoP proof first (draft-parecki-oauth-jwt-dpop-grant-02
+	// §5 step 1): a missing or invalid proof, or a nonce challenge, is
+	// answered before anything else is examined, and nothing is consumed.
+	if oerr := h.verifyDPoP(ctx, grant, req); oerr != nil {
+		ev.AttemptedClientID = clientauth.AttemptedClientID(r, r.PostForm)
+		return fail(oerr)
+	}
+
 	// 1. Authenticate the client, as the grant (or the profile the request
 	// selects) requires.
 	policy := grant.ClientAuth()
@@ -395,6 +436,20 @@ func (h *Handler) dispatch(w http.ResponseWriter, r *http.Request, grantType str
 			return fail(&oauth2.Error{Type: oauth2.InvalidRequest, Description: "Client credentials are not accepted for this assertion profile.", Status: http.StatusBadRequest})
 		}
 		req.Clientless = true
+	case ClientAuthBoundAssertion:
+		bg, ok := grant.(BoundAssertionGrant)
+		if !ok {
+			h.Logger.ErrorContext(ctx, "grant cannot identify a client from its assertion", "grant_type", grant.GrantType())
+			return fail(&oauth2.Error{Type: oauth2.ServerError, Status: http.StatusInternalServerError})
+		}
+		res, oerr := bg.AssertionClient(ctx, req)
+		if oerr != nil {
+			ev.AttemptedClientID = req.Credentials.ClientID
+			return fail(oerr)
+		}
+		req.ClientAuth = res
+		client = res.Client
+		ev.Client = res.AuditClient()
 	case ClientAuthPublicAllowed, ClientAuthRequired:
 		requirement := clientauth.PublicAllowed
 		if policy == ClientAuthRequired {
@@ -420,9 +475,8 @@ func (h *Handler) dispatch(w http.ResponseWriter, r *http.Request, grantType str
 		return fail(&oauth2.Error{Type: oauth2.ServerError, Status: http.StatusInternalServerError})
 	}
 
-	// 1b. Verify a DPoP proof and the client's DPoP requirement, before any
-	// state is consumed.
-	if oerr := h.verifyDPoP(ctx, grant, req, client); oerr != nil {
+	// 1b. Enforce the client's DPoP requirement.
+	if oerr := h.requireClientDPoP(grant, req, client); oerr != nil {
 		return fail(oerr)
 	}
 

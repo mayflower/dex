@@ -83,7 +83,7 @@ func (h *Handler) authorizeResource(ctx context.Context, grant Grant, req *Reque
 	if oerr != nil {
 		return true, oerr
 	}
-	if target.Resource.RequireDPoP && !h.bindsDPoP(grant) {
+	if target.Resource.RequireDPoP && !h.bindsDPoP(grant, req) {
 		return true, dpopUnavailable()
 	}
 	if oerr := requireDPoPFor(target, proofJKT(req)); oerr != nil {

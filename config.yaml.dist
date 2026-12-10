@@ -211,6 +211,9 @@ web:
 #         idJAG:
 #           - issuer: https://idp.example.com
 #             scopes: [orders.read]
+#             # DPoP-bound ID-JAGs (JWT-DPoP grant) need no client credentials
+#             # (docs/agent-identity/id-jag-dpop.md).
+#             # bindingAuthenticatesClient: true
 
 # Issuers whose signed assertions Dex verifies (docs/agent-identity/assertion-trust.md).
 # Trust alone grants nothing: resources name the clients and scopes an
@@ -223,6 +226,7 @@ web:
 #       algorithms: [RS256, ES256]
 #       jwksURI: https://idp.example.com/jwks
 #       maxLifetime: 10m
+#       # singleUse: true    # accept each ID-JAG once (default: reuse within its lifetime)
 
 # Static clients registered in Dex by default.
 #
@@ -315,6 +319,9 @@ web:
 #             clientID: "f53f191f9311af35"
 #             resources: ["https://chat.example/api"]
 #             scopes: ["chat.read"]
+#             # The target redeems DPoP-bound ID-JAGs: a request with a DPoP
+#             # proof gets one bound to its key (docs/agent-identity/id-jag-dpop.md).
+#             # dpop: true
 
 # Connectors are used to authenticate users against upstream identity providers.
 #

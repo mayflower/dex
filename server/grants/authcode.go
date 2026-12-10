@@ -50,6 +50,9 @@ func (g *authorizationCode) ConnectorID(ctx context.Context, req *Request, clien
 	return "", nil
 }
 
+// DPoPMode: a proof, when sent, binds the issued tokens.
+func (g *authorizationCode) DPoPMode(*Request) DPoPMode { return DPoPOptional }
+
 // DPoPBinding reports the DPoP key the code was bound to through dpop_jkt
 // (RFC 9449 §10). An unknown, expired or foreign code reports none and fails
 // in Authorize.

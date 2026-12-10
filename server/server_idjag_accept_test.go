@@ -376,7 +376,7 @@ func TestIDJAGAcceptanceRejections(t *testing.T) {
 		{name: "authorization_details claim", raw: func() string {
 			return tok(func(c map[string]any) { c["authorization_details"] = []any{map[string]any{"type": "orders"}} })
 		}, status: 400, errCode: "invalid_grant"},
-		{name: "DPoP proof", raw: func() string { return tok(nil) }, header: http.Header{"Dpop": {"eyJ.x.y"}}, status: 400, errCode: "invalid_request"},
+		{name: "malformed DPoP proof", raw: func() string { return tok(nil) }, header: http.Header{"Dpop": {"eyJ.x.y"}}, status: 400, errCode: "invalid_dpop_proof"},
 		{name: "authorization_details parameter", raw: func() string { return tok(nil) }, extra: url.Values{"authorization_details": {`[{"type":"orders"}]`}}, status: 400, errCode: "invalid_request"},
 		{name: "expired", raw: func() string {
 			return tok(func(c map[string]any) {

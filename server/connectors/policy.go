@@ -14,6 +14,8 @@ var ConnectorGrantTypes = map[string]bool{
 	oauth2.GrantTypePassword:          true,
 	oauth2.GrantTypeDeviceCode:        true,
 	oauth2.GrantTypeTokenExchange:     true,
+	oauth2.GrantTypeJWTBearer:         true,
+	oauth2.GrantTypeJWTDPoP:           true,
 }
 
 // GrantTypeAllowed reports whether grantType is allowed for a connector with the

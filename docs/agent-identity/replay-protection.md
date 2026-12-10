@@ -46,10 +46,12 @@ decision. No claim of the input can choose the namespace.
 | Client assertion (RFC 7523, local profile) | `client_assertion` | yes | issuer + client | 1 h |
 | WAG (Anthropic acceptance rules) | `wag` | yes | issuer + tenant/client | 1 h |
 | DPoP proof (RFC 9449 §11.1) | `dpop` | yes | issuer + proof-key thumbprint | 10 min |
-| ID-JAG | `id_jag` | **no**: reuse within the lifetime is permitted | — | — |
+| ID-JAG | `id_jag` | **no** by default: reuse within the lifetime is permitted; **yes** for an issuer with `singleUse: true` | issuer + tenant | 1 h |
 
 The ID-JAG profile exists so that ID-JAG never inherits single use by
-accident. Consuming it records nothing and always succeeds.
+accident. For a reusable ID-JAG, consuming records nothing and always
+succeeds. An `assertionTrust` entry with `singleUse: true` makes its
+issuer's ID-JAGs single use ([id-jag-dpop.md](id-jag-dpop.md#replay-policy)).
 
 ## What is stored
 

@@ -314,6 +314,9 @@ func supportedTypes(c *Config) (map[string]bool, []string, error) {
 	}
 	if idJAGAcceptance(c) {
 		allGrants[oauth2.GrantTypeJWTBearer] = true
+		if !c.DPoP.Disabled {
+			allGrants[oauth2.GrantTypeJWTDPoP] = true
+		}
 	}
 
 	var grantTypes []string

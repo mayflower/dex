@@ -27,6 +27,9 @@ const (
 	GrantTypeAuthorizationCode = "authorization_code"
 	GrantTypeRefreshToken      = "refresh_token"
 	GrantTypeJWTBearer         = "urn:ietf:params:oauth:grant-type:jwt-bearer"
+	// GrantTypeJWTDPoP redeems DPoP-bound JWT assertions
+	// (draft-parecki-oauth-jwt-dpop-grant-02).
+	GrantTypeJWTDPoP           = "urn:ietf:params:oauth:grant-type:jwt-dpop"
 	GrantTypeImplicit          = "implicit"
 	GrantTypePassword          = "password"
 	GrantTypeDeviceCode        = "urn:ietf:params:oauth:grant-type:device_code"

@@ -104,6 +104,8 @@ func newFixture(t *testing.T) *fixture {
 		{
 			Issuer: "https://bound.example", Profiles: []Profile{ProfileIDJAG}, PrincipalKinds: []PrincipalKind{KindHuman}, Algorithms: []string{"ES256"}, JWKS: f.bound.jwks(t),
 			Binding: &IdentityBinding{Mode: BindingConnector, ConnectorID: "ldap", SubjectClaim: "uid"},
+			// Its ID-JAGs are single use.
+			SingleUse: true,
 		},
 	}}
 	store, err := NewStore(context.Background(), cfg, []ProfileSpec{IDJAGSpec, testWAGSpec}, f.guard, func() time.Time { return testNow })
@@ -357,6 +359,22 @@ func TestReplayIsConsumedOnlyByTheAuthorizedOperation(t *testing.T) {
 		v, err := f.store.Verify(t.Context(), ProfileIDJAG, idjag, []string{testAudience})
 		require.NoError(t, err)
 		require.Nil(t, ConsumeError(f.guard.Consume(t.Context(), v.Replay)))
+	}
+
+	// Unless the trust entry makes them single use.
+	single := baseClaims("https://bound.example", "alice")
+	single["uid"] = "alice"
+	raw = f.bound.sign(t, "oauth-id-jag+jwt", single)
+	for i := range 2 {
+		v, err := f.store.Verify(t.Context(), ProfileIDJAG, raw, []string{testAudience})
+		require.NoError(t, err)
+		oerr := ConsumeError(f.guard.Consume(t.Context(), v.Replay))
+		if i == 0 {
+			require.Nil(t, oerr)
+		} else {
+			require.NotNil(t, oerr, "a single-use ID-JAG is accepted once")
+			require.Equal(t, oauth2.InvalidGrant, oerr.Type)
+		}
 	}
 
 	require.Equal(t, oauth2.ServerError, ConsumeError(replay.ErrUnavailable).Type, "storage failure fails closed")

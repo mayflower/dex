@@ -89,8 +89,10 @@ A refused proof answers `400 invalid_dpop_proof` at the token endpoint and
 `401` with `WWW-Authenticate: DPoP error="invalid_dpop_proof"` at a resource.
 **A refused proof consumes nothing**: the authorization code stays
 redeemable and the refresh token does not rotate. The proof's `jti` is
-recorded only once every other check of the request has passed, together with
-the client assertion.
+recorded together with the client assertion, after the proof, client
+authentication, scopes and the credential's key binding have been checked and
+before the grant itself runs; a request the grant then refuses has used its
+proof, and a retry needs a fresh one (RFC 9449 §11.1).
 
 ## Server nonces
 
@@ -152,7 +154,9 @@ Discovery advertises the accepted algorithms as
 | `authorization_code` | bound tokens, `token_type: DPoP` | proof required (`invalid_dpop_proof`) |
 | `refresh_token` | bound tokens; key continuity | proof required |
 | `client_credentials`, device code, token exchange | the header is ignored; bearer tokens, `token_type: Bearer` | refused with `invalid_request`: the grant cannot bind |
-| JWT bearer (ID-JAG redemption), ID-JAG issuance | refused with `invalid_request` until #24 | refused with `invalid_request` |
+| ID-JAG issuance (token exchange) | an ID-JAG bound to the key, for targets with `dpop: true` ([id-jag-dpop.md](id-jag-dpop.md)) | proof required |
+| JWT bearer (ID-JAG redemption) | bound access token; a bound ID-JAG is refused | proof required |
+| JWT-DPoP (bound ID-JAG redemption) | always: the proof must match the ID-JAG's `cnf.jkt` | met |
 | Implicit and hybrid (`response_type` with `token` or `id_token`) | not possible: refused with `invalid_request` when `dpop_jkt` is sent or the client requires DPoP | |
 
 A bearer token is never presented as sender-constrained: it has no `cnf` and
@@ -161,9 +165,9 @@ Dex refuse every token for it that it cannot bind. With DPoP disabled,
 `dpop_jkt` is refused, since such a code could never be redeemed.
 
 A bound token is never exchanged for an unbound one: resource token exchange
-refuses a DPoP-bound subject token, and ID-JAG issuance refuses a DPoP-bound
-ID token or refresh token as subject (`invalid_request`). DPoP-bound ID-JAGs
-are #24.
+refuses a DPoP-bound subject token (`invalid_request`), and ID-JAG issuance
+accepts a DPoP-bound ID token or refresh token only with a proof of its key
+and then binds the ID-JAG to it ([id-jag-dpop.md](id-jag-dpop.md)).
 
 ## Resources
 
@@ -213,13 +217,13 @@ carries the reason `invalid_dpop_proof` or `use_dpop_nonce`.
 
 ## Boundaries
 
-- DPoP-bound ID-JAGs and their redemption are #24; WAG output binding is
-  separate (#11).
+- WAG output binding is separate (#11). DPoP-bound ID-JAGs:
+  [id-jag-dpop.md](id-jag-dpop.md).
 - Client ID Metadata Documents cannot yet declare
   `dpop_bound_access_tokens`; such clients can still use DPoP voluntarily,
   and resources can require it.
-- `client_credentials`, the device flow and token exchange do not bind
-  tokens yet.
+- `client_credentials`, the device flow and resource token exchange do not
+  bind tokens yet.
 - `UpdateClient` and `UpdateResource` replace the whole record: a gRPC client
   built before these fields existed clears `dpop.required` and
   `require_dpop` when it updates the object.

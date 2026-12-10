@@ -219,9 +219,25 @@ func (c Config) Validate() error {
 				return fmt.Errorf("staticClients: client %q requires DPoP but oauth2.dpop.disabled is set", client.ID)
 			}
 		}
+		for _, client := range c.StaticClients {
+			if a := client.Authorization; a != nil && a.IDJAG != nil {
+				for _, t := range a.IDJAG.Targets {
+					if t.DPoP {
+						return fmt.Errorf("staticClients: client %q: ID-JAG target %q accepts DPoP-bound ID-JAGs but oauth2.dpop.disabled is set", client.ID, t.Audience)
+					}
+				}
+			}
+		}
 		for _, r := range c.Resources {
 			if r.RequireDPoP {
 				return fmt.Errorf("resources: resource %q requires DPoP but oauth2.dpop.disabled is set", r.ID)
+			}
+			for _, g := range r.Grants {
+				for _, src := range g.IDJAG {
+					if src.BindingAuthenticatesClient {
+						return fmt.Errorf("resources: resource %q: idJAG source %q relies on DPoP-bound ID-JAGs but oauth2.dpop.disabled is set", r.ID, src.Issuer)
+					}
+				}
 			}
 		}
 	}

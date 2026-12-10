@@ -15,6 +15,7 @@ import (
 
 	"github.com/dexidp/dex/server/audit"
 	"github.com/dexidp/dex/server/connectors"
+	"github.com/dexidp/dex/server/dpop"
 	"github.com/dexidp/dex/server/internal"
 	"github.com/dexidp/dex/server/lifecycle"
 	"github.com/dexidp/dex/server/oauth2"
@@ -83,6 +84,7 @@ const (
 	idJAGNoScopeAllowed     = "no_scope_allowed"
 	idJAGResourceNotAllowed = "resource_not_allowed"
 	idJAGResourceRequired   = "resource_required"
+	idJAGDPoPUnsupported    = "dpop_unsupported_by_target"
 )
 
 // idJAG issues ID-JAGs for token-exchange requests with requested_token_type
@@ -154,8 +156,13 @@ func (g *idJAG) Authorize(ctx context.Context, req *Request, client storage.Clie
 	if !req.ClientAuth.Authenticated {
 		return nil, reject("public_client", &oauth2.Error{Type: oauth2.InvalidClient, Description: "Client authentication is required.", Status: http.StatusUnauthorized})
 	}
-	if req.Constrained {
-		return nil, reject("constrained_request", &oauth2.Error{Type: oauth2.InvalidRequest, Description: "authorization_details and DPoP are not supported for ID-JAGs.", Status: http.StatusBadRequest})
+	if req.AuthorizationDetails {
+		return nil, reject("constrained_request", &oauth2.Error{Type: oauth2.InvalidRequest, Description: "authorization_details is not supported for ID-JAGs.", Status: http.StatusBadRequest})
+	}
+	if unverifiedProof(req) {
+		// DPoP is disabled: a binding the client asked for is refused, never
+		// dropped.
+		return nil, reject("dpop_disabled", dpopDisabled())
 	}
 	if len(req.Audience) != 1 || req.Audience[0] == "" {
 		return nil, reject("invalid_audience", &oauth2.Error{Type: oauth2.InvalidRequest, Description: "Exactly one audience is required.", Status: http.StatusBadRequest})
@@ -198,6 +205,18 @@ func (g *idJAG) Authorize(ctx context.Context, req *Request, client storage.Clie
 	}
 	logAttrs = append(logAttrs, "sub", subject.sub)
 
+	// A subject token bound to a DPoP key is usable only with a proof of
+	// that key; the ID-JAG is then bound to the same key, never issued as a
+	// bearer grant.
+	if subject.dpopJKT != "" {
+		switch {
+		case req.DPoP == nil:
+			return nil, reject("dpop_bound_subject_token", &oauth2.Error{Type: dpop.ErrInvalidProof, Description: "The subject token is bound to a DPoP key; a proof of that key is required.", Status: http.StatusBadRequest})
+		case req.DPoP.JKT != subject.dpopJKT:
+			return nil, reject("dpop_key_mismatch", &oauth2.Error{Type: oauth2.InvalidRequest, Description: "Invalid subject_token.", Status: http.StatusBadRequest})
+		}
+	}
+
 	if err := g.lifecycle.Active(ctx, lifecycle.Subject{ConnectorID: subject.connectorID, UserID: subject.userID, ClientID: client.ID}, subject.issuedAt); err != nil {
 		return nil, reject("authorization_control", lifecycle.GrantError(err), "err", err)
 	}
@@ -221,6 +240,11 @@ func (g *idJAG) Authorize(ctx context.Context, req *Request, client storage.Clie
 			return nil, deny(reason, oerr)
 		}
 		scopes = target.scopes
+		if req.DPoP != nil && !target.DPoP {
+			// Binding to a target that does not enforce it would invite a
+			// downgrade to the JWT bearer grant (JWT-DPoP draft-02 §7.1).
+			return nil, deny(idJAGDPoPUnsupported, &oauth2.Error{Type: oauth2.InvalidRequest, Description: "The audience does not accept DPoP-bound ID-JAGs.", Status: http.StatusBadRequest})
+		}
 		if target.ClientID != "" {
 			claims.ClientID = target.ClientID
 		}
@@ -243,6 +267,10 @@ func (g *idJAG) Authorize(ctx context.Context, req *Request, client storage.Clie
 			}
 		}
 	} else {
+		if req.DPoP != nil {
+			// Legacy policies cannot declare a target's support.
+			return nil, deny(idJAGDPoPUnsupported, &oauth2.Error{Type: oauth2.InvalidRequest, Description: "The audience does not accept DPoP-bound ID-JAGs.", Status: http.StatusBadRequest})
+		}
 		if !hasLegacy {
 			if !g.knownAudience(audience, nil) {
 				return nil, deny(idJAGUnknownAudience, &oauth2.Error{Type: oauth2.InvalidTarget, Status: http.StatusBadRequest})
@@ -268,6 +296,7 @@ func (g *idJAG) Authorize(ctx context.Context, req *Request, client storage.Clie
 		}
 	}
 	claims.Scope = strings.Join(scopes, " ")
+	claims.Confirmation = tokens.ConfirmationFor(proofJKT(req))
 
 	token, claims, err := g.issuer.SignIDJAG(ctx, claims, g.config.ValidFor)
 	if err != nil {
@@ -303,6 +332,8 @@ type idJAGSubject struct {
 	emailVerified           bool
 	name, preferredUsername string
 	groups                  []string
+	// dpopJKT is the DPoP key the subject token is bound to.
+	dpopJKT string
 }
 
 // subject verifies the subject token: an ID token typed and issued by Dex to
@@ -344,9 +375,8 @@ func (g *idJAG) subject(ctx context.Context, req *Request, client storage.Client
 		g.logger.ErrorContext(ctx, "failed to decode subject token claims", "err", err)
 		return nil, &oauth2.Error{Type: oauth2.ServerError, Status: http.StatusInternalServerError}
 	}
-	if c.Confirmation != nil {
-		// Bound to a DPoP key this grant cannot check (#24).
-		return nil, invalid("dpop_bound_subject_token")
+	if c.Confirmation != nil && c.Confirmation.JKT == "" {
+		return nil, invalid("unsupported_confirmation")
 	}
 	// Same rule as introspection: ending the session revokes the tokens of a
 	// client bound to it.
@@ -358,6 +388,7 @@ func (g *idJAG) subject(ctx context.Context, req *Request, client storage.Client
 		issuedAt: idToken.IssuedAt, authTime: c.AuthTime,
 		email: c.Email, emailVerified: c.EmailVerified,
 		name: c.Name, preferredUsername: c.PreferredUsername, groups: c.Groups,
+		dpopJKT: jktOf(c.Confirmation),
 	}, nil
 }
 
@@ -397,10 +428,6 @@ func (g *idJAG) refreshSubject(ctx context.Context, req *Request, client storage
 	case rt.Resource != "":
 		// Approved for a Dex API resource only.
 		return nil, invalid("resource_bound_refresh_token")
-	case rt.DPoPJKT != "":
-		// Usable only with its DPoP key, which this grant cannot check
-		// (DPoP-bound ID-JAGs are #24).
-		return nil, invalid("dpop_bound_subject_token")
 	case req.ConnectorID != rt.ConnectorID:
 		// The connector restrictions were applied to req.ConnectorID.
 		return nil, invalid("connector_mismatch")
@@ -436,7 +463,7 @@ func (g *idJAG) refreshSubject(ctx context.Context, req *Request, client storage
 	}
 	s := &idJAGSubject{
 		sub: sub, userID: rt.Claims.UserID, connectorID: rt.ConnectorID, issuedAt: rt.CreatedAt,
-		email: email, emailVerified: emailVerified,
+		email: email, emailVerified: emailVerified, dpopJKT: rt.DPoPJKT,
 	}
 	if !ui.LastLogin.IsZero() {
 		s.authTime = ui.LastLogin.Unix()

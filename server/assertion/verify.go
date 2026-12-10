@@ -232,7 +232,7 @@ func (s *Store) Verify(ctx context.Context, p Profile, raw string, audiences []s
 	if err != nil {
 		return nil, err
 	}
-	pending, err := s.guard.Prepare(spec.Replay, replay.Key{Issuer: entry.Issuer, Context: tenant, ID: claims.ID}, exp)
+	pending, err := s.guard.Prepare(entry.replayProfile(spec), replay.Key{Issuer: entry.Issuer, Context: tenant, ID: claims.ID}, exp)
 	switch {
 	case errors.Is(err, replay.ErrExpired):
 		return nil, reject(ReasonExpired)

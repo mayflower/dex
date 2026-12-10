@@ -18,7 +18,8 @@ been exercised are listed as **untested**, never as passed.
   `private_key_jwt` client authentication (#6), the CIMD metadata resolver
   (#7), authorization lifecycle controls (#8), the interactive CIMD flow (#21),
   the client-bound device flow (#22), resource token exchange (#23), ID-JAG
-  issuance (#9) and redemption (#10), DPoP (#13).
+  issuance (#9) and redemption (#10), DPoP (#13), DPoP-bound ID-JAGs and the
+  JWT-DPoP grant (#24).
 - Independent clients: `golang.org/x/oauth2` v0.38.0 and
   `github.com/coreos/go-oidc/v3` v3.22.0 (pinned in `go.mod`; every run prints
   the versions it used).
@@ -117,6 +118,10 @@ Evidence types:
 | DPoP across replicas: a nonce from one replica accepted by the other, a proof accepted by one replica rejected by the other without consuming the code, introspection on both replicas keeps `cnf` | RFC 9449, #5, #13 | Dex-to-Dex replicas | two replicas: memory (simulated), Postgres 16, MySQL 8.0, ent (Postgres), etcd 3.5 | `TestInteropDPoPAcrossReplicas` | pass |
 | DPoP proof verifier: algorithms, key types and sizes, `typ`, embedded private keys, signature, claims, `htu` normalization, `ath`, replay, nonce forgery/expiry/issuer/key; RFC 7638 example thumbprint | RFC 9449 §4.3, RFC 7638 | Dex (generated keys) | n/a | `server/dpop` | pass (component level) |
 | DPoP bindings round trip (request, code, refresh token, client policy, resource requirement) | #13 | Dex | memory, SQLite, Postgres 16, MySQL 8.0, ent (SQLite/Postgres/MySQL 8.0), etcd 3.5, Kubernetes (kind) | `storage/conformance`, `TestResourceAPI`, `TestClientAuthorizationAPI` | pass |
+| DPoP-bound ID-JAGs end to end: Dex IdP binds the ID-JAG to the agent's proof key (target `dpop: true`), a second Dex redeems it through the JWT-DPoP grant without client credentials (`bindingAuthenticatesClient`), the reference resource accepts the access token only with a proof of the same key; a thief's key, the JWT bearer grant and a missing proof get nothing; an unbound ID-JAG needs client authentication and, for a `requireDPoP` resource, a proof | ID-JAG draft-06 §4.4, §9.11; JWT-DPoP draft-02; RFC 9449; #24 | Dex-to-Dex over HTTP + fixture resource server | single instance each | `TestInteropIDJAGDPoPEndToEnd` | pass |
+| JWT-DPoP redemption rules: proof first, `cnf` exactly `{jkt}` (other members, `jwk`, malformed, non-object refused), key mismatch `invalid_grant`, bound ID-JAG refused as bearer grant with and without a proof, reuse with fresh proofs, proof single use, client identification from the ID-JAG only per source policy, unknown and mismatched clients, `private_key_jwt` key A with DPoP key B, unbound ID-JAG plus proof yields a bound token, `requireDPoP` error text; single-use issuers with nonce challenge, refused proof and key mismatch consuming nothing; discovery; audit `dpop_bound_assertion` | JWT-DPoP draft-02 §5, ID-JAG draft-06 §4.4.4, §9.11.1.2, #24 | Dex | single instance | `TestIDJAGDPoPRedemption`, `TestIDJAGDPoPSingleUseAndNonce`, `TestIDJAGDPoPDiscovery`, `TestAuditIDJAGDPoP`, `server/assertion` `TestReplayIsConsumedOnlyByTheAuthorizedOperation` | pass |
+| DPoP-bound ID-JAG issuance: `cnf.jkt` only for targets with `dpop: true`, `token_type: N_A`, proof for other or legacy targets refused, bound ID token and refresh token subjects only with a proof of their key, invalid proof | ID-JAG draft-06 §9.11.1.1, #24 | Dex | single instance | `TestIDJAGDPoPIssuance`, `TestIDJAGClientBindingAndSubjects` | pass |
+| ID-JAG DPoP settings round trip (target `dpop`, source `bindingAuthenticatesClient`) and configuration checks with DPoP disabled | #24 | Dex | memory, SQLite, Postgres 16, MySQL 8.0, ent (SQLite/Postgres/MySQL 8.0), etcd 3.5, Kubernetes (kind) | `storage/conformance`, `TestResourceAPI`, `TestClientIDJAGPolicyAPI`, `TestDPoPConfig` | pass |
 
 ## Untested roles
 

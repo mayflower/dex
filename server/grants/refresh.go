@@ -78,6 +78,9 @@ func (g *refresh) ConnectorID(ctx context.Context, req *Request, client storage.
 	return refreshToken.ConnectorID, nil
 }
 
+// DPoPMode: a proof, when sent, binds the issued tokens.
+func (g *refresh) DPoPMode(*Request) DPoPMode { return DPoPOptional }
+
 // DPoPBinding reports the DPoP key the refresh token is bound to. The
 // binding is fixed when the token is issued and kept across rotation: a
 // bound token is refreshed only with a proof of its key, for public and

@@ -74,6 +74,13 @@ type IDJAGSource struct {
 	// Scopes are the resource scopes ID-JAGs of this issuer may yield, at
 	// most those the ID-JAG itself grants.
 	Scopes []string `json:"scopes"`
+	// BindingAuthenticatesClient lets the client redeem DPoP-bound ID-JAGs
+	// of this issuer through the JWT-DPoP grant without separate client
+	// authentication: the verified ID-JAG names the client and the proof of
+	// its bound key stands in for the client's credential
+	// (draft-ietf-oauth-identity-assertion-authz-grant-06 §4.4). Unbound
+	// ID-JAGs always need client authentication.
+	BindingAuthenticatesClient bool `json:"bindingAuthenticatesClient,omitempty"`
 }
 
 // TokenExchangeSource is one kind of subject token a client may exchange for

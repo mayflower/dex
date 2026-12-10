@@ -30,7 +30,7 @@ func toAPIResource(r storage.Resource) *api.Resource {
 			ag.TokenExchange = append(ag.TokenExchange, as)
 		}
 		for _, src := range g.IDJAG {
-			ag.IdJag = append(ag.IdJag, &api.IDJAGSource{Issuer: src.Issuer, Tenant: src.Tenant, Scopes: src.Scopes})
+			ag.IdJag = append(ag.IdJag, &api.IDJAGSource{Issuer: src.Issuer, Tenant: src.Tenant, Scopes: src.Scopes, BindingAuthenticatesClient: src.BindingAuthenticatesClient})
 		}
 		out.Grants = append(out.Grants, ag)
 	}
@@ -72,7 +72,7 @@ func fromAPIResource(r *api.Resource) (storage.Resource, error) {
 			if src == nil {
 				return storage.Resource{}, status.Error(codes.InvalidArgument, "empty ID-JAG source")
 			}
-			sg.IDJAG = append(sg.IDJAG, storage.IDJAGSource{Issuer: src.Issuer, Tenant: src.Tenant, Scopes: src.Scopes})
+			sg.IDJAG = append(sg.IDJAG, storage.IDJAGSource{Issuer: src.Issuer, Tenant: src.Tenant, Scopes: src.Scopes, BindingAuthenticatesClient: src.BindingAuthenticatesClient})
 		}
 		out.Grants = append(out.Grants, sg)
 	}

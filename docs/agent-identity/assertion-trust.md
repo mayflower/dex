@@ -26,6 +26,7 @@ issuers:
     algorithms: [ES256]                        # asymmetric only; HS*/none are rejected
     jwksURI: https://idp.example.com/jwks      # or an inline `jwks`; never a URL from the token
     maxLifetime: 10m                           # default 10m, at most 1h
+    # singleUse: true                          # accept each ID-JAG once (replay-protection.md)
     identityBinding:                           # optional, see below
       mode: connector
       connectorID: ldap
