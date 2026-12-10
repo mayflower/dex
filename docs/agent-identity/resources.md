@@ -331,8 +331,11 @@ refresh token not yet stored and revokes nothing either.
 
 **Introspection:** a resource-bound refresh token is visible only to callers
 that list its client in `refreshTokenClients`, never through
-`accessTokenResources`. The response adds `resource` and `scope` (the stored
-approval).
+`accessTokenResources`. The response adds `resource` and `scope`: the stored
+approval under the current resource policy, which is what a refresh would
+grant now. When the policy no longer permits any of it (the resource or the
+client's grant was removed, or none of its scopes remain), the refresh would
+fail and the token is reported inactive.
 
 **Upgrade:** existing refresh tokens are stored without a resource. They keep
 their OIDC behavior and cannot be turned into resource grants.

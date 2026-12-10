@@ -21,6 +21,7 @@ import (
 	"github.com/dexidp/dex/server/lifecycle"
 	"github.com/dexidp/dex/server/oauth2"
 	"github.com/dexidp/dex/server/rar"
+	"github.com/dexidp/dex/server/resources"
 	"github.com/dexidp/dex/server/router"
 	"github.com/dexidp/dex/server/session"
 	"github.com/dexidp/dex/server/signer"
@@ -356,11 +357,25 @@ func (h *Handler) introspectRefreshToken(ctx context.Context, token string) (*In
 		return nil, newIntrospectInactiveTokenError()
 	}
 
-	// A resource-bound refresh token reports its stored authorization: the
-	// resource and the approved scopes, the ceiling of every refresh.
+	// A resource-bound refresh token reports what a refresh would grant now:
+	// its stored authorization (the ceiling of every refresh) under the
+	// current resource policy, as the refresh grant applies it. When the
+	// policy no longer permits any of it, the refresh would fail, so the
+	// token is inactive.
 	var scope string
+	details := refresh.AuthorizationDetails
 	if refresh.Resource != "" {
-		scope = strings.Join(refresh.Scopes, " ")
+		identity, resourceScopes := resources.SplitScopes(refresh.Scopes)
+		target, err := resources.Permitted(ctx, h.Storage, h.Logger, refresh.Resource, refresh.ClientID, resources.RefreshGrantType(refresh), resourceScopes, refresh.AuthorizationDetails)
+		if err != nil {
+			h.Logger.ErrorContext(ctx, "introspection: failed to read resource policy", "resource", refresh.Resource, "err", err)
+			return nil, newIntrospectInternalServerError()
+		}
+		if target == nil {
+			return nil, newIntrospectInactiveTokenError()
+		}
+		scope = strings.Join(append(identity, target.Scopes...), " ")
+		details = target.Details
 	}
 
 	// Only a verified auth_time (see tokens.RefreshContext).
@@ -378,7 +393,7 @@ func (h *Handler) introspectRefreshToken(ctx context.Context, token string) (*In
 		Confirmation: tokens.ConfirmationFor(refresh.DPoPJKT),
 		Scope:        scope,
 
-		AuthorizationDetails: refresh.AuthorizationDetails,
+		AuthorizationDetails: details,
 		IssuedAt:             refresh.CreatedAt.Unix(),
 		NotBefore:            refresh.CreatedAt.Unix(),
 		Expiry:               expiry,

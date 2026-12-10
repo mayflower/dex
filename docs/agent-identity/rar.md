@@ -136,7 +136,7 @@ Dex reports the granted details, normalized, in three places, and they agree:
 - the token response's `authorization_details` (RFC 9396 §7);
 - the access token's `authorization_details` claim (§9.1, RFC 9068 tokens);
 - introspection (§9.2), which also reports the approved ceiling of a
-  resource-bound refresh token.
+  resource-bound refresh token, under the current resource policy.
 
 Each detail names only the token's resource in `locations`. A token never
 carries details of another resource.

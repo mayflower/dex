@@ -184,6 +184,15 @@ func TestInteropResourceRefresh(t *testing.T) {
 
 	t.Run("current policy narrows and can deny", func(t *testing.T) {
 		setCRMGrantScopes(t, e.server.storage, []string{"crm.read"})
+		// Introspection reports what a refresh would grant now.
+		in := introspectAs(t, e.interopEnv, "rs-refresh", "rs-refresh-secret", current)
+		require.Equal(t, true, in["active"])
+		require.Equal(t, "openid offline_access crm.read", in["scope"])
+		setCRMGrantScopes(t, e.server.storage, []string{"crm.write"})
+		in = introspectAs(t, e.interopEnv, "rs-refresh", "rs-refresh-secret", current)
+		require.Equal(t, false, in["active"], "no approved scope remains")
+		setCRMGrantScopes(t, e.server.storage, []string{"crm.read"})
+
 		r := refresh(t, nil)
 		require.Equal(t, http.StatusOK, r.status, r.body)
 		require.Equal(t, "crm.read", r.str("scope"), "a removed permission narrows the token")

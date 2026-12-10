@@ -400,16 +400,6 @@ func (g *refresh) ResourceMode(*Request) ResourceMode {
 	return ResourceSelected
 }
 
-// resourcePolicyGrantType is the grant type whose resource grant governs a
-// resource-bound refresh token: the flow that approved it, the authorization
-// code flow unless the token records another (the device flow).
-func resourcePolicyGrantType(refreshToken *storage.RefreshToken) string {
-	if refreshToken.ResourceGrantType != "" {
-		return refreshToken.ResourceGrantType
-	}
-	return oauth2.GrantTypeAuthorizationCode
-}
-
 // resourceScopes resolves a refresh of a resource-bound refresh token. The
 // stored token is the ceiling: the request may repeat its resource and narrow
 // its scopes, but never select another resource or add a scope, and a token
@@ -448,7 +438,7 @@ func (g *refresh) resourceScopes(ctx context.Context, req *Request, client stora
 
 	// The stored details are the ceiling, under the current policy; the
 	// request may narrow them. The stored token keeps them unchanged.
-	target, err := resources.Permitted(ctx, g.storage, g.logger, refreshToken.Resource, client.ID, resourcePolicyGrantType(refreshToken), resourceScopes, refreshToken.AuthorizationDetails)
+	target, err := resources.Permitted(ctx, g.storage, g.logger, refreshToken.Resource, client.ID, resources.RefreshGrantType(refreshToken), resourceScopes, refreshToken.AuthorizationDetails)
 	if err != nil {
 		g.logger.ErrorContext(ctx, "failed to read resource policy", "resource", refreshToken.Resource, "err", err)
 		return nil, nil, &oauth2.Error{Type: oauth2.ServerError, Status: http.StatusInternalServerError}
