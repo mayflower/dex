@@ -158,19 +158,45 @@ func (rt *RefreshStore) RevokeToken(ctx context.Context, id string) (storage.Ref
 	if err != nil {
 		return storage.RefreshToken{}, err
 	}
-	if err := rt.storage.DeleteRefresh(ctx, id); err != nil {
+	// Concurrent requests on the same grant (the very race that revealed the
+	// reuse) can make a backend refuse a write and ask for a restart; a
+	// revocation is retried rather than left half done.
+	if err := retryStorage(ctx, func() error { return rt.storage.DeleteRefresh(ctx, id) }); err != nil && !errors.Is(err, storage.ErrNotFound) {
 		return refresh, err
 	}
-	err = rt.storage.UpdateOfflineSessions(ctx, refresh.Claims.UserID, refresh.ConnectorID, func(old storage.OfflineSessions) (storage.OfflineSessions, error) {
-		if ref := old.Refresh[refresh.ClientID]; ref != nil && ref.ID == id {
-			delete(old.Refresh, refresh.ClientID)
-		}
-		return old, nil
+	err = retryStorage(ctx, func() error {
+		return rt.storage.UpdateOfflineSessions(ctx, refresh.Claims.UserID, refresh.ConnectorID, func(old storage.OfflineSessions) (storage.OfflineSessions, error) {
+			if ref := old.Refresh[refresh.ClientID]; ref != nil && ref.ID == id {
+				delete(old.Refresh, refresh.ClientID)
+			}
+			return old, nil
+		})
 	})
 	if err != nil && !errors.Is(err, storage.ErrNotFound) {
 		return refresh, fmt.Errorf("update offline session: %w", err)
 	}
 	return refresh, nil
+}
+
+// retryStorage runs op up to three times while it fails with an error other
+// than storage.ErrNotFound: the conflicts backends report under concurrent
+// writes (serialization failures, deadlocks, lost compare-and-swaps) are
+// transient.
+func retryStorage(ctx context.Context, op func() error) error {
+	var err error
+	for attempt := range 3 {
+		if attempt > 0 {
+			select {
+			case <-ctx.Done():
+				return err
+			case <-time.After(time.Duration(attempt) * 10 * time.Millisecond):
+			}
+		}
+		if err = op(); err == nil || errors.Is(err, storage.ErrNotFound) {
+			return err
+		}
+	}
+	return err
 }
 
 // RefreshIDForCode is the ID of the refresh token issued from the authorization

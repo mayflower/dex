@@ -332,10 +332,13 @@ func TestInteropResourceRefreshAcrossReplicas(t *testing.T) {
 			}
 
 			// Concurrent refreshes of one token on both replicas: whoever
-			// wins, no response exceeds the ceiling. Without a reuse
-			// interval a loser presented a token rotation replaced, which
-			// RFC 9700 §4.14.2 answers with invalid_grant and the
-			// revocation of the grant, never with a server error.
+			// wins, no response exceeds the ceiling, and every loser gets
+			// invalid_grant, never a server error, also when the backend
+			// refuses a conflicting write. A loser that read the token
+			// before the winner rotated it presented the current secret
+			// and only loses the race; one that presents the secret the
+			// rotation replaced is a reuse (RFC 9700 §4.14.2), which
+			// revokes the grant.
 			var (
 				wg   sync.WaitGroup
 				mu   sync.Mutex
@@ -369,11 +372,13 @@ func TestInteropResourceRefreshAcrossReplicas(t *testing.T) {
 			}
 			stored, err := r.storage.GetOfflineSessions(t.Context(), mockUserID, r.connID)
 			require.NoError(t, err)
-			if errs > 0 {
-				require.NotContains(t, stored.Refresh, r.clientID, "a detected reuse revokes the grant")
+			ref, kept := stored.Refresh[r.clientID]
+			if !kept {
+				require.NotZero(t, errs, "only a detected reuse revokes the grant")
 				return
 			}
-			rt, err := r.storage.GetRefresh(t.Context(), stored.Refresh[r.clientID].ID)
+			// Not revoked: the stored token is intact and the grant usable.
+			rt, err := r.storage.GetRefresh(t.Context(), ref.ID)
 			require.NoError(t, err)
 			require.Equal(t, r.resource, rt.Resource, "rotation keeps the resource")
 			require.ElementsMatch(t, []string{"offline_access", "crm.read"}, rt.Scopes)

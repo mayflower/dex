@@ -158,7 +158,7 @@ func (g *refresh) Authorize(ctx context.Context, req *Request, client storage.Cl
 				return nil, &oauth2.Error{Type: oauth2.InvalidGrant, Description: "No user identity is stored for this refresh token.", Status: http.StatusBadRequest}
 			}
 			g.logger.ErrorContext(ctx, "failed to get user identity", "err", err)
-			return nil, &oauth2.Error{Type: oauth2.InvalidRequest, Status: http.StatusInternalServerError}
+			return nil, &oauth2.Error{Type: oauth2.ServerError, Status: http.StatusInternalServerError}
 		}
 		userIdent = &ui
 		if !ui.BlockedUntil.IsZero() && g.now().Before(ui.BlockedUntil) {
@@ -187,9 +187,13 @@ func (g *refresh) Authorize(ctx context.Context, req *Request, client storage.Cl
 			return tokens.IdentityFromClaims(userIdent.Claims), nil
 		}
 		if connectorDataErr != nil {
-			return connector.Identity{}, connectorDataErr
+			return connector.Identity{}, fmt.Errorf("%w: %w", errConnectorRefresh, connectorDataErr)
 		}
-		return g.refreshWithConnector(ctx, conn, connectorData, scopes, tokens.IdentityFromClaims(refreshToken.Claims))
+		ident, err := g.refreshWithConnector(ctx, conn, connectorData, scopes, tokens.IdentityFromClaims(refreshToken.Claims))
+		if err != nil {
+			return ident, fmt.Errorf("%w: %w", errConnectorRefresh, err)
+		}
+		return ident, nil
 	}
 
 	// Refresh tokens of public clients always rotate (see
@@ -199,6 +203,27 @@ func (g *refresh) Authorize(ctx context.Context, req *Request, client storage.Cl
 		policy = policy.ForPublicClient()
 	}
 	rawNewToken, ident, err := g.issuer.Refresh.RotateBound(ctx, refreshToken, req.refreshID, proofJKT(req), policy, freshIdentity)
+	// A backend may refuse the update when concurrent requests touch the
+	// same rows (a serialization failure, a deadlock, a lost compare-and-
+	// swap) and asks to restart the transaction. Retry with the token as it
+	// is stored now: the retry then sees what the concurrent request did, and
+	// answers as for any token that was rotated or removed.
+	for attempt := 1; err != nil && attempt <= rotateRetries && retryableRotateError(err); attempt++ {
+		current, gerr := g.storage.GetRefresh(ctx, refreshToken.ID)
+		if gerr != nil {
+			if errors.Is(gerr, storage.ErrNotFound) {
+				err = gerr
+			}
+			break
+		}
+		g.logger.DebugContext(ctx, "retrying refresh token rotation after a storage conflict", "attempt", attempt, "err", err)
+		select {
+		case <-ctx.Done():
+		case <-time.After(time.Duration(attempt) * 10 * time.Millisecond):
+		}
+		refreshToken = &current
+		rawNewToken, ident, err = g.issuer.Refresh.RotateBound(ctx, refreshToken, req.refreshID, proofJKT(req), policy, freshIdentity)
+	}
 	if err != nil {
 		if errors.Is(err, tokens.ErrRefreshTokenReused) {
 			return nil, g.revokeReused(ctx, refreshToken.ID)
@@ -231,12 +256,12 @@ func (g *refresh) Authorize(ctx context.Context, req *Request, client storage.Cl
 	accessToken, _, err := g.issuer.SignAccessToken(ctx, auth)
 	if err != nil {
 		g.logger.ErrorContext(ctx, "failed to create new access token", "err", err)
-		return nil, &oauth2.Error{Type: oauth2.InvalidRequest, Status: http.StatusInternalServerError}
+		return nil, &oauth2.Error{Type: oauth2.ServerError, Status: http.StatusInternalServerError}
 	}
 	idToken, expiry, err := g.issuer.SignIDToken(ctx, auth, accessToken, "")
 	if err != nil {
 		g.logger.ErrorContext(ctx, "failed to create ID token", "err", err)
-		return nil, &oauth2.Error{Type: oauth2.InvalidRequest, Status: http.StatusInternalServerError}
+		return nil, &oauth2.Error{Type: oauth2.ServerError, Status: http.StatusInternalServerError}
 	}
 
 	ts := tokens.TokenSet{AccessToken: accessToken, IDToken: idToken, RefreshToken: rawNewToken, Expiry: expiry, DPoPJKT: auth.DPoPJKT}
@@ -514,7 +539,7 @@ func refreshLookupError(err error) *oauth2.Error {
 	case errors.Is(err, tokens.ErrRefreshTokenExpired):
 		return &oauth2.Error{Type: oauth2.InvalidGrant, Description: "Refresh token expired.", Status: http.StatusBadRequest}
 	default:
-		return &oauth2.Error{Type: oauth2.InvalidRequest, Status: http.StatusInternalServerError}
+		return &oauth2.Error{Type: oauth2.ServerError, Status: http.StatusInternalServerError}
 	}
 }
 
@@ -536,7 +561,25 @@ func rotateError(err error) *oauth2.Error {
 	if errors.Is(err, tokens.ErrRefreshTokenInvalid) || errors.Is(err, storage.ErrNotFound) {
 		return &oauth2.Error{Type: oauth2.InvalidGrant, Description: "Refresh token is invalid or has already been claimed by another client.", Status: http.StatusBadRequest}
 	}
-	return &oauth2.Error{Type: oauth2.InvalidRequest, Status: http.StatusInternalServerError}
+	return &oauth2.Error{Type: oauth2.ServerError, Status: http.StatusInternalServerError}
+}
+
+// errConnectorRefresh marks a failure of the connector's refresh, which a
+// retry must not repeat against the upstream.
+var errConnectorRefresh = errors.New("connector refresh failed")
+
+// rotateRetries bounds the retries of a rotation the storage refused
+// because of concurrent requests.
+const rotateRetries = 3
+
+// retryableRotateError reports whether a rotation failed in the storage
+// rather than on the token: no sentinel the token or the connector produced.
+func retryableRotateError(err error) bool {
+	return !errors.Is(err, tokens.ErrRefreshTokenInvalid) &&
+		!errors.Is(err, tokens.ErrRefreshTokenBoundToOtherKey) &&
+		!errors.Is(err, storage.ErrNotFound) &&
+		!errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) &&
+		!upstreamRejected(err) && !errors.Is(err, errConnectorRefresh)
 }
 
 // upstreamRejected reports whether the upstream answered the connector's refresh
