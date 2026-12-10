@@ -1,0 +1,261 @@
+# Issuing ID-JAGs for other authorization servers
+
+Dex issues Identity Assertion JWT Authorization Grants (ID-JAG,
+[draft-ietf-oauth-identity-assertion-authz-grant-06](https://datatracker.ietf.org/doc/html/draft-ietf-oauth-identity-assertion-authz-grant-06))
+through RFC 8693 token exchange. Dex is the enterprise IdP. A client that
+signed a user in through Dex exchanges the user's Dex ID token (or its own
+Dex refresh token) for an ID-JAG, and redeems the ID-JAG at another
+authorization server (the Resource Authorization Server) with the RFC 7523
+JWT bearer grant. The ID-JAG says who the user is, which client asks, and for
+which resources and scopes. The resource server's authorization server makes
+the final decision.
+
+This extends the upstream ID-JAG issuer (`server/grants/idjag.go`), which is
+still the only issuer. Implemented revision: **draft-06**.
+
+## Policy
+
+ID-JAG issuance is enabled by listing the token type:
+
+```yaml
+oauth2:
+  tokenExchange:
+    tokenTypes:
+      - urn:ietf:params:oauth:token-type:id-jag
+```
+
+A client may obtain ID-JAGs only when its policy permits it. The policy is
+stored with the client as `authorization.idJAG`, in the configuration file
+or through the gRPC API (`ClientAuthorization.id_jag`). Both are enforced the
+same way (one difference in error codes, under Errors).
+
+```yaml
+staticClients:
+  - id: wiki-app
+    secret: wiki-secret
+    name: Wiki
+    authorization:
+      idJAG:
+        refreshTokenSubjects: true        # also accept the client's refresh tokens
+        targets:
+          - audience: https://chat.example/          # the Resource AS issuer
+            clientID: f53f191f9311af35               # wiki-app's client ID there
+            audienceTenant: acme                     # aud_tenant, for a multi-tenant AS
+            resources: [https://chat.example/api]    # that AS's resources
+            scopes: [chat.read]
+            claims: [name, groups]                   # extra identity claims
+          - audience: https://calendar.example/
+            scopes: [cal.read]
+```
+
+Every permission belongs to one **target**, one Resource Authorization
+Server. A scope or resource listed for one target never counts for another,
+even when another target uses the same scope string. Its resources belong to
+that authorization server and are not Dex resources
+([resources.md](resources.md)). Within one target, scopes and resources are
+independent lists: any permitted scope may be requested with any permitted
+resource. Use separate authorization servers (targets) where that is too
+coarse; the Resource AS still decides what it grants.
+
+Rules for a request:
+
+| Target lists | Request | Result |
+| --- | --- | --- |
+| `resources` | names one or more of them (repeated `resource`) | those resources |
+| `resources` | names none | `invalid_target` |
+| any | names a resource the target does not list | `invalid_target` |
+| no `resources` | names a resource | `invalid_target` |
+| `scopes` | requests scopes | the requested scopes the target lists, `scope` returned when narrowed; none left → `invalid_scope` |
+| `scopes` | requests none | `invalid_scope` |
+| no `scopes` | requests a scope | `invalid_scope` |
+
+A target must list resources, scopes or both. Validation also rejects:
+
+- a policy without targets;
+- an empty or `*` audience, or the same audience twice;
+- a `*` client ID or tenant;
+- malformed resources, invalid or duplicate scopes;
+- unsupported or duplicate claims;
+- an `idJAG` policy on a public client.
+
+The configuration file additionally rejects an `idJAG` policy when ID-JAG
+issuance is not enabled, and a client with both `authorization.idJAG` and
+the legacy `idJAGPolicies`.
+
+### Legacy `idJAGPolicies`
+
+The upstream form is still accepted:
+
+```yaml
+idJAGPolicies:
+  allowedAudiences: ["https://chat.example/"]
+  allowedScopes: ["chat.read"]
+  audienceClientIDs: {"https://chat.example/": "f53f191f9311af35"}
+```
+
+It behaves as before: one optional `resource`, forwarded unchecked. Because
+its scope list applies to every audience, a legacy policy with several
+`allowedAudiences` and `allowedScopes` is now **rejected at startup**: it
+would grant each audience the scopes meant for the others. Move such
+clients to `authorization.idJAG.targets`.
+
+## Request
+
+```http
+POST /token
+Authorization: Basic d2lraS1hcHA6d2lraS1zZWNyZXQ=
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=urn:ietf:params:oauth:grant-type:token-exchange
+&requested_token_type=urn:ietf:params:oauth:token-type:id-jag
+&subject_token=eyJ…&subject_token_type=urn:ietf:params:oauth:token-type:id_token
+&connector_id=corp
+&audience=https%3A%2F%2Fchat.example%2F
+&resource=https%3A%2F%2Fchat.example%2Fapi
+&scope=chat.read
+```
+
+```json
+{"access_token": "eyJ…", "issued_token_type": "urn:ietf:params:oauth:token-type:id-jag",
+ "token_type": "N_A", "expires_in": 300}
+```
+
+- The client must **authenticate**: with its secret or with `private_key_jwt`
+  ([client-authentication.md](client-authentication.md)). A secret is not
+  required; an asymmetric-key client works the same way.
+- Exactly one `audience`.
+- No refresh token is issued. `actor_token` is refused.
+
+### Subject tokens
+
+| `subject_token_type` | Accepted when |
+| --- | --- |
+| `…:id_token` | a Dex ID token issued to this client through `connector_id`, unexpired, typed `JWT` (below); for a client bound to its session, the session is alive |
+| `…:refresh_token` | the policy sets `refreshTokenSubjects` and sessions are enabled; the client's own current Dex refresh token, validated like at the refresh grant (below) |
+| anything else, including Dex access tokens and ID-JAGs | refused, `invalid_request` |
+
+**ID tokens are typed.** Dex signs every ID token with the JOSE header
+`typ: JWT`. Access tokens and back-channel logout tokens are never typed
+`JWT` (they are untyped, or `at+jwt`), and ID-JAGs have their own type. An ID-JAG
+subject must carry `typ: JWT`. So no access token is accepted as an identity
+assertion, whenever it was issued and whatever its claims. This closes the
+upstream window in which an untyped access token of a client issued before
+it had a policy passed as an ID token.
+
+The upgrade is the activation boundary. ID tokens signed before it carry no
+`typ` and are refused as subjects. A client obtains a new one by signing in
+or refreshing. Relying parties are unaffected: `JWT` is the RFC 7519 default
+type.
+
+**Refresh tokens** are accepted only with sessions enabled
+(`DEX_SESSIONS_ENABLED`). Without sessions the refresh grant re-reads the
+identity from the upstream provider on every use, so a user removed upstream
+can no longer refresh. An exchange cannot do that without rotating the token
+and storing new connector data, and accepting the token on the claims stored
+with it would let it outlive the upstream revocation. Without sessions,
+refresh token subjects are refused (`invalid_request`). With sessions, they
+are validated like at the refresh grant:
+
+- issued to this client and client source;
+- the current token of its chain (an obsolete token in the reuse window is
+  refused);
+- unexpired;
+- the session of a session-bound client alive;
+- the user not locked, and a stored identity present;
+- not bound to a Dex API resource;
+- refreshable: the refresh grant enabled on the server and on the token's
+  connector (`grantTypes`).
+
+The token is **neither consumed nor rotated**: the ID-JAG response has no
+place for a replacement. `connector_id` may be omitted. When given, it must
+be the token's connector. The client's `allowedConnectors` and the
+connector's `grantTypes` apply to the token's connector either way. Identity
+claims come from the stored identity of the last login, as the refresh grant
+issues them, and only for the scopes the token was approved for (`email`,
+`profile`, `groups`). `auth_time` is the last login.
+
+## Issued ID-JAG
+
+Header `typ: oauth-id-jag+jwt`, signed with Dex's keys (`jwks_uri`).
+
+| Claim | Value |
+| --- | --- |
+| `iss`, `jti`, `iat`, `exp` | Dex; lifetime `expiry.idJAGTokens` (default 5m) |
+| `sub` | the subject's Dex `sub`, the one the user has in Dex ID tokens (the SSO identifier at the target relying party) |
+| `aud` | the target |
+| `client_id` | the target's `clientID`, else the Dex client ID |
+| `resource` | the granted resource; an array of unique strings for several |
+| `scope` | the granted scopes |
+| `aud_tenant` | the target's `audienceTenant` |
+| `email` | only when verified |
+| `name`, `preferred_username`, `groups` | only when the target lists them |
+| `auth_time` | from the ID token; for a refresh token, the last login |
+
+Dex is a single-tenant issuer and sets no `tenant` claim.
+
+## Errors
+
+| Request | Result |
+| --- | --- |
+| Missing or wrong client authentication, public client | `401 invalid_client` |
+| Audience that neither the configuration file's policies nor the client's own policy name | `invalid_target` |
+| Audience another client may use, but not this one; client without a policy | `access_denied` |
+| Resource outside the target, missing where required, or malformed | `invalid_target` |
+| Scope outside the target, or no scope where required | `invalid_scope` |
+| Subject token invalid: another client's, expired, not typed as an ID token, an access token or ID-JAG, rotated away, resource-bound, from another connector, session ended, user locked; a refresh token without sessions or whose connector does not allow refresh | `invalid_request` |
+| Subject or client disabled or revoked ([lifecycle.md](lifecycle.md)) | `invalid_grant`; `unauthorized_client` for a disabled client |
+| Connector not allowed for the client | `invalid_grant` |
+| More than one audience, `actor_token`, unsupported `subject_token_type`, `authorization_details`, a `DPoP` header | `invalid_request` |
+
+An audience that only gRPC-managed policies of *other* clients name is
+`invalid_target` rather than `access_denied`: Dex does not scan all clients'
+policies per request. Either way nothing is issued.
+
+## Current authorization
+
+Each exchange applies the authorization in effect at that moment:
+
+- the client's stored policy, read from storage (a gRPC change applies on
+  every replica at the next exchange);
+- the lifecycle controls for the subject and the client, checked against
+  the subject token's issue time (the refresh token's original grant);
+- the session, for session-bound clients.
+
+Dex holds no state for issued ID-JAGs. They are short-lived; replay
+protection for them is the Resource AS's (draft-06 §5.1, `jti`).
+
+## Audit
+
+Each request is one `token` event with action
+`urn:ietf:params:oauth:grant-type:token-exchange`. It records:
+
+- the client and the principal;
+- the `audience` and requested `resources`;
+- the requested and granted scopes;
+- the OAuth error code on failure.
+
+Subject tokens, issued ID-JAGs and client secrets are never logged
+([audit.md](audit.md)).
+
+## Upgrading
+
+- ID tokens now carry `typ: JWT`. ID tokens issued before the upgrade are no
+  longer accepted as ID-JAG subjects.
+- A legacy `idJAGPolicies` entry with several audiences and scopes is
+  rejected at startup; use `authorization.idJAG`.
+- `authorization.idJAG` is stored in the client's authorization (JSON in every
+  backend); no migration is needed. Earlier versions ignore the field, and a
+  client with only that policy cannot obtain ID-JAGs from them. Finish a
+  rolling upgrade before relying on it.
+
+## Boundaries
+
+- Two Dex clients may map to the same `clientID` at a target; Dex does not
+  check registrations at other authorization servers. The Resource AS
+  authenticates the client that redeems the ID-JAG as that `client_id`
+  (draft-06 §4.4.1), so keep the mapping one-to-one.
+- Dex as Resource AS, accepting ID-JAGs from other IdPs, is #10.
+- No SAML assertions as subject tokens, no external refresh tokens.
+- Sender-constrained ID-JAGs (DPoP, #13), RAR and step-up (#16, #17) are not
+  implemented. A request with `authorization_details` or a `DPoP` header is
+  refused (`invalid_request`) rather than served with an unconstrained grant.

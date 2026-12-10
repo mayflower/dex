@@ -177,6 +177,21 @@ func (c Config) Validate() error {
 					return fmt.Errorf("staticClients: client %q: idJAGPolicies.audienceClientIDs: %q needs a client ID and must be in allowedAudiences", client.ID, aud)
 				}
 			}
+			// The legacy form's scope list applies to every audience: with
+			// several audiences it would grant each one the others' scopes.
+			if len(client.IDJAGPolicy.AllowedAudiences) > 1 && len(client.IDJAGPolicy.AllowedScopes) > 0 {
+				return fmt.Errorf("staticClients: client %q: idJAGPolicies.allowedScopes would apply to every one of several allowedAudiences; use authorization.idJAG.targets, which scope permissions per audience", client.ID)
+			}
+		}
+		if p := idJAGPolicyOf(client.Client); p != nil {
+			switch {
+			case !c.OAuth2.TokenExchange.idJAGEnabled():
+				return fmt.Errorf("staticClients: client %q has authorization.idJAG but %s is not listed in oauth2.tokenExchange.tokenTypes", client.ID, oauth2.TokenTypeIDJAG)
+			case client.Public:
+				return fmt.Errorf("staticClients: client %q is public and cannot have authorization.idJAG", client.ID)
+			case client.IDJAGPolicy != nil:
+				return fmt.Errorf("staticClients: client %q has both authorization.idJAG and the legacy idJAGPolicies; use one", client.ID)
+			}
 		}
 	}
 
@@ -279,6 +294,14 @@ func (c Config) storageResources() ([]storage.Resource, error) {
 		resources = append(resources, r)
 	}
 	return resources, nil
+}
+
+// idJAGPolicyOf returns the client's stored ID-JAG policy, if any.
+func idJAGPolicyOf(c storage.Client) *storage.IDJAGPolicy {
+	if c.Authorization == nil {
+		return nil
+	}
+	return c.Authorization.IDJAG
 }
 
 // staticClient is a storage.Client with config-only settings.

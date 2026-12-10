@@ -126,7 +126,7 @@ One check, `server/lifecycle.Checker`, runs on every path:
 | Password grant | new authority | — |
 | Token exchange (ordinary) | new authority | — |
 | Token exchange for a resource | existing credential (a Dex subject access token must still be active), then new authority for the subject and the exchanging client | access token `iat` |
-| Token exchange to ID-JAG | existing credential (the subject ID token) | ID token `iat` |
+| Token exchange to ID-JAG ([id-jag.md](id-jag.md)) | existing credential (the subject ID token or refresh token), with the client's current outbound policy | ID token `iat`; refresh token original grant time |
 | Introspection: refresh tokens, access tokens, resource access tokens, workload (`client_credentials`) tokens | existing credential; a denied token is `{"active": false}` | `CreatedAt` / `iat` |
 | UserInfo | existing credential; a denied token is `401 invalid_token` | `iat` |
 

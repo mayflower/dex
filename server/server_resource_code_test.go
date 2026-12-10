@@ -394,7 +394,7 @@ type replicaPair struct {
 	validator                          *tokens.APIAccessTokenValidator
 }
 
-func newReplicaPair(t *testing.T, open func(t *testing.T) (storage.Storage, storage.Storage)) *replicaPair {
+func newReplicaPair(t *testing.T, open func(t *testing.T) (storage.Storage, storage.Storage), updates ...func(*Config)) *replicaPair {
 	t.Helper()
 	ctx := t.Context()
 	sa, sb := open(t)
@@ -408,10 +408,16 @@ func newReplicaPair(t *testing.T, open func(t *testing.T) (storage.Storage, stor
 	conn.Config = []byte(`{}`)
 	httpA, a := newTestServerWith(t, []storage.Connector{conn}, func(c *Config) {
 		c.Storage, c.Signer, c.Now = sa, sig, time.Now
+		for _, u := range updates {
+			u(c)
+		}
 	})
 	t.Cleanup(httpA.Close)
 	httpB, b := newTestServerWith(t, nil, func(c *Config) {
 		c.Storage, c.Signer, c.Issuer, c.Now = sb, sig, httpA.URL, time.Now
+		for _, u := range updates {
+			u(c)
+		}
 	})
 	t.Cleanup(httpB.Close)
 	r.issuer = httpA.URL

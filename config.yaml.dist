@@ -269,21 +269,22 @@ web:
 #       - "dashboard-app"
 #       - "admin-app"
 #
-#   # Example of a client that may obtain ID-JAGs.
-#   # Clients without idJAGPolicies cannot obtain one.
+#   # Example of a client that may obtain ID-JAGs for other authorization
+#   # servers (docs/agent-identity/id-jag.md). Clients without a policy cannot
+#   # obtain one. Every permission belongs to one target.
 #   - id: wiki-app
 #     secret: wiki-secret
 #     redirectURIs:
 #       - 'https://wiki.example/callback'
 #     name: 'Wiki Application'
-#     idJAGPolicies:
-#       allowedAudiences:
-#         - "https://chat.example/"
-#       allowedScopes:
-#         - "chat.read"
-#       # The client's ID at an audience, when it differs from "wiki-app".
-#       audienceClientIDs:
-#         "https://chat.example/": "f53f191f9311af35"
+#     authorization:
+#       idJAG:
+#         targets:
+#           - audience: "https://chat.example/"
+#             # The client's ID there, when it differs from "wiki-app".
+#             clientID: "f53f191f9311af35"
+#             resources: ["https://chat.example/api"]
+#             scopes: ["chat.read"]
 
 # Connectors are used to authenticate users against upstream identity providers.
 #

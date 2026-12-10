@@ -119,6 +119,11 @@ type Event struct {
 	// Resource is the RFC 8707 resource indicator the decision concerns. It is
 	// recorded only once it is a syntactically valid resource identifier.
 	Resource string
+	// Audience and Resources are the target authorization server and the
+	// resources of an assertion Dex issues for another authorization server
+	// (an ID-JAG).
+	Audience  string
+	Resources []string
 
 	// Started is when the decision began. It is used for the duration metric
 	// and is optional.
@@ -243,6 +248,12 @@ func (e *Emitter) attrs(ctx context.Context, ev Event, op, action, outcome, reas
 	if ev.Resource != "" {
 		attrs = append(attrs, slog.String("resource", Clean(ev.Resource)))
 	}
+	if ev.Audience != "" {
+		attrs = append(attrs, slog.String("audience", Clean(ev.Audience)))
+	}
+	if ev.Resources != nil {
+		attrs = append(attrs, slog.Any("resources", cleanList(ev.Resources)))
+	}
 	if !ev.Started.IsZero() {
 		attrs = append(attrs, slog.Int64("duration_ms", e.now().Sub(ev.Started).Milliseconds()))
 	}
@@ -315,6 +326,15 @@ func WithEvent(ctx context.Context, ev *Event) context.Context {
 func RecordResource(ctx context.Context, resource string) {
 	if ev, ok := ctx.Value(eventKey{}).(*Event); ok && ev != nil {
 		ev.Resource = resource
+	}
+}
+
+// RecordTarget records the target authorization server and resources of an
+// assertion issued for another authorization server.
+func RecordTarget(ctx context.Context, audience string, resources []string) {
+	if ev, ok := ctx.Value(eventKey{}).(*Event); ok && ev != nil {
+		ev.Audience = audience
+		ev.Resources = append([]string{}, resources...)
 	}
 }
 

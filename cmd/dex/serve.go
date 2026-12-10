@@ -227,6 +227,7 @@ func runServe(options serveOptions) error {
 	logger.Info("config storage", "storage_type", c.Storage.Type)
 
 	idJAGPolicies := make(map[string]grants.IDJAGPolicy)
+	var knownAudiences []string
 	if len(c.StaticClients) > 0 {
 		clients := make([]storage.Client, len(c.StaticClients))
 		for i, sc := range c.StaticClients {
@@ -253,6 +254,11 @@ func runServe(options serveOptions) error {
 					return fmt.Errorf("invalid config: Secret and SecretEnv fields are exclusive for client %q", client.ID)
 				}
 				client.Secret = os.Getenv(client.SecretEnv)
+			}
+			if p := idJAGPolicyOf(client); p != nil {
+				for _, t := range p.Targets {
+					knownAudiences = append(knownAudiences, t.Audience)
+				}
 			}
 			if sc.IDJAGPolicy != nil {
 				idJAGPolicies[client.ID] = grants.IDJAGPolicy{
@@ -456,7 +462,7 @@ func runServe(options serveOptions) error {
 		logger.Info("config client ID metadata documents enabled", "confidential_clients", len(m.ConfidentialClients))
 	}
 	if c.OAuth2.TokenExchange.idJAGEnabled() {
-		serverConfig.IDJAG = &grants.IDJAGConfig{Policies: idJAGPolicies}
+		serverConfig.IDJAG = &grants.IDJAGConfig{Policies: idJAGPolicies, KnownAudiences: knownAudiences}
 		if c.Expiry.IDJAGTokens != "" {
 			idJAGTokens, err := time.ParseDuration(c.Expiry.IDJAGTokens)
 			if err != nil {

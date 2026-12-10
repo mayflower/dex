@@ -20,3 +20,4 @@ and authorization server. The plan and its work packages are tracked in
 | Authorization lifecycle: disablement and revocation | [#8](https://github.com/mayflower/dex/issues/8) | [lifecycle.md](lifecycle.md) |
 | Device authorization bound to the client and API resource | [#22](https://github.com/mayflower/dex/issues/22) | [device-flow.md](device-flow.md) |
 | Token exchange for API resources with explicit ceilings | [#23](https://github.com/mayflower/dex/issues/23) | [token-exchange.md](token-exchange.md) |
+| ID-JAG issuance with per-target policies and authenticated client binding | [#9](https://github.com/mayflower/dex/issues/9) | [id-jag.md](id-jag.md) |

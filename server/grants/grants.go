@@ -61,6 +61,12 @@ type Request struct {
 	ActorToken         string
 	ActorTokenType     string
 
+	// Constrained marks a request for a constrained grant Dex does not
+	// implement: RAR authorization_details (RFC 9396) or a DPoP proof
+	// (RFC 9449). A grant that cannot honor the constraint refuses the
+	// request rather than issue an unconstrained grant.
+	Constrained bool
+
 	// refresh holds the refresh token the refresh grant looks up while resolving
 	// the connector, so it is fetched and decoded once and reused in Authorize.
 	refresh   *storage.RefreshToken
@@ -107,6 +113,7 @@ func parseRequest(r *http.Request) (*Request, *oauth2.Error) {
 		Resource:           r.PostForm["resource"],
 		ActorToken:         r.PostFormValue("actor_token"),
 		ActorTokenType:     r.PostFormValue("actor_token_type"),
+		Constrained:        r.PostForm.Has("authorization_details") || r.Header.Get("DPoP") != "",
 	}
 
 	var oerr *oauth2.Error
@@ -257,7 +264,7 @@ func (h *Handler) Mount(m router.Mux) {
 	h.register(h.SupportedGrantTypes,
 		&clientCredentials{issuer: h.Issuer, logger: h.Logger, lifecycle: h.Lifecycle},
 		&password{issuer: h.Issuer, logger: h.Logger, connectorID: h.PasswordConnector, storage: h.Storage, sessionsEnabled: h.SessionsEnabled, now: h.Now, lifecycle: h.Lifecycle},
-		&tokenExchange{issuer: h.Issuer, logger: h.Logger, idJAG: newIDJAG(h.IDJAG, h.Issuer, h.Sessions, h.IDJAGMetrics, h.Logger, h.Lifecycle), lifecycle: h.Lifecycle, storage: h.Storage, clients: h.clientLookup(), now: h.Now},
+		&tokenExchange{issuer: h.Issuer, logger: h.Logger, idJAG: newIDJAG(h), lifecycle: h.Lifecycle, storage: h.Storage, clients: h.clientLookup(), now: h.Now},
 		&authorizationCode{issuer: h.Issuer, storage: h.Storage, connectors: h.Connectors, now: h.Now, logger: h.Logger, lifecycle: h.Lifecycle, deviceCallback: h.DeviceCallback},
 		&refresh{storage: h.Storage, issuer: h.Issuer, policy: h.RefreshPolicy, sessions: h.Sessions, sessionsEnabled: h.SessionsEnabled, now: h.Now, logger: h.Logger, lifecycle: h.Lifecycle},
 		&deviceCode{issuer: h.Issuer, storage: h.Storage, connectors: h.Connectors, now: h.Now, logger: h.Logger, lifecycle: h.Lifecycle},

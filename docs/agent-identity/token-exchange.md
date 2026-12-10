@@ -32,7 +32,7 @@ never retried as another.
 
 | Request | Branch | Issues |
 | --- | --- | --- |
-| `requested_token_type=urn:ietf:params:oauth:token-type:id-jag` (ID-JAG issuance enabled) | ID-JAG issuance; `resource` is forwarded into the ID-JAG | an ID-JAG for another authorization server |
+| `requested_token_type=urn:ietf:params:oauth:token-type:id-jag` (ID-JAG issuance enabled) | ID-JAG issuance ([id-jag.md](id-jag.md)); `resource` names the target's resources | an ID-JAG for another authorization server |
 | `resource` present | **resource exchange** (this document) | an RFC 9068 access token for the resource |
 | neither | identity exchange (upstream feature): a token verified by `connector_id` | a Dex ID or access token for the client |
 
@@ -220,7 +220,7 @@ secrets are never logged ([audit.md](audit.md)).
   client, never API resource tokens. Operators who must not accept such
   tokens restrict the connector's `grantTypes` or the clients'
   `allowedConnectors`. Dex ID tokens from that branch as ID-JAG subjects are
-  governed by the ID-JAG policy (#9, #10).
+  governed by the ID-JAG policy ([id-jag.md](id-jag.md)).
 - Delegation (`act`, actor tokens), ID-JAG acceptance and workload
   assertions are separate issues. Exchange does not add a policy engine:
   every rule is a resource grant.

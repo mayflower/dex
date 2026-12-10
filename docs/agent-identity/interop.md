@@ -102,7 +102,10 @@ Evidence types:
 | Replay race of two instances | #5 | Dex-to-Dex | Postgres 16, MySQL 8.0, ent/Postgres, etcd 3.5 | `TestMultiInstanceRace` | pass |
 | Audit events for the flows above | #14 | Dex | single instance | `server/server_audit_test.go` | pass |
 | Assertion trust: exact issuer/profile/tenant routing, typ, algorithm and key-source rules, principal separation, identity binding (internal; no public flow before #10/#11) | RFC 8725, ID-JAG draft-06 | Dex (generated keys) | n/a | `server/assertion`, `server/grants/profile_test.go` | pass (component level) |
-| ID-JAG issuance through token exchange (upstream feature) | ID-JAG draft-06 | Dex only | single instance | `server/server_grant_tokenexchange_idjag_test.go` | pass (Dex only; acceptance by an independent RS: untested, #9/#10) |
+| ID-JAG issuance through token exchange (upstream feature, legacy `idJAGPolicies`) | ID-JAG draft-06 | Dex only | single instance | `server/server_grant_tokenexchange_idjag_test.go` | pass |
+| Dex as enterprise ID-JAG issuer: x/oauth2 code flow with PKCE, ID token exchanged on one replica and refresh token (not rotated) on the other; an independent resource AS (go-oidc key set from Dex discovery, own RFC 7523 / draft-06 §5 checks) accepts each ID-JAG once; policy withdrawal through the shared storage applies on the other replica | ID-JAG draft-06, RFC 7523, RFC 8693, #9 | independent (x/oauth2, go-oidc) + fixture resource AS | two replicas: memory (simulated), Postgres 16, MySQL 8.0, ent (Postgres), etcd 3.5 | `TestInteropIDJAGIssuerAcrossReplicas` | pass |
+| ID-JAG target policy: per-target client ID, `aud_tenant`, resources (array claim), scopes, mapped claims; no cross-target scope or resource; secret and `private_key_jwt` clients; another client's ID or refresh token, expired, rotated, resource-bound, untyped access token, ID-JAG and wrong-connector subjects refused; refresh subjects only with sessions and the refresh grant; lifecycle and gRPC policy changes; constrained requests refused; audit | ID-JAG draft-06, #9 | Dex | single instance | `TestIDJAGTargetPolicy`, `TestIDJAGTargetBoundaries`, `TestIDJAGClientBindingAndSubjects`, `TestIDJAGRefreshSubjectNeedsSessions`, `TestIDJAGRefreshSubjectNeedsRefreshGrant`, `TestIDJAGCurrentAuthorization`, `TestAuditIDJAG` | pass |
+| Client ID-JAG policy round trip | #9 | Dex | memory, SQLite, Postgres 16, MySQL 8.0, ent (SQLite/Postgres/MySQL 8.0), etcd 3.5, Kubernetes (kind) | `storage/conformance` `ClientCRUD`, `TestClientIDJAGPolicyAPI` | pass |
 
 ## Untested roles
 
@@ -111,7 +114,6 @@ untested until their issue adds passing rows.
 
 | Role | Depends on |
 | --- | --- |
-| Dex as enterprise ID-JAG issuer, accepted by an independent resource AS | #9 |
 | Dex as resource AS accepting an external ID-JAG | #10 |
 | Workload identities / Anthropic WAG (draft-02, vendor beta) | #11 |
 | Agent acting under explicit user delegation (subject and actor) | #12 (resource exchange refuses actor tokens, #23) |

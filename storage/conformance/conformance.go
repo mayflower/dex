@@ -345,6 +345,13 @@ func testClientCRUD(t *testing.T, s storage.Storage) {
 				AccessTokenClients:  []string{"api-client"},
 				RefreshTokenClients: []string{"api-client"},
 			},
+			IDJAG: &storage.IDJAGPolicy{
+				RefreshTokenSubjects: true,
+				Targets: []storage.IDJAGTarget{{
+					Audience: "https://chat.example/", ClientID: "chat-agent", AudienceTenant: "acme",
+					Resources: []string{"https://chat.example/api"}, Scopes: []string{"chat.read"}, Claims: []string{"groups"},
+				}},
+			},
 		},
 	}
 	err := s.DeleteClient(ctx, id1)

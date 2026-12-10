@@ -102,9 +102,19 @@ func (i *Issuer) SignAccessToken(ctx context.Context, auth Authorization) (strin
 
 // SignIDToken mints an ID token. accessToken/code, when set, contribute
 // at_hash/c_hash.
+//
+// ID tokens carry the JOSE typ "JWT" (RFC 7519 §5.1), which access tokens
+// never do (they are untyped or at+jwt). The typ is the verifiable
+// provenance that lets VerifyIDToken accept ID tokens as identity assertions
+// while refusing access tokens, also untyped ones issued before a client had
+// an ID-JAG policy: ID tokens signed before this marker existed carry no typ
+// and are refused as well.
 func (i *Issuer) SignIDToken(ctx context.Context, auth Authorization, accessToken, code string) (string, time.Time, error) {
-	return i.signToken(ctx, auth, accessToken, code, "")
+	return i.signToken(ctx, auth, accessToken, code, TypeIDToken)
 }
+
+// TypeIDToken is the JOSE typ of the ID tokens Dex signs.
+const TypeIDToken = "JWT"
 
 // signToken mints a JWT with ID token claims and the given typ header, omitted
 // when typ is empty.
