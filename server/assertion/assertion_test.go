@@ -410,6 +410,25 @@ func TestConfigValidation(t *testing.T) {
 		"scoped and unscoped":        {[]func(*TrustedIssuer){tenant("org", "a"), nil}, "ambiguous trust"},
 		"different tenant claims":    {[]func(*TrustedIssuer){tenant("org", "a"), tenant("tid", "b")}, "same tenant claim"},
 		"duplicate tenant":           {[]func(*TrustedIssuer){tenant("org", "a"), tenant("org", "a")}, "duplicate tenant"},
+		"connector bound by two tenants": {[]func(*TrustedIssuer){
+			func(e *TrustedIssuer) {
+				tenant("org", "a")(e)
+				e.Binding = &IdentityBinding{Mode: BindingConnector, ConnectorID: "corp", SubjectClaim: "sub"}
+			},
+			func(e *TrustedIssuer) {
+				tenant("org", "b")(e)
+				e.Binding = &IdentityBinding{Mode: BindingConnector, ConnectorID: "corp", SubjectClaim: "sub"}
+			},
+		}, "already bound"},
+		"connector bound by two issuers": {[]func(*TrustedIssuer){
+			func(e *TrustedIssuer) {
+				e.Binding = &IdentityBinding{Mode: BindingConnector, ConnectorID: "corp", SubjectClaim: "sub"}
+			},
+			func(e *TrustedIssuer) {
+				e.Issuer = "https://j.example"
+				e.Binding = &IdentityBinding{Mode: BindingConnector, ConnectorID: "corp", SubjectClaim: "sub"}
+			},
+		}, "already bound"},
 		"issuer with a query":        {[]func(*TrustedIssuer){func(e *TrustedIssuer) { e.Issuer = "https://i.example/?tenant=a" }}, "query or fragment"},
 		"issuer with an empty query": {[]func(*TrustedIssuer){func(e *TrustedIssuer) { e.Issuer = "https://i.example/?" }}, "query or fragment"},
 		"issuer with a fragment":     {[]func(*TrustedIssuer){func(e *TrustedIssuer) { e.Issuer = "https://i.example/#a" }}, "query or fragment"},

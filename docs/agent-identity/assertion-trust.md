@@ -47,7 +47,9 @@ Configuration validation rejects:
 - symmetric algorithms and `none`;
 - two key sources at once, or none at all; non-HTTPS key URLs (plain HTTP only on loopback);
 - a `maxLifetime` that is too long or longer than the profile's replay retention;
-- incomplete or unknown identity bindings;
+- incomplete or unknown identity bindings, and a connector bound by more
+  than one issuer or tenant: they would share the connector's users, so one
+  could assert the other's;
 - **ambiguous trust**: two entries for the same issuer and profile are allowed
   only when both are tenant-scoped on the same claim with different values.
 

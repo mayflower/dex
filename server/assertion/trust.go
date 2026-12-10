@@ -219,10 +219,24 @@ func NewStore(ctx context.Context, cfg Config, specs []ProfileSpec, guard *repla
 		}
 		s.specs[spec.Name] = spec
 	}
+	// A connector binding makes the asserted subject a user of that
+	// connector. Two partitions (issuers, or tenants of one issuer) bound to
+	// one connector would share its users: one could assert the other's.
+	boundBy := map[string]string{}
 	for i := range cfg.Issuers {
 		entry := cfg.Issuers[i]
 		if err := s.validate(ctx, &entry); err != nil {
 			return nil, fmt.Errorf("assertion trust: issuer %q: %w", entry.Issuer, err)
+		}
+		if b := entry.Binding; b != nil && b.Mode == BindingConnector {
+			partition := entry.Issuer
+			if entry.Tenant != nil {
+				partition += " tenant " + entry.Tenant.Value
+			}
+			if other, ok := boundBy[b.ConnectorID]; ok && other != partition {
+				return nil, fmt.Errorf("assertion trust: issuer %q: connector %q is already bound by %s; each connector may be bound by one issuer and tenant", entry.Issuer, b.ConnectorID, other)
+			}
+			boundBy[b.ConnectorID] = partition
 		}
 		for _, p := range entry.Profiles {
 			r := route{entry.Issuer, p}
