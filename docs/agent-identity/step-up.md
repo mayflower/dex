@@ -177,7 +177,12 @@ In strict mode such a request is only met with evidence. On the legacy path
 (no `authenticationContext`, no `resource`), `max_age` is compared with the
 last login, and the ID token states the time of the Dex login, as Dex
 always did. Dex forwards that `max_age` to an upstream OIDC provider.
-Resources should not take `auth_time` from ID tokens.
+Resources should not take `auth_time` from ID tokens. Dex itself does not
+for ID-JAGs: one issued from an ID token carries its `auth_time` only beside
+an `acr` or `amr`, which Dex states only for an evidenced login. A
+credential login without an `authenticationContext` entry is evidenced but
+has neither, so its ID-JAG states its time only when issued from the refresh
+token.
 
 The other flows treat the context as follows:
 

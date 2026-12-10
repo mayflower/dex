@@ -652,7 +652,13 @@ func (cli *client) UpdateConnector(ctx context.Context, id string, updater func(
 // larger than one page is collected in one run instead of growing whenever
 // objects expire faster than a page per run.
 func (cli *client) GarbageCollect(ctx context.Context, now time.Time) (result storage.GCResult, err error) {
-	var delErr error
+	// A kind that cannot be listed (an expired continue token, an API
+	// server error) is reported, but the other kinds are still collected:
+	// one backlog must not stop collection of everything after it.
+	var (
+		delErr   error
+		listErrs []error
+	)
 	// collect deletes one expired object and counts it, recording a failure.
 	collect := func(resource, name, kind string, count *int64, countFailed bool) {
 		if err := cli.delete(resource, name); err != nil && !errors.Is(err, storage.ErrNotFound) {
@@ -672,10 +678,8 @@ func (cli *client) GarbageCollect(ctx context.Context, now time.Time) (result st
 			}
 		}
 	}); err != nil {
-		return result, fmt.Errorf("failed to list auth requests: %v", err)
-	}
-	if delErr != nil {
-		return result, delErr
+		cli.logger.Error("failed to list auth requests", "err", err)
+		listErrs = append(listErrs, fmt.Errorf("failed to list auth requests: %v", err))
 	}
 
 	if err := listAllPages(cli, resourceAuthCode, func(l *AuthCodeList) string { return l.Continue }, func(l *AuthCodeList) {
@@ -685,7 +689,8 @@ func (cli *client) GarbageCollect(ctx context.Context, now time.Time) (result st
 			}
 		}
 	}); err != nil {
-		return result, fmt.Errorf("failed to list auth codes: %v", err)
+		cli.logger.Error("failed to list auth codes", "err", err)
+		listErrs = append(listErrs, fmt.Errorf("failed to list auth codes: %v", err))
 	}
 
 	if err := listAllPages(cli, resourceDeviceRequest, func(l *DeviceRequestList) string { return l.Continue }, func(l *DeviceRequestList) {
@@ -695,7 +700,8 @@ func (cli *client) GarbageCollect(ctx context.Context, now time.Time) (result st
 			}
 		}
 	}); err != nil {
-		return result, fmt.Errorf("failed to list device requests: %v", err)
+		cli.logger.Error("failed to list device requests", "err", err)
+		listErrs = append(listErrs, fmt.Errorf("failed to list device requests: %v", err))
 	}
 
 	if err := listAllPages(cli, resourceDeviceToken, func(l *DeviceTokenList) string { return l.Continue }, func(l *DeviceTokenList) {
@@ -705,7 +711,8 @@ func (cli *client) GarbageCollect(ctx context.Context, now time.Time) (result st
 			}
 		}
 	}); err != nil {
-		return result, fmt.Errorf("failed to list device tokens: %v", err)
+		cli.logger.Error("failed to list device tokens", "err", err)
+		listErrs = append(listErrs, fmt.Errorf("failed to list device tokens: %v", err))
 	}
 
 	if err := listAllPages(cli, resourceAuthSession, func(l *AuthSessionList) string { return l.Continue }, func(l *AuthSessionList) {
@@ -715,7 +722,8 @@ func (cli *client) GarbageCollect(ctx context.Context, now time.Time) (result st
 			}
 		}
 	}); err != nil {
-		return result, fmt.Errorf("failed to list auth sessions: %v", err)
+		cli.logger.Error("failed to list auth sessions", "err", err)
+		listErrs = append(listErrs, fmt.Errorf("failed to list auth sessions: %v", err))
 	}
 
 	if err := listAllPages(cli, resourceReplayEntry, func(l *ReplayEntryList) string { return l.Continue }, func(l *ReplayEntryList) {
@@ -725,9 +733,13 @@ func (cli *client) GarbageCollect(ctx context.Context, now time.Time) (result st
 			}
 		}
 	}); err != nil {
-		return result, fmt.Errorf("failed to list replay entries: %v", err)
+		cli.logger.Error("failed to list replay entries", "err", err)
+		listErrs = append(listErrs, fmt.Errorf("failed to list replay entries: %v", err))
 	}
 
+	if len(listErrs) > 0 {
+		return result, errors.Join(append(listErrs, delErr)...)
+	}
 	return result, delErr
 }
 

@@ -432,6 +432,16 @@ func (h *Handler) verifyUserCode(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := r.Context()
 
+	// The entry binds the device authorization to this browser, so it must
+	// come from Dex's own form: a page elsewhere that posts an attacker's
+	// user code would bind the victim's browser to it (cross-site request
+	// forgery).
+	if !h.sameOrigin(r) {
+		h.Logger.InfoContext(ctx, "cross-site user code entry refused")
+		h.renderError(r, w, http.StatusForbidden, "The code must be entered on this site.")
+		return
+	}
+
 	if err := r.ParseForm(); err != nil {
 		h.Logger.Warn("could not parse user code verification request body", "err", err)
 		h.renderError(r, w, http.StatusBadRequest, "")
@@ -448,7 +458,7 @@ func (h *Handler) verifyUserCode(w http.ResponseWriter, r *http.Request) {
 	// Every entry takes an attempt; only an invalid code keeps it (RFC 8628
 	// §5.1). Once the limit is reached no code is looked up, so a valid one
 	// cannot be told from an invalid one either.
-	client := attemptKey(r)
+	client := clientAttemptKeys(r)
 	if ok, wait := h.attempts().take(client); !ok {
 		h.Logger.InfoContext(ctx, "user code entry rate limited", "client", client)
 		w.Header().Set("Retry-After", strconv.Itoa(int(wait/time.Second)+1))
@@ -819,4 +829,23 @@ func sameScopes(a, b []string) bool {
 	slices.Sort(a)
 	slices.Sort(b)
 	return slices.Equal(slices.Compact(a), slices.Compact(b))
+}
+
+// sameOrigin reports whether a browser sent the request from Dex's own
+// pages. Browsers state where a request comes from in Sec-Fetch-Site, or
+// else in Origin; a request with neither is no cross-site form post of a
+// current browser and passes.
+func (h *Handler) sameOrigin(r *http.Request) bool {
+	if site := r.Header.Get("Sec-Fetch-Site"); site != "" {
+		return site == "same-origin" || site == "none"
+	}
+	origin := r.Header.Get("Origin")
+	if origin == "" {
+		return true
+	}
+	u, err := url.Parse(origin)
+	if err != nil {
+		return false
+	}
+	return strings.EqualFold(u.Scheme, h.IssuerURL.Scheme) && strings.EqualFold(u.Host, h.IssuerURL.Host)
 }

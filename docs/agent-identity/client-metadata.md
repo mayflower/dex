@@ -261,7 +261,7 @@ Dex sets it only in tests.
 | Transient failure without a usable document | `503 temporarily_unavailable` | §6.1 |
 | Concurrent resolutions of one URL | one shared fetch; a caller that disconnects does not cancel it | Local |
 | Concurrent fetches | at most 16; a fetch that waits longer than 1 second for a slot fails transiently | Local |
-| Concurrent fetches to one registrable domain (eTLD+1, so `a.example.com` and `b.example.com` count together; an IP address counts alone) | at most 2; one more fails transiently at once, without waiting for a slot | Local |
+| Concurrent fetches to one registrable domain (eTLD+1, so `a.example.com` and `b.example.com` count together; an IP address counts alone) | at most 2; one more waits for a slot, within the same 1 second as for a global slot, then fails transiently | Local |
 | Cached documents | at most 1024; expired entries are evicted first, then the one used least recently | Local |
 | Internal error during a resolution | fails that resolution (`invalid_client`), never the process | Local |
 

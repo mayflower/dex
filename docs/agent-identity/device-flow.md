@@ -102,7 +102,10 @@ person approves the owner's device. Two defenses apply.
   cannot be passed on: opened in another browser, it approves nothing, even
   with a live session and remembered consent. Entering the code again, in
   another tab or another browser, binds the device token to that browser
-  instead.
+  instead. The entry is accepted only from Dex's own form: a request whose
+  `Sec-Fetch-Site` is anything but `same-origin` or `none`, or whose
+  `Origin` is not the issuer's, gets `403`, so a page elsewhere cannot post
+  an attacker's code from the victim's browser to bind it.
 - **Confirmation.** A device authorization always shows the approval page,
   regardless of remembered consent and of `skipApprovalScreen`. The page
   names the client, says that a device is being authorized, and asks the
@@ -120,15 +123,22 @@ limited (RFC 8628 §5.1):
 
 | Limit | Allowance |
 | --- | --- |
-| Per client address | 10 invalid codes at once, then one more every 6 seconds |
+| Per client address (IPv4 address, IPv6 /64) | 10 invalid codes at once, then one more every 6 seconds |
+| Per IPv6 /56 | 40 invalid codes at once, then one more every 1.5 seconds |
+| Per IPv6 /48 | 100 invalid codes at once, then one more every 600 ms |
 | All clients together | 600 invalid codes at once, then one more every 100 ms |
 
 The client address is the one Dex logs: the real-IP header from a trusted
-proxy (`web.clientRemoteIP`), else the connection's address. IPv6 addresses
-count per /64. Every entry takes an attempt before the code is looked up; a
-valid code, or an entry that fails for a storage error, gives it back. Once
-the limit is reached the endpoint answers `429` with `Retry-After` and looks
-up no code, valid or not.
+proxy (`web.clientRemoteIP`), else the connection's address. Behind a proxy
+that is not configured as trusted, every user shares the proxy's address and
+its allowance: configure `web.clientRemoteIP` there. Every entry takes an
+attempt before the code is looked up; a valid code, or an entry that fails
+for a storage error, gives it back. Once a limit is reached the endpoint
+answers `429` with `Retry-After` and looks up no code, valid or not.
+
+The total limit holds only clients that entered an invalid code recently
+(whose own allowance is not full): someone who exhausts it cannot lock out
+a user entering their first code.
 
 The limits are kept in memory by each replica: with N replicas behind a load
 balancer the effective limits are up to N times higher. They are not

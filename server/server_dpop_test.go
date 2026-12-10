@@ -686,6 +686,30 @@ func TestDPoPEveryGrant(t *testing.T) {
 		requireBoundRefresh(r.str("refresh_token"), "pw-pub", "")
 	})
 
+	// A copied, replaced secret of a bound refresh token is a reuse only
+	// when presented with a proof of the token's key: without one, or with
+	// another key, it is refused and the grant stays usable (RFC 9449 §5,
+	// RFC 9700 §4.14.2).
+	t.Run("reused bound refresh token", func(t *testing.T) {
+		form := url.Values{"grant_type": {"password"}, "username": {"test"}, "password": {"test"}, "scope": {"openid offline_access"}}
+		r0 := dpopPostToken(t, e.client, e.issuer, form, "pw-pub", "", key.proof(t, http.MethodPost, tokenURL, nil))
+		requireBound(r0, "access_token")
+		r1 := dpopPostToken(t, e.client, e.issuer, dpopRefreshForm(r0.str("refresh_token")), "pw-pub", "", key.proof(t, http.MethodPost, tokenURL, nil))
+		requireBound(r1, "access_token")
+
+		replaced := dpopRefreshForm(r0.str("refresh_token"))
+		requireError(t, dpopPostToken(t, e.client, e.issuer, replaced, "pw-pub", ""), http.StatusBadRequest, dpop.ErrInvalidProof)
+		requireError(t, dpopPostToken(t, e.client, e.issuer, replaced, "pw-pub", "", other.proof(t, http.MethodPost, tokenURL, nil)), http.StatusBadRequest, "invalid_grant")
+		r2 := dpopPostToken(t, e.client, e.issuer, dpopRefreshForm(r1.str("refresh_token")), "pw-pub", "", key.proof(t, http.MethodPost, tokenURL, nil))
+		requireBound(r2, "access_token")
+
+		// The key holder presenting a replaced secret: the grant ends.
+		reuse := dpopPostToken(t, e.client, e.issuer, dpopRefreshForm(r1.str("refresh_token")), "pw-pub", "", key.proof(t, http.MethodPost, tokenURL, nil))
+		requireError(t, reuse, http.StatusBadRequest, "invalid_grant")
+		require.Contains(t, reuse.str("error_description"), "revoked")
+		requireError(t, dpopPostToken(t, e.client, e.issuer, dpopRefreshForm(r2.str("refresh_token")), "pw-pub", "", key.proof(t, http.MethodPost, tokenURL, nil)), http.StatusBadRequest, "invalid_grant")
+	})
+
 	t.Run("device_code", func(t *testing.T) {
 		code := startDevice(t, e.client, e.issuer, url.Values{"client_id": {"tv-pub"}, "scope": {"openid offline_access"}})
 		deviceSuccess(t, approveDeviceFully(t, e.client.Transport, e.issuer, code.UserCode, "mock"))

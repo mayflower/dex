@@ -169,7 +169,7 @@ proof is `400 invalid_dpop_proof` (or `use_dpop_nonce`) for every grant.
 | `client_credentials` | bound access token (and ID token), also for a resource | proof required |
 | `password` | bound access, ID and refresh tokens; key continuity on refresh | proof required |
 | `urn:ietf:params:oauth:grant-type:device_code` | the poll that releases the tokens binds them, refresh token included; every poll needs a fresh proof | proof required on that poll; a resource with `requireDPoP` is served |
-| Token exchange: identity exchange (`connector_id`, no resource) | the issued access or ID token carries `cnf.jkt`, `token_type: DPoP` | proof required |
+| Token exchange: identity exchange (`connector_id`, no resource) | the issued access or ID token carries `cnf.jkt`; `token_type: DPoP` for an access token, `N_A` for an ID token (RFC 8693 §2.2.1) | proof required |
 | Token exchange: resource exchange and delegation | bound access token for the resource | proof required |
 | ID-JAG issuance (token exchange) | an ID-JAG bound to the key, for targets with `dpop: true` ([id-jag-dpop.md](id-jag-dpop.md)) | proof required |
 | JWT bearer (ID-JAG redemption) | bound access token; a bound ID-JAG is refused | proof required |

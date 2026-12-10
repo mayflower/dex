@@ -110,7 +110,14 @@ func TestGarbageCollectListErrors(t *testing.T) {
 		resourceDeviceToken, resourceAuthSession, resourceReplayEntry,
 	} {
 		t.Run(resource, func(t *testing.T) {
+			var (
+				mu     sync.Mutex
+				listed = map[string]bool{}
+			)
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				mu.Lock()
+				listed[path.Base(r.URL.Path)] = true
+				mu.Unlock()
 				if path.Base(r.URL.Path) == resource {
 					w.WriteHeader(http.StatusNotFound)
 					return
@@ -121,6 +128,10 @@ func TestGarbageCollectListErrors(t *testing.T) {
 			cli := &client{client: server.Client(), baseURL: server.URL, logger: slog.New(slog.DiscardHandler)}
 			_, err := cli.GarbageCollect(context.Background(), time.Now())
 			require.ErrorContains(t, err, "failed to list")
+			// A kind that cannot be listed does not stop the others.
+			mu.Lock()
+			defer mu.Unlock()
+			require.Len(t, listed, 6, "every kind is listed")
 		})
 	}
 }

@@ -350,3 +350,46 @@ func TestDeviceConsentDenied(t *testing.T) {
 	require.Equal(t, http.StatusBadRequest, status, body)
 	require.Equal(t, "access_denied", body["error"])
 }
+
+// TestDeviceUserCodeCrossSite: the user code entry binds the device
+// authorization to the browser, so a page elsewhere must not post an
+// attacker's code from the victim's browser (cross-site request forgery).
+func TestDeviceUserCodeCrossSite(t *testing.T) {
+	httpServer, s := newTestServer(t, func(c *Config) { c.Now = time.Now })
+	defer httpServer.Close()
+	issuer, hc := s.issuerURL.String(), httpServer.Client()
+	require.NoError(t, s.storage.CreateClient(t.Context(), storage.Client{ID: "tv", Public: true, RedirectURIs: []string{dexoauth2.DeviceCallbackURI}}))
+	code := startDevice(t, hc, issuer, url.Values{"client_id": {"tv"}, "scope": {"openid"}})
+
+	noFollow := &http.Client{Transport: hc.Transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	enter := func(headers map[string]string) int {
+		req, err := http.NewRequest(http.MethodPost, issuer+"/device/auth/verify_code", strings.NewReader(url.Values{"user_code": {code.UserCode}}.Encode()))
+		require.NoError(t, err)
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		for k, v := range headers {
+			req.Header.Set(k, v)
+		}
+		resp, err := noFollow.Do(req)
+		require.NoError(t, err)
+		resp.Body.Close()
+		require.Empty(t, resp.Header.Values("Set-Cookie"), "no binding cookie for a refused entry")
+		return resp.StatusCode
+	}
+	require.Equal(t, http.StatusForbidden, enter(map[string]string{"Sec-Fetch-Site": "cross-site"}))
+	require.Equal(t, http.StatusForbidden, enter(map[string]string{"Sec-Fetch-Site": "same-site"}))
+	require.Equal(t, http.StatusForbidden, enter(map[string]string{"Origin": "https://attacker.example"}))
+	require.Equal(t, http.StatusForbidden, enter(map[string]string{"Origin": "null"}))
+
+	// Dex's own form.
+	u, err := url.Parse(issuer)
+	require.NoError(t, err)
+	req, err := http.NewRequest(http.MethodPost, issuer+"/device/auth/verify_code", strings.NewReader(url.Values{"user_code": {code.UserCode}}.Encode()))
+	require.NoError(t, err)
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Sec-Fetch-Site", "same-origin")
+	req.Header.Set("Origin", u.Scheme+"://"+u.Host)
+	resp, err := noFollow.Do(req)
+	require.NoError(t, err)
+	resp.Body.Close()
+	require.Equal(t, http.StatusFound, resp.StatusCode)
+}

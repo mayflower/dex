@@ -64,10 +64,23 @@ func (g *refresh) ConnectorID(ctx context.Context, req *Request, client storage.
 	}
 
 	refreshToken, err := tokens.LookupRefreshToken(ctx, g.storage, g.policy, g.logger, &client.ID, token)
-	if err != nil {
-		if errors.Is(err, tokens.ErrRefreshTokenReused) {
-			return "", g.revokeReused(ctx, token.RefreshId)
+	if errors.Is(err, tokens.ErrRefreshTokenReused) {
+		// Not revoked yet: the request must first pass what any redemption
+		// of this token must, the proof of a DPoP-bound token's key above
+		// all. Whoever holds only a copied secret of a bound token must not
+		// be able to end the grant.
+		stored, gerr := g.storage.GetRefresh(ctx, token.RefreshId)
+		switch {
+		case errors.Is(gerr, storage.ErrNotFound):
+			return "", refreshLookupError(tokens.ErrRefreshTokenInvalid)
+		case gerr != nil:
+			g.logger.ErrorContext(ctx, "failed to get refresh token", "err", gerr)
+			return "", &oauth2.Error{Type: oauth2.ServerError, Status: http.StatusInternalServerError}
 		}
+		refreshToken, err = &stored, nil
+		req.refreshReused = true
+	}
+	if err != nil {
 		return "", refreshLookupError(err)
 	}
 	// Only a client of the source the token was issued to (registered or a
@@ -104,6 +117,11 @@ func (g *refresh) Authorize(ctx context.Context, req *Request, client storage.Cl
 	refreshToken := req.refresh
 	if oerr := checkBinding(refreshToken.DPoPJKT, req); oerr != nil {
 		return nil, oerr
+	}
+	if req.refreshReused {
+		// A replaced secret presented again, by a request that passed every
+		// other check (RFC 9700 §4.14.2).
+		return nil, g.revokeReused(ctx, refreshToken.ID)
 	}
 
 	var (

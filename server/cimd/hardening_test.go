@@ -354,16 +354,22 @@ func TestPerHostFetchLimit(t *testing.T) {
 	}
 	require.Eventually(t, func() bool { return held.Load() == 2 }, time.Second, 5*time.Millisecond)
 
+	// A third fetch to the domain waits for a slot, up to CapacityWait.
 	start := time.Now()
 	_, err := r.Resolve(ctx, "https://c.slow.example.net/c")
 	requireReason(t, err, clientlookup.Transient, ReasonCapacity)
-	require.Less(t, time.Since(start), DefaultCapacityWait, "fails at once, without waiting for a slot")
+	require.GreaterOrEqual(t, time.Since(start), DefaultCapacityWait, "waits for a slot before it fails")
 	_, err = r.Resolve(ctx, "https://app.example.org/client")
 	require.NoError(t, err, "another domain is not affected")
 
+	// A slot freed while it waits is taken.
+	waiting := make(chan error, 1)
+	go func() { _, err := r.Resolve(ctx, "https://d.slow.example.net/c"); waiting <- err }()
+	time.Sleep(50 * time.Millisecond)
 	close(release)
 	require.NoError(t, <-done)
 	require.NoError(t, <-done)
+	require.NoError(t, <-waiting, "the waiting fetch got the freed slot")
 	_, err = r.Resolve(ctx, "https://c.slow.example.net/c")
 	require.NoError(t, err, "a capacity failure is not remembered")
 }

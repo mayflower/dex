@@ -229,7 +229,7 @@ Header `typ: oauth-id-jag+jwt`, signed with Dex's keys (`jwks_uri`).
 | `aud_tenant` | the target's `audienceTenant` |
 | `email` | only when verified |
 | `name`, `preferred_username`, `groups` | only when the target lists them |
-| `auth_time` | from the ID token; for a refresh token, the login that granted it |
+| `auth_time` | from the ID token, only beside its `acr` or `amr` (an ID token may state an unevidenced login time, see [step-up.md](step-up.md#tokens)); for a refresh token, the login that granted it, only if evidenced |
 | `acr`, `amr` | the subject's verified authentication context, as above ([step-up.md](step-up.md)); absent when none was established |
 | `cnf` | `{"jkt": …}`, the key of the request's DPoP proof, for targets with `dpop: true` ([id-jag-dpop.md](id-jag-dpop.md)) |
 | `authorization_details` | the granted details, for targets with `authorizationDetailTypes` ([below](#authorization-details)) |

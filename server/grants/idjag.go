@@ -416,9 +416,20 @@ func (g *idJAG) subject(ctx context.Context, req *Request, client storage.Client
 			return nil, invalid("session_ended")
 		}
 	}
+	// An ID token states the login time also without evidence when the
+	// request asked for max_age (OIDC Core 1.0 §2 requires it; see
+	// authflow.statedAuthTime), and the token cannot say which it is. Dex
+	// states acr and amr only for an evidenced login, so the ID-JAG, which
+	// resource servers turn into access tokens, carries the auth_time only
+	// beside them. Others take it from a refresh token subject, which
+	// records the evidence.
+	authTime := c.AuthTime
+	if c.ACR == "" && len(c.AMR) == 0 {
+		authTime = 0
+	}
 	return &idJAGSubject{
 		sub: idToken.Subject, userID: subject.UserId, connectorID: subject.ConnId,
-		issuedAt: idToken.IssuedAt, authTime: c.AuthTime, acr: c.ACR, amr: c.AMR,
+		issuedAt: idToken.IssuedAt, authTime: authTime, acr: c.ACR, amr: c.AMR,
 		email: c.Email, emailVerified: c.EmailVerified,
 		name: c.Name, preferredUsername: c.PreferredUsername, groups: c.Groups,
 		dpopJKT: jktOf(c.Confirmation),

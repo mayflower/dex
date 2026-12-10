@@ -489,12 +489,20 @@ func runServe(options serveOptions) error {
 			serverConfig.IDJAG.ValidFor = idJAGTokens
 		}
 	}
+	// A reuse of a replaced refresh token revokes its grant (RFC 9700
+	// §4.14.2), so a client that refreshes one token concurrently, or
+	// retries a refresh whose response it lost, needs a moment in which the
+	// replaced token still answers: 3 seconds unless configured.
+	reuseInterval := c.Expiry.RefreshTokens.ReuseInterval
+	if reuseInterval == "" {
+		reuseInterval = defaultRefreshReuseInterval
+	}
 	refreshTokenPolicy, err := tokens.NewRefreshTokenPolicy(
 		logger,
 		c.Expiry.RefreshTokens.DisableRotation,
 		c.Expiry.RefreshTokens.ValidIfNotUsedFor,
 		c.Expiry.RefreshTokens.AbsoluteLifetime,
-		c.Expiry.RefreshTokens.ReuseInterval,
+		reuseInterval,
 	)
 	if err != nil {
 		return fmt.Errorf("invalid refresh token expiration policy config: %v", err)
@@ -1059,3 +1067,7 @@ func policyRevision(configData []byte) string {
 	sum := sha256.Sum256(configData)
 	return "sha256:" + hex.EncodeToString(sum[:8])
 }
+
+// defaultRefreshReuseInterval is expiry.refreshTokens.reuseInterval when the
+// configuration does not set it. "0s" turns the interval off.
+const defaultRefreshReuseInterval = "3s"

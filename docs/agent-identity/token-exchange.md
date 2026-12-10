@@ -261,8 +261,9 @@ client, widened only by cross-client `audience:server:client_id:…` scopes.
 `audience` therefore may only name the client itself; any other value is a
 target this branch cannot issue for and is refused rather than ignored.
 
-`token_type` is `bearer` for an access token and `N_A` for an ID token,
-which is not usable as an access token (§2.2.1).
+`token_type` is `bearer` for an access token (`DPoP` when the request
+carried a DPoP proof, which binds it, see [dpop.md](dpop.md)) and `N_A` for
+an ID token, bound or not, which is not usable as an access token (§2.2.1).
 
 ## Boundaries
 

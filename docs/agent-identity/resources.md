@@ -262,8 +262,11 @@ proof. `disableRotation` therefore only affects confidential clients.
 
 **Reuse revokes the grant** (RFC 9700 §4.14.2). The token's ID stays the
 same across rotation; only its secret changes. When a request presents a
-known ID with a secret that is neither the current one nor the previous one
-within `reuseInterval`, a replaced token is being used again. Dex cannot tell
+known ID with the secret the last rotation replaced, after `reuseInterval`,
+a replaced token is being used again. It counts only once the request passed
+every other check of a redemption: the client's authentication and, for a
+DPoP-bound token, a proof of the token's key, so a copied secret alone
+cannot end a bound grant. Dex cannot tell
 whether the legitimate client or an attacker sent it. It therefore deletes
 the token, which ends the grant for whoever holds the current secret, and
 answers `invalid_grant`. The same applies when two requests race to rotate one
@@ -271,9 +274,11 @@ token and the loser finds it already rotated: the winner's new token belongs
 to the revoked grant, so the winner may be refused as well. The revocation is
 made in storage, so it applies on every replica. Dex logs it at warning level
 (`refresh token reuse detected, grant revoked`), and the request's audit
-event names the grant's principal. Without a `reuseInterval`, a client that
-refreshes one token concurrently, for example from two browser tabs, can lose
-its grant. Such deployments should set a short `reuseInterval`, such as `3s`.
+event names the grant's principal. `reuseInterval` is `3s` unless
+configured, so a client that refreshes one token concurrently, for example
+from two browser tabs, or retries a refresh whose response it lost, does not
+lose its grant. Setting it to `0s` turns the interval off: such clients can
+then lose their grant.
 Within that interval the previous secret returns the current token instead.
 Only the secret the last rotation replaced counts as reuse. Any other wrong
 secret, and the legacy raw-ID form, which carries none, is refused without

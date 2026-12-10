@@ -384,6 +384,10 @@ func (r *Resolver) acquireHost(key string) bool {
 	return true
 }
 
+// hostSlotPoll is how often a fetch waiting for its domain's slot checks
+// again.
+const hostSlotPoll = 20 * time.Millisecond
+
 func (r *Resolver) releaseHost(key string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -395,16 +399,24 @@ func (r *Resolver) releaseHost(key string) {
 // fetch retrieves and validates the document at clientID (draft-03 §6).
 func (r *Resolver) fetch(ctx context.Context, clientID string) (clientlookup.Client, string, time.Duration, error) {
 	timeout := or(r.FetchTimeout, DefaultFetchTimeout)
-	// One slow or hostile domain must not hold every fetch slot.
+	// One slow or hostile domain must not hold every fetch slot. A fetch
+	// waits up to CapacityWait in all for its domain's slot and a global
+	// one, as a burst of legitimate fetches to one domain would.
+	wait := time.NewTimer(or(r.CapacityWait, DefaultCapacityWait))
+	defer wait.Stop()
 	host := hostKey(clientID)
-	if !r.acquireHost(host) {
-		return clientlookup.Client{}, "", 0, transient(ReasonCapacity, fmt.Errorf("too many concurrent metadata fetches to %s", host))
+	for !r.acquireHost(host) {
+		select {
+		case <-wait.C:
+			return clientlookup.Client{}, "", 0, transient(ReasonCapacity, fmt.Errorf("too many concurrent metadata fetches to %s", host))
+		case <-time.After(hostSlotPoll):
+		}
 	}
 	defer r.releaseHost(host)
 	select {
 	case r.sem <- struct{}{}:
 		defer func() { <-r.sem }()
-	case <-time.After(or(r.CapacityWait, DefaultCapacityWait)):
+	case <-wait.C:
 		return clientlookup.Client{}, "", 0, transient(ReasonCapacity, errors.New("too many concurrent metadata fetches"))
 	}
 	ctx, cancel := context.WithTimeout(ctx, timeout)

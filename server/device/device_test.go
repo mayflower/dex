@@ -126,52 +126,72 @@ func TestCreateDeviceAuthorizationStorageFailure(t *testing.T) {
 func TestAttemptLimiter(t *testing.T) {
 	clock := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	l := newAttemptLimiter(func() time.Time { return clock })
+	v4 := func(a string) attemptKeys { return attemptKeys{{key: a, limit: limitClient}} }
 
-	for range clientAttemptBurst {
-		ok, _ := l.take("192.0.2.1")
+	for range limitClient.burst {
+		ok, _ := l.take(v4("192.0.2.1"))
 		require.True(t, ok)
 	}
-	ok, wait := l.take("192.0.2.1")
+	ok, wait := l.take(v4("192.0.2.1"))
 	require.False(t, ok)
-	require.Equal(t, clientAttemptRefill, wait)
+	require.Equal(t, limitClient.every, wait)
 	// Another address has its own allowance.
-	ok, _ = l.take("192.0.2.2")
+	ok, _ = l.take(v4("192.0.2.2"))
 	require.True(t, ok)
-	l.giveBack("192.0.2.2")
+	l.giveBack(v4("192.0.2.2"))
 
 	// One attempt is allowed again after the refill interval.
-	clock = clock.Add(clientAttemptRefill)
-	ok, _ = l.take("192.0.2.1")
+	clock = clock.Add(limitClient.every)
+	ok, _ = l.take(v4("192.0.2.1"))
 	require.True(t, ok)
-	ok, _ = l.take("192.0.2.1")
+	ok, _ = l.take(v4("192.0.2.1"))
 	require.False(t, ok)
 
 	// An entry given back does not count.
-	clock = clock.Add(clientAttemptRefill)
-	for range 3 * clientAttemptBurst {
-		ok, _ := l.take("192.0.2.1")
+	clock = clock.Add(limitClient.every)
+	for range 3 * limitClient.burst {
+		ok, _ := l.take(v4("192.0.2.1"))
 		require.True(t, ok)
-		l.giveBack("192.0.2.1")
+		l.giveBack(v4("192.0.2.1"))
 	}
 
-	// The total is limited across addresses.
+	// The total is limited across addresses that entered invalid codes,
+	// but whoever exhausts it does not lock out a first entry.
 	l = newAttemptLimiter(func() time.Time { return clock })
-	for i := range globalAttemptBurst {
-		ok, _ := l.take(fmt.Sprintf("10.0.%d.%d", i/256, i%256))
+	ok, _ = l.take(v4("198.51.100.1"))
+	require.True(t, ok)
+	for i := range limitGlobal.burst - 1 {
+		ok, _ := l.take(v4(fmt.Sprintf("10.0.%d.%d", i/256, i%256)))
 		require.True(t, ok)
 	}
-	ok, wait = l.take("198.51.100.1")
-	require.False(t, ok)
-	require.Equal(t, globalAttemptRefill, wait)
-	clock = clock.Add(globalAttemptRefill)
-	ok, _ = l.take("198.51.100.1")
+	ok, wait = l.take(v4("198.51.100.1"))
+	require.False(t, ok, "an address with a recent invalid entry is held by the total")
+	require.Equal(t, limitGlobal.every, wait)
+	ok, _ = l.take(v4("198.51.100.2"))
+	require.True(t, ok, "a first entry is not held by the total")
+	clock = clock.Add(limitGlobal.every)
+	ok, _ = l.take(v4("198.51.100.1"))
 	require.True(t, ok)
 
-	// Addresses whose allowance is full again are forgotten once many are
+	// Switching /64s within one IPv6 site does not multiply its allowance.
+	l = newAttemptLimiter(func() time.Time { return clock })
+	entries := 0
+	for i := range 16 {
+		r := httptest.NewRequest(http.MethodPost, "/device/auth/verify_code", nil)
+		r.RemoteAddr = fmt.Sprintf("[2001:db8:1:%x::1]:1234", i)
+		for range limitClient.burst {
+			if ok, _ := l.take(clientAttemptKeys(r)); ok {
+				entries++
+			}
+		}
+	}
+	require.Equal(t, limitIPv656.burst, entries, "the /56 bounds the site")
+
+	// Keys whose allowance is full again are forgotten once many are
 	// tracked.
-	clock = clock.Add(clientAttemptBurst * clientAttemptRefill)
+	clock = clock.Add(time.Hour)
 	for i := range 2 * pruneAbove {
-		addr := fmt.Sprintf("10.1.%d.%d", i/256, i%256)
+		addr := v4(fmt.Sprintf("10.1.%d.%d", i/256, i%256))
 		ok, _ := l.take(addr)
 		require.True(t, ok)
 		l.giveBack(addr)
@@ -179,19 +199,27 @@ func TestAttemptLimiter(t *testing.T) {
 	require.LessOrEqual(t, len(l.clients), pruneAbove)
 }
 
-func TestAttemptKey(t *testing.T) {
-	for remote, want := range map[string]string{
-		"192.0.2.1:1234":              "192.0.2.1",
-		"[2001:db8:1:2:3:4:5:6]:1234": "2001:db8:1:2::/64",
-		"[::ffff:192.0.2.1]:1234":     "192.0.2.1",
-		"not-an-address":              "not-an-address",
+func TestClientAttemptKeys(t *testing.T) {
+	keys := func(r *http.Request) []string {
+		keys := clientAttemptKeys(r)
+		out := make([]string, 0, len(keys))
+		for _, k := range keys {
+			out = append(out, k.key)
+		}
+		return out
+	}
+	for remote, want := range map[string][]string{
+		"192.0.2.1:1234":              {"192.0.2.1"},
+		"[2001:db8:1:2:3:4:5:6]:1234": {"2001:db8:1:2::/64", "2001:db8:1::/56", "2001:db8:1::/48"},
+		"[::ffff:192.0.2.1]:1234":     {"192.0.2.1"},
+		"not-an-address":              {"not-an-address"},
 	} {
 		r := httptest.NewRequest(http.MethodPost, "/device/auth/verify_code", nil)
 		r.RemoteAddr = remote
-		require.Equal(t, want, attemptKey(r), remote)
+		require.Equal(t, want, keys(r), remote)
 	}
 	// The address the real-IP resolver set is preferred.
 	r := httptest.NewRequest(http.MethodPost, "/device/auth/verify_code", nil)
 	r = r.WithContext(reqctx.WithRemoteIP(r.Context(), "203.0.113.7"))
-	require.Equal(t, "203.0.113.7", attemptKey(r))
+	require.Equal(t, []string{"203.0.113.7"}, keys(r))
 }

@@ -15,17 +15,30 @@ import (
 // letters) and the endpoint is unauthenticated, so guessing is limited per
 // client address and in total. The limits are kept in memory per replica.
 const (
-	// A client address may enter clientAttemptBurst invalid codes at once,
-	// and one more every clientAttemptRefill: 10 per minute.
-	clientAttemptBurst  = 10
-	clientAttemptRefill = 6 * time.Second
-	// All clients together may enter globalAttemptBurst invalid codes at
-	// once, and one more every globalAttemptRefill: 10 per second.
-	globalAttemptBurst  = 600
-	globalAttemptRefill = 100 * time.Millisecond
-	// pruneAbove is the number of tracked client addresses above which
-	// addresses whose allowance is full again are forgotten.
-	pruneAbove = 1024
+	// pruneAbove is the number of tracked client keys above which keys
+	// whose allowance is full again are forgotten.
+	pruneAbove = 4096
+)
+
+// limit is a token bucket's size and refill period.
+type limit struct {
+	burst int
+	every time.Duration
+}
+
+var (
+	// A client address may enter 10 invalid codes at once, and one more
+	// every 6 s: 10 per minute. An IPv6 address counts per /64, and its /56
+	// and /48 have their own, larger allowances, so a site cannot multiply
+	// its allowance by switching addresses within its prefix.
+	limitClient = limit{burst: 10, every: 6 * time.Second}
+	limitIPv656 = limit{burst: 40, every: 1500 * time.Millisecond}
+	limitIPv648 = limit{burst: 100, every: 600 * time.Millisecond}
+	// All clients together may enter 600 invalid codes at once, and 10 per
+	// second. The total limit applies only to clients that already entered
+	// an invalid code recently: whoever exhausts it cannot lock out a user
+	// entering their first code.
+	limitGlobal = limit{burst: 600, every: 100 * time.Millisecond}
 )
 
 // bucket is a token bucket: tokens is the number of attempts still allowed
@@ -35,23 +48,31 @@ type bucket struct {
 	last   time.Time
 }
 
-func (b *bucket) refill(now time.Time, burst int, every time.Duration) {
+func (b *bucket) refill(now time.Time, l limit) {
 	if elapsed := now.Sub(b.last); elapsed > 0 {
-		b.tokens += float64(elapsed) / float64(every)
+		b.tokens += float64(elapsed) / float64(l.every)
 	}
-	b.tokens = min(b.tokens, float64(burst))
+	b.tokens = min(b.tokens, float64(l.burst))
 	b.last = now
 }
 
 // wait is how long until the bucket allows one attempt again.
-func (b *bucket) wait(every time.Duration) time.Duration {
-	return time.Duration((1 - b.tokens) * float64(every))
+func (b *bucket) wait(l limit) time.Duration {
+	return time.Duration((1 - b.tokens) * float64(l.every))
 }
 
-// attemptLimiter limits failed user-code entries per client address and in
-// total. Every entry takes an attempt before the code is looked up, so
-// concurrent guesses cannot overrun the limit; an entry that turns out valid
-// (or fails for a server error) gives its attempt back.
+// attemptKeys are the keys one entry counts against, each with its limit.
+type attemptKeys []attemptKey
+
+type attemptKey struct {
+	key   string
+	limit limit
+}
+
+// attemptLimiter limits failed user-code entries per client and in total.
+// Every entry takes an attempt before the code is looked up, so concurrent
+// guesses cannot overrun the limit; an entry that turns out valid (or fails
+// for a server error) gives its attempt back.
 type attemptLimiter struct {
 	now func() time.Time
 
@@ -63,65 +84,80 @@ type attemptLimiter struct {
 func newAttemptLimiter(now func() time.Time) *attemptLimiter {
 	return &attemptLimiter{
 		now:     now,
-		global:  bucket{tokens: globalAttemptBurst, last: now()},
+		global:  bucket{tokens: float64(limitGlobal.burst), last: now()},
 		clients: make(map[string]*bucket),
 	}
 }
 
-// take takes one attempt for client. When none is left it returns false and
-// how long until one is.
-func (l *attemptLimiter) take(client string) (bool, time.Duration) {
+// take takes one attempt for every key of a client. When one is exhausted
+// it returns false and how long until an attempt is allowed again.
+func (l *attemptLimiter) take(keys attemptKeys) (bool, time.Duration) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := l.now()
-	l.global.refill(now, globalAttemptBurst, globalAttemptRefill)
-	b, ok := l.clients[client]
-	if !ok {
-		l.prune(now)
-		b = &bucket{tokens: clientAttemptBurst, last: now}
-		l.clients[client] = b
+	l.global.refill(now, limitGlobal)
+	buckets := make([]*bucket, len(keys))
+	recent := false
+	for i, k := range keys {
+		b, ok := l.clients[k.key]
+		if !ok {
+			l.prune(now)
+			b = &bucket{tokens: float64(k.limit.burst), last: now}
+			l.clients[k.key] = b
+		}
+		b.refill(now, k.limit)
+		if b.tokens < 1 {
+			return false, b.wait(k.limit)
+		}
+		if b.tokens < float64(k.limit.burst) {
+			recent = true
+		}
+		buckets[i] = b
 	}
-	b.refill(now, clientAttemptBurst, clientAttemptRefill)
-	if b.tokens < 1 {
-		return false, b.wait(clientAttemptRefill)
+	if recent {
+		if l.global.tokens < 1 {
+			return false, l.global.wait(limitGlobal)
+		}
 	}
-	if l.global.tokens < 1 {
-		return false, l.global.wait(globalAttemptRefill)
+	for _, b := range buckets {
+		b.tokens--
 	}
-	b.tokens--
-	l.global.tokens--
+	l.global.tokens = max(l.global.tokens-1, 0)
 	return true, 0
 }
 
 // giveBack returns an attempt take took for an entry that was no guess.
-func (l *attemptLimiter) giveBack(client string) {
+func (l *attemptLimiter) giveBack(keys attemptKeys) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	l.global.tokens = min(l.global.tokens+1, globalAttemptBurst)
-	if b, ok := l.clients[client]; ok {
-		b.tokens = min(b.tokens+1, clientAttemptBurst)
+	l.global.tokens = min(l.global.tokens+1, float64(limitGlobal.burst))
+	for _, k := range keys {
+		if b, ok := l.clients[k.key]; ok {
+			b.tokens = min(b.tokens+1, float64(k.limit.burst))
+		}
 	}
 }
 
-// prune forgets client addresses whose allowance is full again. The number
-// of addresses with a spent allowance is bounded by the total limit.
+// prune forgets client keys whose allowance is full again. The number of
+// keys with a spent allowance is bounded by the total limit.
 func (l *attemptLimiter) prune(now time.Time) {
 	if len(l.clients) < pruneAbove {
 		return
 	}
 	for k, b := range l.clients {
-		b.refill(now, clientAttemptBurst, clientAttemptRefill)
-		if b.tokens >= clientAttemptBurst {
+		// The largest refill period: a key full under it is full under any.
+		b.refill(now, limit{burst: limitIPv648.burst, every: limitClient.every})
+		if b.tokens >= float64(limitClient.burst) {
 			delete(l.clients, k)
 		}
 	}
 }
 
-// attemptKey is the client address attempts are counted against: the
+// clientAttemptKeys are the keys attempts of a request count against: the
 // address the server trusts for logging (the real-IP header from a trusted
-// proxy, else the connection's address). IPv6 addresses count per /64, the
-// usual allocation to a single site.
-func attemptKey(r *http.Request) string {
+// proxy, else the connection's address). An IPv6 address counts per /64, the
+// usual allocation to a single site, and also per /56 and /48.
+func clientAttemptKeys(r *http.Request) attemptKeys {
 	ip, _ := r.Context().Value(reqctx.RequestKeyRemoteIP).(string)
 	if ip == "" {
 		ip = r.RemoteAddr
@@ -131,13 +167,20 @@ func attemptKey(r *http.Request) string {
 	}
 	addr, err := netip.ParseAddr(ip)
 	if err != nil {
-		return ip
+		return attemptKeys{{key: ip, limit: limitClient}}
 	}
 	addr = addr.Unmap().WithZone("")
-	if addr.Is6() {
-		if p, err := addr.Prefix(64); err == nil {
-			return p.String()
+	if !addr.Is6() {
+		return attemptKeys{{key: addr.String(), limit: limitClient}}
+	}
+	var keys attemptKeys
+	for _, p := range []struct {
+		bits  int
+		limit limit
+	}{{64, limitClient}, {56, limitIPv656}, {48, limitIPv648}} {
+		if prefix, err := addr.Prefix(p.bits); err == nil {
+			keys = append(keys, attemptKey{key: prefix.String(), limit: p.limit})
 		}
 	}
-	return addr.String()
+	return keys
 }

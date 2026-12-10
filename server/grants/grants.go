@@ -84,6 +84,11 @@ type Request struct {
 	// the connector, so it is fetched and decoded once and reused in Authorize.
 	refresh   *storage.RefreshToken
 	refreshID *internal.RefreshToken
+	// refreshReused marks a refresh token presented with the secret its
+	// last rotation replaced. The grant is revoked only once the request
+	// passed every check a redemption must pass, the DPoP binding and the
+	// replay state included.
+	refreshReused bool
 	// exchangeSubject is the verified Dex access token a resource token
 	// exchange presents, verified once while resolving the connector.
 	exchangeSubject *tokens.APIAccessTokenClaims
