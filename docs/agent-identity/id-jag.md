@@ -305,6 +305,6 @@ Subject tokens, issued ID-JAGs and client secrets are never logged
   (draft-06 §4.4.1), so keep the mapping one-to-one.
 - Dex as Resource AS, accepting ID-JAGs from other IdPs, is described in [id-jag-acceptance.md](id-jag-acceptance.md) (#10).
 - No SAML assertions as subject tokens, no external refresh tokens.
-- Step-up (#17) is not implemented. Authorization details (#16) are
-  described above and in [rar.md](rar.md). DPoP-bound ID-JAGs are described
-  in [id-jag-dpop.md](id-jag-dpop.md) (#24).
+- Authorization details (#16) are described above and in [rar.md](rar.md),
+  the subject's `acr` and `amr` (#17) in [step-up.md](step-up.md#tokens).
+  DPoP-bound ID-JAGs are described in [id-jag-dpop.md](id-jag-dpop.md) (#24).

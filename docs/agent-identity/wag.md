@@ -335,7 +335,9 @@ real beta access has been recorded ([interop.md](interop.md)).
   directory or SCIM service.
 - No bound WAG (`cnf` in the WAG), no `act` in a WAG (a WAG can be the
   actor token of a delegation, [delegation.md](delegation.md)), no rich
-  authorization requests (#16).
+  authorization requests: `authorization_details` is refused
+  ([rar.md](rar.md), #16). WAG tokens carry no `acr` or `amr`
+  ([step-up.md](step-up.md#tokens), #17).
 - No automatic OpenID discovery of issuer keys; configure `jwksURI`.
 
 ## Upstream proposal
