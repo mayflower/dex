@@ -26,6 +26,7 @@ const (
 const (
 	GrantTypeAuthorizationCode = "authorization_code"
 	GrantTypeRefreshToken      = "refresh_token"
+	GrantTypeJWTBearer         = "urn:ietf:params:oauth:grant-type:jwt-bearer"
 	GrantTypeImplicit          = "implicit"
 	GrantTypePassword          = "password"
 	GrantTypeDeviceCode        = "urn:ietf:params:oauth:grant-type:device_code"

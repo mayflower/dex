@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/dexidp/dex/connector"
+	"github.com/dexidp/dex/server/assertion"
 	"github.com/dexidp/dex/server/audit"
 	"github.com/dexidp/dex/server/clientlookup"
 	"github.com/dexidp/dex/server/connectors"
@@ -102,6 +103,12 @@ func (g *tokenExchange) ConnectorID(ctx context.Context, req *Request, client st
 		return "", exchangeInvalid("The subject token is invalid.")
 	}
 	req.exchangeSubject = claims
+	if a := claims.Assertion; a != nil && connID == assertion.PrincipalNamespace(assertion.KindHuman, a.Issuer, a.Tenant) {
+		// A federated principal of an accepted ID-JAG: its namespace is no
+		// connector, so no connector restriction applies, as when the
+		// ID-JAG was redeemed.
+		return "", nil
+	}
 	return connID, nil
 }
 

@@ -101,8 +101,12 @@ type Verified struct {
 	// Claims is the verified payload, for profile-specific checks.
 	Claims   map[string]any
 	ID       string
+	IssuedAt time.Time
 	Expiry   time.Time
 	Audience []string
+	// AudienceTenant is the recipient tenant the trust entry expects
+	// (TrustedIssuer.AudienceTenant), for the profile's own checks.
+	AudienceTenant string
 	// Replay must be consumed (replay.Guard.Consume) by the authorized
 	// operation after all of its checks succeeded and before it returns
 	// credentials.
@@ -237,7 +241,7 @@ func (s *Store) Verify(ctx context.Context, p Profile, raw string, audiences []s
 	case err != nil:
 		return nil, reject(ReasonLifetime)
 	}
-	return &Verified{Spec: spec, Principal: principal, Claims: all, ID: claims.ID, Expiry: exp, Audience: claims.Audience, Replay: pending}, nil
+	return &Verified{Spec: spec, Principal: principal, Claims: all, ID: claims.ID, IssuedAt: iat, Expiry: exp, Audience: claims.Audience, AudienceTenant: entry.AudienceTenant, Replay: pending}, nil
 }
 
 // route selects the single trust entry for the hinted issuer and profile.

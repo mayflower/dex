@@ -389,7 +389,10 @@ func (h *Handler) introspectAPIAccessToken(ctx context.Context, token string) (*
 	if err != nil {
 		return nil, true, newIntrospectInactiveTokenError()
 	}
-	if err := h.current(ctx, lifecycle.Subject{ConnectorID: connID, UserID: userID, ClientID: claims.ClientID}, time.Unix(claims.IssuedAt, 0)); err != nil {
+	// A token issued on an external assertion also answers to controls on
+	// the assertion's issuer partition.
+	issuer, tenant := claims.Partition()
+	if err := h.current(ctx, lifecycle.Subject{Issuer: issuer, Tenant: tenant, ConnectorID: connID, UserID: userID, ClientID: claims.ClientID}, time.Unix(claims.IssuedAt, 0)); err != nil {
 		return nil, true, err
 	}
 	// A token obtained by token exchange is active only while every token
@@ -408,7 +411,7 @@ func (h *Handler) introspectAPIAccessToken(ctx context.Context, token string) (*
 				return nil, true, newIntrospectInternalServerError()
 			}
 		}
-		if err := h.current(ctx, lifecycle.Subject{ConnectorID: connID, UserID: userID, ClientID: p.ClientID}, time.Unix(p.IssuedAt, 0)); err != nil {
+		if err := h.current(ctx, lifecycle.Subject{Issuer: issuer, Tenant: tenant, ConnectorID: connID, UserID: userID, ClientID: p.ClientID}, time.Unix(p.IssuedAt, 0)); err != nil {
 			return nil, true, err
 		}
 	}

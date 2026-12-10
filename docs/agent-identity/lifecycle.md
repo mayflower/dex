@@ -130,12 +130,23 @@ One check, `server/lifecycle.Checker`, runs on every path:
 | Introspection: refresh tokens, access tokens, resource access tokens, workload (`client_credentials`) tokens | existing credential; a denied token is `{"active": false}` | `CreatedAt` / `iat` |
 | UserInfo | existing credential; a denied token is `401 invalid_token` | `iat` |
 
-**Verified-principal contract.** Assertion grants that #10 (external
-ID-JAG), #11 (WAG), #12 (delegated exchange; #23 resource exchange refuses actor tokens until then) add must call:
+**Verified-principal contract.** Assertion grants (#10, external ID-JAG,
+[id-jag-acceptance.md](id-jag-acceptance.md)) and those that #11 (WAG) and
+#12 (delegated exchange; #23 resource exchange refuses actor tokens until
+then) add must call:
 
 ```go
 lc.Authorize(ctx, lifecycle.FromPrincipal(verified.Principal, client.ID))
 ```
+
+A grant that accepts an assertion more than once within its lifetime treats
+it as an existing credential and calls
+`lc.Active(ctx, lifecycle.FromPrincipal(verified.Principal, client.ID), verified.IssuedAt)`
+instead. A `REVOKE`, or a disablement later lifted, then retires the
+assertions issued before it, and only assertions the issuer signs afterwards
+are accepted again. The JWT bearer grant for ID-JAGs does this
+(`TestIDJAGAcceptanceRetiresHeldIDJAGs`). Against a compromised issuer key
+only `DISABLE` helps, because a forger chooses `iat`.
 
 They must make this call after `assertion.Store.Verify` and **before** they
 consume the replay entry or issue anything. If the request rests on
@@ -146,16 +157,18 @@ the same issuer, and the same subject in another tenant, are unaffected
 (`TestVerifiedPrincipalContract`). These grants own the wire-level
 disablement tests for their handlers.
 
-**Not effective yet.** Today no Dex grant accepts external assertions. No
-path fills `Subject.Issuer`, `Tenant` or `Delegations`. `issuer` and
-`delegation` controls can be stored, but they take effect only once
-#10/#11/#12 call the contract above. Controls on assertion principals
-(`principal` with `principal_kind`) behave the same way.
+**Effect.** The JWT bearer grant for ID-JAGs (#10) fills `Subject.Issuer`
+and `Tenant` from the verified assertion, so `issuer` controls and controls
+on assertion principals (`principal` with `principal_kind`) refuse its
+redemptions. `delegation` controls can be stored but take effect only once
+#12 fills `Delegations`.
 
-Tokens record their principal (`sub`), not the issuer partition. At
-introspection, `issuer` controls therefore retire tokens only if the issuing
-grant made the partition recoverable from the token. #10 and #11 must do
-that, or document the partition as covering new issuance only.
+Resource access tokens issued on an ID-JAG record the verified partition in
+their `assertion` claim (`{"iss", "tenant"}`). Introspection passes it to the
+check, so an `issuer` control retires those tokens and tokens exchanged from
+them, not only new redemptions (`TestIDJAGAcceptanceLifecycle`,
+`TestInteropIDJAGAcceptanceAcrossReplicas`). Other tokens carry no issuer
+partition, and `issuer` controls do not apply to them.
 
 ## Timing
 
@@ -188,6 +201,15 @@ etcd.
 need synchronized clocks. JWT `iat` has second resolution: a token issued in
 the same second as a change counts as issued before it, which fails closed.
 
+A redeemable ID-JAG ([id-jag-acceptance.md](id-jag-acceptance.md)) is
+checked by the `iat` its IdP set, so the IdP's clock matters too. Dex
+accepts an `iat` up to one minute ahead. An ID-JAG signed shortly before a
+`REVOKE` by an IdP whose clock runs ahead by *s* seconds can look issued
+after it, if it was signed within those *s* seconds; an IdP running behind
+has fresh ID-JAGs refused until its clock passes the revocation. `DISABLE`
+does not depend on `iat` and applies at once; use it when the window
+matters.
+
 **Storage outage.** If controls cannot be read, every check fails closed:
 `server_error` at the token endpoint, HTTP 500 at introspection, and an
 error page at `/auth`. A missing control means "enabled"; a failed read
@@ -197,7 +219,7 @@ never does.
 
 | Event | What to do | New issuance | Existing tokens, online | Existing tokens, offline | Outside Dex |
 | --- | --- | --- | --- | --- | --- |
-| Platform retires an agent | Platform stops signing assertions for it **and** the operator disables the principal (`DISABLE`). | Refused at once, even for fresh assertions (once #10/#11 accept assertions). | Inactive at once. | Valid until expiry. | The platform must stop issuance. Dex's control blocks redemption independently of it. |
+| Platform retires an agent | Platform stops signing assertions for it **and** the operator disables the principal (`DISABLE`). | Refused at once, even for fresh assertions (ID-JAGs, #10; WAG once #11 accepts them). | Inactive at once. | Valid until expiry. | The platform must stop issuance. Dex's control blocks redemption independently of it. |
 | Local principal disablement (user or agent) | `DISABLE` on `principal` | All paths refused. | Inactive. | Until expiry. | Connector accounts are not changed. |
 | Re-enabling | `ENABLE` | Allowed again. | Stay inactive (issued before). | Until expiry. | — |
 | Client deletion | `DeleteClient` (writes a `client` revocation) | Client unknown. | Inactive; never revived by recreating the ID. | Until expiry. | — |
@@ -205,7 +227,7 @@ never does.
 | User signs out / session terminated | Existing session APIs (`DeleteAuthSession`, `TerminateSessionsBy*`, logout) | New login required. | Session-bound clients: inactive (session-aware introspection). Standalone clients: unchanged, by design. | Until expiry. | Back-channel logout notifies relying parties. |
 | "Sign out everywhere" / consent withdrawal for one app | `REVOKE` on `user_client` (and the existing `RevokeRefresh`) | Allowed after new consent. | Inactive. | Until expiry. | — |
 | Delegation cancelled | `DISABLE` or `REVOKE` on `delegation` (#12 binds the reference). | Refused for that delegation. | Inactive once tokens carry the reference (#12). | Until expiry. | — |
-| Issuer key compromise | Disable the `issuer` partition (immediate, no restart). Then remove or replace the key in the issuer's trust entry ([assertion-trust.md](assertion-trust.md); its configuration section arrives with #10/#11). | Refused at once (once #10/#11 accept assertions). | Inactive for principals covered by principal controls; see the note on issuer partitions above. | Until expiry. | The issuer rotates its keys. |
+| Issuer key compromise | Disable the `issuer` partition (immediate, no restart). Then remove or replace the key in the issuer's trust entry ([assertion-trust.md](assertion-trust.md), `assertionTrust`). | Refused at once. | Inactive at once for tokens issued on its ID-JAGs (they record the partition). | Until expiry. | The issuer rotates its keys. |
 | Planned issuer key rotation | List the old and new key in the issuer's `jwks` during the overlap, then remove the old one. | Unaffected. | Unaffected. | Unaffected. | The issuer publishes the new key first. |
 
 Ordinary per-agent revocation never needs a rotation of Dex's signing keys.

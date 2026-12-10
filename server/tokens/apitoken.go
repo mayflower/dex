@@ -42,6 +42,17 @@ type APIAuthorization struct {
 	// ExchangedFrom records, for a token obtained by token exchange, the
 	// Dex access tokens it was derived from (see ExchangeProvenance).
 	ExchangedFrom []ExchangeProvenance
+	// Assertion records, for a token issued on an external assertion (an
+	// ID-JAG), the verified issuer and tenant it rests on, so that controls
+	// on that issuer partition retire the token too.
+	Assertion *AssertionProvenance
+}
+
+// AssertionProvenance is the verified trust context of an external
+// assertion a token was issued on.
+type AssertionProvenance struct {
+	Issuer string `json:"iss"`
+	Tenant string `json:"tenant,omitempty"`
 }
 
 // ExchangeProvenance identifies a Dex access token another token was
@@ -70,6 +81,18 @@ type APIAccessTokenClaims struct {
 	AuthTime int64  `json:"auth_time,omitempty"`
 	// ExchangedFrom is the token's exchange provenance, oldest first.
 	ExchangedFrom []ExchangeProvenance `json:"exchanged_from,omitempty"`
+	// Assertion is the issuer partition of the external assertion the token
+	// was issued on.
+	Assertion *AssertionProvenance `json:"assertion,omitempty"`
+}
+
+// Partition returns the verified issuer and tenant of the assertion the
+// token rests on, empty for a token without one.
+func (c APIAccessTokenClaims) Partition() (issuer, tenant string) {
+	if c.Assertion == nil {
+		return "", ""
+	}
+	return c.Assertion.Issuer, c.Assertion.Tenant
 }
 
 // Scopes returns the granted scopes.
@@ -107,6 +130,7 @@ func (i *Issuer) SignAPIAccessToken(ctx context.Context, a APIAuthorization) (st
 		return "", APIAccessTokenClaims{}, errors.New("API access token descends from too many exchanges")
 	}
 	claims.ExchangedFrom = a.ExchangedFrom
+	claims.Assertion = a.Assertion
 	if !a.AuthTime.IsZero() {
 		claims.AuthTime = a.AuthTime.Unix()
 	}

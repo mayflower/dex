@@ -4909,6 +4909,10 @@ type ResourceGrant struct {
 	// Subject tokens the client may exchange for the resource (RFC 8693);
 	// required with the token-exchange grant type and allowed only with it.
 	TokenExchange []*TokenExchangeSource `protobuf:"bytes,4,rep,name=token_exchange,json=tokenExchange,proto3" json:"token_exchange,omitempty"`
+	// Enterprise identity providers whose ID-JAGs the client may redeem for
+	// the resource (JWT bearer grant); required with that grant type and
+	// allowed only with it.
+	IdJag         []*IDJAGSource `protobuf:"bytes,5,rep,name=id_jag,json=idJag,proto3" json:"id_jag,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -4971,6 +4975,78 @@ func (x *ResourceGrant) GetTokenExchange() []*TokenExchangeSource {
 	return nil
 }
 
+func (x *ResourceGrant) GetIdJag() []*IDJAGSource {
+	if x != nil {
+		return x.IdJag
+	}
+	return nil
+}
+
+// IDJAGSource permits ID-JAGs of one trusted issuer (and tenant) for a
+// resource grant.
+type IDJAGSource struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The IdP's issuer identifier.
+	Issuer string `protobuf:"bytes,1,opt,name=issuer,proto3" json:"issuer,omitempty"`
+	// Only ID-JAGs verified for this tenant of the issuer; empty for all.
+	Tenant string `protobuf:"bytes,2,opt,name=tenant,proto3" json:"tenant,omitempty"`
+	// The resource scopes its ID-JAGs may yield.
+	Scopes        []string `protobuf:"bytes,3,rep,name=scopes,proto3" json:"scopes,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *IDJAGSource) Reset() {
+	*x = IDJAGSource{}
+	mi := &file_api_v2_api_proto_msgTypes[82]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *IDJAGSource) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*IDJAGSource) ProtoMessage() {}
+
+func (x *IDJAGSource) ProtoReflect() protoreflect.Message {
+	mi := &file_api_v2_api_proto_msgTypes[82]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use IDJAGSource.ProtoReflect.Descriptor instead.
+func (*IDJAGSource) Descriptor() ([]byte, []int) {
+	return file_api_v2_api_proto_rawDescGZIP(), []int{82}
+}
+
+func (x *IDJAGSource) GetIssuer() string {
+	if x != nil {
+		return x.Issuer
+	}
+	return ""
+}
+
+func (x *IDJAGSource) GetTenant() string {
+	if x != nil {
+		return x.Tenant
+	}
+	return ""
+}
+
+func (x *IDJAGSource) GetScopes() []string {
+	if x != nil {
+		return x.Scopes
+	}
+	return nil
+}
+
 // TokenExchangeSource is one kind of subject token a client may exchange
 // for a resource. Exactly one of resource and connector_id is set.
 type TokenExchangeSource struct {
@@ -4992,7 +5068,7 @@ type TokenExchangeSource struct {
 
 func (x *TokenExchangeSource) Reset() {
 	*x = TokenExchangeSource{}
-	mi := &file_api_v2_api_proto_msgTypes[82]
+	mi := &file_api_v2_api_proto_msgTypes[83]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5004,7 +5080,7 @@ func (x *TokenExchangeSource) String() string {
 func (*TokenExchangeSource) ProtoMessage() {}
 
 func (x *TokenExchangeSource) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v2_api_proto_msgTypes[82]
+	mi := &file_api_v2_api_proto_msgTypes[83]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5017,7 +5093,7 @@ func (x *TokenExchangeSource) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TokenExchangeSource.ProtoReflect.Descriptor instead.
 func (*TokenExchangeSource) Descriptor() ([]byte, []int) {
-	return file_api_v2_api_proto_rawDescGZIP(), []int{82}
+	return file_api_v2_api_proto_rawDescGZIP(), []int{83}
 }
 
 func (x *TokenExchangeSource) GetResource() string {
@@ -5067,7 +5143,7 @@ type TokenExchangeScopeMapping struct {
 
 func (x *TokenExchangeScopeMapping) Reset() {
 	*x = TokenExchangeScopeMapping{}
-	mi := &file_api_v2_api_proto_msgTypes[83]
+	mi := &file_api_v2_api_proto_msgTypes[84]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5079,7 +5155,7 @@ func (x *TokenExchangeScopeMapping) String() string {
 func (*TokenExchangeScopeMapping) ProtoMessage() {}
 
 func (x *TokenExchangeScopeMapping) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v2_api_proto_msgTypes[83]
+	mi := &file_api_v2_api_proto_msgTypes[84]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5092,7 +5168,7 @@ func (x *TokenExchangeScopeMapping) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TokenExchangeScopeMapping.ProtoReflect.Descriptor instead.
 func (*TokenExchangeScopeMapping) Descriptor() ([]byte, []int) {
-	return file_api_v2_api_proto_rawDescGZIP(), []int{83}
+	return file_api_v2_api_proto_rawDescGZIP(), []int{84}
 }
 
 func (x *TokenExchangeScopeMapping) GetSource() string {
@@ -5119,7 +5195,7 @@ type CreateResourceReq struct {
 
 func (x *CreateResourceReq) Reset() {
 	*x = CreateResourceReq{}
-	mi := &file_api_v2_api_proto_msgTypes[84]
+	mi := &file_api_v2_api_proto_msgTypes[85]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5131,7 +5207,7 @@ func (x *CreateResourceReq) String() string {
 func (*CreateResourceReq) ProtoMessage() {}
 
 func (x *CreateResourceReq) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v2_api_proto_msgTypes[84]
+	mi := &file_api_v2_api_proto_msgTypes[85]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5144,7 +5220,7 @@ func (x *CreateResourceReq) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateResourceReq.ProtoReflect.Descriptor instead.
 func (*CreateResourceReq) Descriptor() ([]byte, []int) {
-	return file_api_v2_api_proto_rawDescGZIP(), []int{84}
+	return file_api_v2_api_proto_rawDescGZIP(), []int{85}
 }
 
 func (x *CreateResourceReq) GetResource() *Resource {
@@ -5164,7 +5240,7 @@ type CreateResourceResp struct {
 
 func (x *CreateResourceResp) Reset() {
 	*x = CreateResourceResp{}
-	mi := &file_api_v2_api_proto_msgTypes[85]
+	mi := &file_api_v2_api_proto_msgTypes[86]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5176,7 +5252,7 @@ func (x *CreateResourceResp) String() string {
 func (*CreateResourceResp) ProtoMessage() {}
 
 func (x *CreateResourceResp) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v2_api_proto_msgTypes[85]
+	mi := &file_api_v2_api_proto_msgTypes[86]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5189,7 +5265,7 @@ func (x *CreateResourceResp) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateResourceResp.ProtoReflect.Descriptor instead.
 func (*CreateResourceResp) Descriptor() ([]byte, []int) {
-	return file_api_v2_api_proto_rawDescGZIP(), []int{85}
+	return file_api_v2_api_proto_rawDescGZIP(), []int{86}
 }
 
 func (x *CreateResourceResp) GetAlreadyExists() bool {
@@ -5209,7 +5285,7 @@ type GetResourceReq struct {
 
 func (x *GetResourceReq) Reset() {
 	*x = GetResourceReq{}
-	mi := &file_api_v2_api_proto_msgTypes[86]
+	mi := &file_api_v2_api_proto_msgTypes[87]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5221,7 +5297,7 @@ func (x *GetResourceReq) String() string {
 func (*GetResourceReq) ProtoMessage() {}
 
 func (x *GetResourceReq) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v2_api_proto_msgTypes[86]
+	mi := &file_api_v2_api_proto_msgTypes[87]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5234,7 +5310,7 @@ func (x *GetResourceReq) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetResourceReq.ProtoReflect.Descriptor instead.
 func (*GetResourceReq) Descriptor() ([]byte, []int) {
-	return file_api_v2_api_proto_rawDescGZIP(), []int{86}
+	return file_api_v2_api_proto_rawDescGZIP(), []int{87}
 }
 
 func (x *GetResourceReq) GetId() string {
@@ -5255,7 +5331,7 @@ type GetResourceResp struct {
 
 func (x *GetResourceResp) Reset() {
 	*x = GetResourceResp{}
-	mi := &file_api_v2_api_proto_msgTypes[87]
+	mi := &file_api_v2_api_proto_msgTypes[88]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5267,7 +5343,7 @@ func (x *GetResourceResp) String() string {
 func (*GetResourceResp) ProtoMessage() {}
 
 func (x *GetResourceResp) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v2_api_proto_msgTypes[87]
+	mi := &file_api_v2_api_proto_msgTypes[88]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5280,7 +5356,7 @@ func (x *GetResourceResp) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetResourceResp.ProtoReflect.Descriptor instead.
 func (*GetResourceResp) Descriptor() ([]byte, []int) {
-	return file_api_v2_api_proto_rawDescGZIP(), []int{87}
+	return file_api_v2_api_proto_rawDescGZIP(), []int{88}
 }
 
 func (x *GetResourceResp) GetResource() *Resource {
@@ -5307,7 +5383,7 @@ type UpdateResourceReq struct {
 
 func (x *UpdateResourceReq) Reset() {
 	*x = UpdateResourceReq{}
-	mi := &file_api_v2_api_proto_msgTypes[88]
+	mi := &file_api_v2_api_proto_msgTypes[89]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5319,7 +5395,7 @@ func (x *UpdateResourceReq) String() string {
 func (*UpdateResourceReq) ProtoMessage() {}
 
 func (x *UpdateResourceReq) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v2_api_proto_msgTypes[88]
+	mi := &file_api_v2_api_proto_msgTypes[89]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5332,7 +5408,7 @@ func (x *UpdateResourceReq) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateResourceReq.ProtoReflect.Descriptor instead.
 func (*UpdateResourceReq) Descriptor() ([]byte, []int) {
-	return file_api_v2_api_proto_rawDescGZIP(), []int{88}
+	return file_api_v2_api_proto_rawDescGZIP(), []int{89}
 }
 
 func (x *UpdateResourceReq) GetResource() *Resource {
@@ -5352,7 +5428,7 @@ type UpdateResourceResp struct {
 
 func (x *UpdateResourceResp) Reset() {
 	*x = UpdateResourceResp{}
-	mi := &file_api_v2_api_proto_msgTypes[89]
+	mi := &file_api_v2_api_proto_msgTypes[90]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5364,7 +5440,7 @@ func (x *UpdateResourceResp) String() string {
 func (*UpdateResourceResp) ProtoMessage() {}
 
 func (x *UpdateResourceResp) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v2_api_proto_msgTypes[89]
+	mi := &file_api_v2_api_proto_msgTypes[90]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5377,7 +5453,7 @@ func (x *UpdateResourceResp) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateResourceResp.ProtoReflect.Descriptor instead.
 func (*UpdateResourceResp) Descriptor() ([]byte, []int) {
-	return file_api_v2_api_proto_rawDescGZIP(), []int{89}
+	return file_api_v2_api_proto_rawDescGZIP(), []int{90}
 }
 
 func (x *UpdateResourceResp) GetNotFound() bool {
@@ -5397,7 +5473,7 @@ type DeleteResourceReq struct {
 
 func (x *DeleteResourceReq) Reset() {
 	*x = DeleteResourceReq{}
-	mi := &file_api_v2_api_proto_msgTypes[90]
+	mi := &file_api_v2_api_proto_msgTypes[91]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5409,7 +5485,7 @@ func (x *DeleteResourceReq) String() string {
 func (*DeleteResourceReq) ProtoMessage() {}
 
 func (x *DeleteResourceReq) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v2_api_proto_msgTypes[90]
+	mi := &file_api_v2_api_proto_msgTypes[91]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5422,7 +5498,7 @@ func (x *DeleteResourceReq) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteResourceReq.ProtoReflect.Descriptor instead.
 func (*DeleteResourceReq) Descriptor() ([]byte, []int) {
-	return file_api_v2_api_proto_rawDescGZIP(), []int{90}
+	return file_api_v2_api_proto_rawDescGZIP(), []int{91}
 }
 
 func (x *DeleteResourceReq) GetId() string {
@@ -5442,7 +5518,7 @@ type DeleteResourceResp struct {
 
 func (x *DeleteResourceResp) Reset() {
 	*x = DeleteResourceResp{}
-	mi := &file_api_v2_api_proto_msgTypes[91]
+	mi := &file_api_v2_api_proto_msgTypes[92]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5454,7 +5530,7 @@ func (x *DeleteResourceResp) String() string {
 func (*DeleteResourceResp) ProtoMessage() {}
 
 func (x *DeleteResourceResp) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v2_api_proto_msgTypes[91]
+	mi := &file_api_v2_api_proto_msgTypes[92]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5467,7 +5543,7 @@ func (x *DeleteResourceResp) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DeleteResourceResp.ProtoReflect.Descriptor instead.
 func (*DeleteResourceResp) Descriptor() ([]byte, []int) {
-	return file_api_v2_api_proto_rawDescGZIP(), []int{91}
+	return file_api_v2_api_proto_rawDescGZIP(), []int{92}
 }
 
 func (x *DeleteResourceResp) GetNotFound() bool {
@@ -5486,7 +5562,7 @@ type ListResourceReq struct {
 
 func (x *ListResourceReq) Reset() {
 	*x = ListResourceReq{}
-	mi := &file_api_v2_api_proto_msgTypes[92]
+	mi := &file_api_v2_api_proto_msgTypes[93]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5498,7 +5574,7 @@ func (x *ListResourceReq) String() string {
 func (*ListResourceReq) ProtoMessage() {}
 
 func (x *ListResourceReq) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v2_api_proto_msgTypes[92]
+	mi := &file_api_v2_api_proto_msgTypes[93]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5511,7 +5587,7 @@ func (x *ListResourceReq) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListResourceReq.ProtoReflect.Descriptor instead.
 func (*ListResourceReq) Descriptor() ([]byte, []int) {
-	return file_api_v2_api_proto_rawDescGZIP(), []int{92}
+	return file_api_v2_api_proto_rawDescGZIP(), []int{93}
 }
 
 // ListResourceResp returns a list of resources.
@@ -5524,7 +5600,7 @@ type ListResourceResp struct {
 
 func (x *ListResourceResp) Reset() {
 	*x = ListResourceResp{}
-	mi := &file_api_v2_api_proto_msgTypes[93]
+	mi := &file_api_v2_api_proto_msgTypes[94]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5536,7 +5612,7 @@ func (x *ListResourceResp) String() string {
 func (*ListResourceResp) ProtoMessage() {}
 
 func (x *ListResourceResp) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v2_api_proto_msgTypes[93]
+	mi := &file_api_v2_api_proto_msgTypes[94]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5549,7 +5625,7 @@ func (x *ListResourceResp) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListResourceResp.ProtoReflect.Descriptor instead.
 func (*ListResourceResp) Descriptor() ([]byte, []int) {
-	return file_api_v2_api_proto_rawDescGZIP(), []int{93}
+	return file_api_v2_api_proto_rawDescGZIP(), []int{94}
 }
 
 func (x *ListResourceResp) GetResources() []*Resource {
@@ -5584,7 +5660,7 @@ type AuthorizationTarget struct {
 
 func (x *AuthorizationTarget) Reset() {
 	*x = AuthorizationTarget{}
-	mi := &file_api_v2_api_proto_msgTypes[94]
+	mi := &file_api_v2_api_proto_msgTypes[95]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5596,7 +5672,7 @@ func (x *AuthorizationTarget) String() string {
 func (*AuthorizationTarget) ProtoMessage() {}
 
 func (x *AuthorizationTarget) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v2_api_proto_msgTypes[94]
+	mi := &file_api_v2_api_proto_msgTypes[95]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5609,7 +5685,7 @@ func (x *AuthorizationTarget) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AuthorizationTarget.ProtoReflect.Descriptor instead.
 func (*AuthorizationTarget) Descriptor() ([]byte, []int) {
-	return file_api_v2_api_proto_rawDescGZIP(), []int{94}
+	return file_api_v2_api_proto_rawDescGZIP(), []int{95}
 }
 
 func (x *AuthorizationTarget) GetScope() string {
@@ -5684,7 +5760,7 @@ type AuthorizationControl struct {
 
 func (x *AuthorizationControl) Reset() {
 	*x = AuthorizationControl{}
-	mi := &file_api_v2_api_proto_msgTypes[95]
+	mi := &file_api_v2_api_proto_msgTypes[96]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5696,7 +5772,7 @@ func (x *AuthorizationControl) String() string {
 func (*AuthorizationControl) ProtoMessage() {}
 
 func (x *AuthorizationControl) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v2_api_proto_msgTypes[95]
+	mi := &file_api_v2_api_proto_msgTypes[96]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5709,7 +5785,7 @@ func (x *AuthorizationControl) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AuthorizationControl.ProtoReflect.Descriptor instead.
 func (*AuthorizationControl) Descriptor() ([]byte, []int) {
-	return file_api_v2_api_proto_rawDescGZIP(), []int{95}
+	return file_api_v2_api_proto_rawDescGZIP(), []int{96}
 }
 
 func (x *AuthorizationControl) GetTarget() *AuthorizationTarget {
@@ -5758,7 +5834,7 @@ type UpdateAuthorizationControlReq struct {
 
 func (x *UpdateAuthorizationControlReq) Reset() {
 	*x = UpdateAuthorizationControlReq{}
-	mi := &file_api_v2_api_proto_msgTypes[96]
+	mi := &file_api_v2_api_proto_msgTypes[97]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5770,7 +5846,7 @@ func (x *UpdateAuthorizationControlReq) String() string {
 func (*UpdateAuthorizationControlReq) ProtoMessage() {}
 
 func (x *UpdateAuthorizationControlReq) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v2_api_proto_msgTypes[96]
+	mi := &file_api_v2_api_proto_msgTypes[97]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5783,7 +5859,7 @@ func (x *UpdateAuthorizationControlReq) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateAuthorizationControlReq.ProtoReflect.Descriptor instead.
 func (*UpdateAuthorizationControlReq) Descriptor() ([]byte, []int) {
-	return file_api_v2_api_proto_rawDescGZIP(), []int{96}
+	return file_api_v2_api_proto_rawDescGZIP(), []int{97}
 }
 
 func (x *UpdateAuthorizationControlReq) GetTarget() *AuthorizationTarget {
@@ -5816,7 +5892,7 @@ type UpdateAuthorizationControlResp struct {
 
 func (x *UpdateAuthorizationControlResp) Reset() {
 	*x = UpdateAuthorizationControlResp{}
-	mi := &file_api_v2_api_proto_msgTypes[97]
+	mi := &file_api_v2_api_proto_msgTypes[98]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5828,7 +5904,7 @@ func (x *UpdateAuthorizationControlResp) String() string {
 func (*UpdateAuthorizationControlResp) ProtoMessage() {}
 
 func (x *UpdateAuthorizationControlResp) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v2_api_proto_msgTypes[97]
+	mi := &file_api_v2_api_proto_msgTypes[98]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5841,7 +5917,7 @@ func (x *UpdateAuthorizationControlResp) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UpdateAuthorizationControlResp.ProtoReflect.Descriptor instead.
 func (*UpdateAuthorizationControlResp) Descriptor() ([]byte, []int) {
-	return file_api_v2_api_proto_rawDescGZIP(), []int{97}
+	return file_api_v2_api_proto_rawDescGZIP(), []int{98}
 }
 
 func (x *UpdateAuthorizationControlResp) GetControl() *AuthorizationControl {
@@ -5859,7 +5935,7 @@ type ListAuthorizationControlsReq struct {
 
 func (x *ListAuthorizationControlsReq) Reset() {
 	*x = ListAuthorizationControlsReq{}
-	mi := &file_api_v2_api_proto_msgTypes[98]
+	mi := &file_api_v2_api_proto_msgTypes[99]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5871,7 +5947,7 @@ func (x *ListAuthorizationControlsReq) String() string {
 func (*ListAuthorizationControlsReq) ProtoMessage() {}
 
 func (x *ListAuthorizationControlsReq) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v2_api_proto_msgTypes[98]
+	mi := &file_api_v2_api_proto_msgTypes[99]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5884,7 +5960,7 @@ func (x *ListAuthorizationControlsReq) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListAuthorizationControlsReq.ProtoReflect.Descriptor instead.
 func (*ListAuthorizationControlsReq) Descriptor() ([]byte, []int) {
-	return file_api_v2_api_proto_rawDescGZIP(), []int{98}
+	return file_api_v2_api_proto_rawDescGZIP(), []int{99}
 }
 
 type ListAuthorizationControlsResp struct {
@@ -5896,7 +5972,7 @@ type ListAuthorizationControlsResp struct {
 
 func (x *ListAuthorizationControlsResp) Reset() {
 	*x = ListAuthorizationControlsResp{}
-	mi := &file_api_v2_api_proto_msgTypes[99]
+	mi := &file_api_v2_api_proto_msgTypes[100]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -5908,7 +5984,7 @@ func (x *ListAuthorizationControlsResp) String() string {
 func (*ListAuthorizationControlsResp) ProtoMessage() {}
 
 func (x *ListAuthorizationControlsResp) ProtoReflect() protoreflect.Message {
-	mi := &file_api_v2_api_proto_msgTypes[99]
+	mi := &file_api_v2_api_proto_msgTypes[100]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -5921,7 +5997,7 @@ func (x *ListAuthorizationControlsResp) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListAuthorizationControlsResp.ProtoReflect.Descriptor instead.
 func (*ListAuthorizationControlsResp) Descriptor() ([]byte, []int) {
-	return file_api_v2_api_proto_rawDescGZIP(), []int{99}
+	return file_api_v2_api_proto_rawDescGZIP(), []int{100}
 }
 
 func (x *ListAuthorizationControlsResp) GetControls() []*AuthorizationControl {
@@ -6534,7 +6610,7 @@ var file_api_v2_api_proto_rawDesc = string([]byte{
 	0x53, 0x65, 0x63, 0x6f, 0x6e, 0x64, 0x73, 0x12, 0x2a, 0x0a, 0x06, 0x67, 0x72, 0x61, 0x6e, 0x74,
 	0x73, 0x18, 0x05, 0x20, 0x03, 0x28, 0x0b, 0x32, 0x12, 0x2e, 0x61, 0x70, 0x69, 0x2e, 0x52, 0x65,
 	0x73, 0x6f, 0x75, 0x72, 0x63, 0x65, 0x47, 0x72, 0x61, 0x6e, 0x74, 0x52, 0x06, 0x67, 0x72, 0x61,
-	0x6e, 0x74, 0x73, 0x22, 0xa6, 0x01, 0x0a, 0x0d, 0x52, 0x65, 0x73, 0x6f, 0x75, 0x72, 0x63, 0x65,
+	0x6e, 0x74, 0x73, 0x22, 0xcf, 0x01, 0x0a, 0x0d, 0x52, 0x65, 0x73, 0x6f, 0x75, 0x72, 0x63, 0x65,
 	0x47, 0x72, 0x61, 0x6e, 0x74, 0x12, 0x1b, 0x0a, 0x09, 0x63, 0x6c, 0x69, 0x65, 0x6e, 0x74, 0x5f,
 	0x69, 0x64, 0x18, 0x01, 0x20, 0x01, 0x28, 0x09, 0x52, 0x08, 0x63, 0x6c, 0x69, 0x65, 0x6e, 0x74,
 	0x49, 0x64, 0x12, 0x1f, 0x0a, 0x0b, 0x67, 0x72, 0x61, 0x6e, 0x74, 0x5f, 0x74, 0x79, 0x70, 0x65,
@@ -6544,7 +6620,15 @@ var file_api_v2_api_proto_rawDesc = string([]byte{
 	0x6f, 0x6b, 0x65, 0x6e, 0x5f, 0x65, 0x78, 0x63, 0x68, 0x61, 0x6e, 0x67, 0x65, 0x18, 0x04, 0x20,
 	0x03, 0x28, 0x0b, 0x32, 0x18, 0x2e, 0x61, 0x70, 0x69, 0x2e, 0x54, 0x6f, 0x6b, 0x65, 0x6e, 0x45,
 	0x78, 0x63, 0x68, 0x61, 0x6e, 0x67, 0x65, 0x53, 0x6f, 0x75, 0x72, 0x63, 0x65, 0x52, 0x0d, 0x74,
-	0x6f, 0x6b, 0x65, 0x6e, 0x45, 0x78, 0x63, 0x68, 0x61, 0x6e, 0x67, 0x65, 0x22, 0xd1, 0x01, 0x0a,
+	0x6f, 0x6b, 0x65, 0x6e, 0x45, 0x78, 0x63, 0x68, 0x61, 0x6e, 0x67, 0x65, 0x12, 0x27, 0x0a, 0x06,
+	0x69, 0x64, 0x5f, 0x6a, 0x61, 0x67, 0x18, 0x05, 0x20, 0x03, 0x28, 0x0b, 0x32, 0x10, 0x2e, 0x61,
+	0x70, 0x69, 0x2e, 0x49, 0x44, 0x4a, 0x41, 0x47, 0x53, 0x6f, 0x75, 0x72, 0x63, 0x65, 0x52, 0x05,
+	0x69, 0x64, 0x4a, 0x61, 0x67, 0x22, 0x55, 0x0a, 0x0b, 0x49, 0x44, 0x4a, 0x41, 0x47, 0x53, 0x6f,
+	0x75, 0x72, 0x63, 0x65, 0x12, 0x16, 0x0a, 0x06, 0x69, 0x73, 0x73, 0x75, 0x65, 0x72, 0x18, 0x01,
+	0x20, 0x01, 0x28, 0x09, 0x52, 0x06, 0x69, 0x73, 0x73, 0x75, 0x65, 0x72, 0x12, 0x16, 0x0a, 0x06,
+	0x74, 0x65, 0x6e, 0x61, 0x6e, 0x74, 0x18, 0x02, 0x20, 0x01, 0x28, 0x09, 0x52, 0x06, 0x74, 0x65,
+	0x6e, 0x61, 0x6e, 0x74, 0x12, 0x16, 0x0a, 0x06, 0x73, 0x63, 0x6f, 0x70, 0x65, 0x73, 0x18, 0x03,
+	0x20, 0x03, 0x28, 0x09, 0x52, 0x06, 0x73, 0x63, 0x6f, 0x70, 0x65, 0x73, 0x22, 0xd1, 0x01, 0x0a,
 	0x13, 0x54, 0x6f, 0x6b, 0x65, 0x6e, 0x45, 0x78, 0x63, 0x68, 0x61, 0x6e, 0x67, 0x65, 0x53, 0x6f,
 	0x75, 0x72, 0x63, 0x65, 0x12, 0x1a, 0x0a, 0x08, 0x72, 0x65, 0x73, 0x6f, 0x75, 0x72, 0x63, 0x65,
 	0x18, 0x01, 0x20, 0x01, 0x28, 0x09, 0x52, 0x08, 0x72, 0x65, 0x73, 0x6f, 0x75, 0x72, 0x63, 0x65,
@@ -6847,7 +6931,7 @@ func file_api_v2_api_proto_rawDescGZIP() []byte {
 }
 
 var file_api_v2_api_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_api_v2_api_proto_msgTypes = make([]protoimpl.MessageInfo, 100)
+var file_api_v2_api_proto_msgTypes = make([]protoimpl.MessageInfo, 101)
 var file_api_v2_api_proto_goTypes = []any{
 	(AuthorizationAction)(0),                 // 0: api.AuthorizationAction
 	(*Client)(nil),                           // 1: api.Client
@@ -6932,24 +7016,25 @@ var file_api_v2_api_proto_goTypes = []any{
 	(*RevokeConsentResp)(nil),                // 80: api.RevokeConsentResp
 	(*Resource)(nil),                         // 81: api.Resource
 	(*ResourceGrant)(nil),                    // 82: api.ResourceGrant
-	(*TokenExchangeSource)(nil),              // 83: api.TokenExchangeSource
-	(*TokenExchangeScopeMapping)(nil),        // 84: api.TokenExchangeScopeMapping
-	(*CreateResourceReq)(nil),                // 85: api.CreateResourceReq
-	(*CreateResourceResp)(nil),               // 86: api.CreateResourceResp
-	(*GetResourceReq)(nil),                   // 87: api.GetResourceReq
-	(*GetResourceResp)(nil),                  // 88: api.GetResourceResp
-	(*UpdateResourceReq)(nil),                // 89: api.UpdateResourceReq
-	(*UpdateResourceResp)(nil),               // 90: api.UpdateResourceResp
-	(*DeleteResourceReq)(nil),                // 91: api.DeleteResourceReq
-	(*DeleteResourceResp)(nil),               // 92: api.DeleteResourceResp
-	(*ListResourceReq)(nil),                  // 93: api.ListResourceReq
-	(*ListResourceResp)(nil),                 // 94: api.ListResourceResp
-	(*AuthorizationTarget)(nil),              // 95: api.AuthorizationTarget
-	(*AuthorizationControl)(nil),             // 96: api.AuthorizationControl
-	(*UpdateAuthorizationControlReq)(nil),    // 97: api.UpdateAuthorizationControlReq
-	(*UpdateAuthorizationControlResp)(nil),   // 98: api.UpdateAuthorizationControlResp
-	(*ListAuthorizationControlsReq)(nil),     // 99: api.ListAuthorizationControlsReq
-	(*ListAuthorizationControlsResp)(nil),    // 100: api.ListAuthorizationControlsResp
+	(*IDJAGSource)(nil),                      // 83: api.IDJAGSource
+	(*TokenExchangeSource)(nil),              // 84: api.TokenExchangeSource
+	(*TokenExchangeScopeMapping)(nil),        // 85: api.TokenExchangeScopeMapping
+	(*CreateResourceReq)(nil),                // 86: api.CreateResourceReq
+	(*CreateResourceResp)(nil),               // 87: api.CreateResourceResp
+	(*GetResourceReq)(nil),                   // 88: api.GetResourceReq
+	(*GetResourceResp)(nil),                  // 89: api.GetResourceResp
+	(*UpdateResourceReq)(nil),                // 90: api.UpdateResourceReq
+	(*UpdateResourceResp)(nil),               // 91: api.UpdateResourceResp
+	(*DeleteResourceReq)(nil),                // 92: api.DeleteResourceReq
+	(*DeleteResourceResp)(nil),               // 93: api.DeleteResourceResp
+	(*ListResourceReq)(nil),                  // 94: api.ListResourceReq
+	(*ListResourceResp)(nil),                 // 95: api.ListResourceResp
+	(*AuthorizationTarget)(nil),              // 96: api.AuthorizationTarget
+	(*AuthorizationControl)(nil),             // 97: api.AuthorizationControl
+	(*UpdateAuthorizationControlReq)(nil),    // 98: api.UpdateAuthorizationControlReq
+	(*UpdateAuthorizationControlResp)(nil),   // 99: api.UpdateAuthorizationControlResp
+	(*ListAuthorizationControlsReq)(nil),     // 100: api.ListAuthorizationControlsReq
+	(*ListAuthorizationControlsResp)(nil),    // 101: api.ListAuthorizationControlsResp
 }
 var file_api_v2_api_proto_depIdxs = []int32{
 	3,   // 0: api.Client.authorization:type_name -> api.ClientAuthorization
@@ -6982,98 +7067,99 @@ var file_api_v2_api_proto_depIdxs = []int32{
 	64,  // 27: api.ListUserIdentitiesResp.identities:type_name -> api.UserIdentity
 	63,  // 28: api.ListMFADevicesResp.devices:type_name -> api.MFADeviceInfo
 	82,  // 29: api.Resource.grants:type_name -> api.ResourceGrant
-	83,  // 30: api.ResourceGrant.token_exchange:type_name -> api.TokenExchangeSource
-	84,  // 31: api.TokenExchangeSource.scope_mappings:type_name -> api.TokenExchangeScopeMapping
-	81,  // 32: api.CreateResourceReq.resource:type_name -> api.Resource
-	81,  // 33: api.GetResourceResp.resource:type_name -> api.Resource
-	81,  // 34: api.UpdateResourceReq.resource:type_name -> api.Resource
-	81,  // 35: api.ListResourceResp.resources:type_name -> api.Resource
-	95,  // 36: api.AuthorizationControl.target:type_name -> api.AuthorizationTarget
-	95,  // 37: api.UpdateAuthorizationControlReq.target:type_name -> api.AuthorizationTarget
-	0,   // 38: api.UpdateAuthorizationControlReq.action:type_name -> api.AuthorizationAction
-	96,  // 39: api.UpdateAuthorizationControlResp.control:type_name -> api.AuthorizationControl
-	96,  // 40: api.ListAuthorizationControlsResp.controls:type_name -> api.AuthorizationControl
-	8,   // 41: api.Dex.GetClient:input_type -> api.GetClientReq
-	10,  // 42: api.Dex.CreateClient:input_type -> api.CreateClientReq
-	14,  // 43: api.Dex.UpdateClient:input_type -> api.UpdateClientReq
-	12,  // 44: api.Dex.DeleteClient:input_type -> api.DeleteClientReq
-	16,  // 45: api.Dex.ListClients:input_type -> api.ListClientReq
-	19,  // 46: api.Dex.CreatePassword:input_type -> api.CreatePasswordReq
-	21,  // 47: api.Dex.UpdatePassword:input_type -> api.UpdatePasswordReq
-	23,  // 48: api.Dex.DeletePassword:input_type -> api.DeletePasswordReq
-	25,  // 49: api.Dex.ListPasswords:input_type -> api.ListPasswordReq
-	28,  // 50: api.Dex.CreateConnector:input_type -> api.CreateConnectorReq
-	31,  // 51: api.Dex.UpdateConnector:input_type -> api.UpdateConnectorReq
-	33,  // 52: api.Dex.DeleteConnector:input_type -> api.DeleteConnectorReq
-	35,  // 53: api.Dex.ListConnectors:input_type -> api.ListConnectorReq
-	37,  // 54: api.Dex.GetVersion:input_type -> api.VersionReq
-	39,  // 55: api.Dex.GetDiscovery:input_type -> api.DiscoveryReq
-	42,  // 56: api.Dex.ListRefresh:input_type -> api.ListRefreshReq
-	44,  // 57: api.Dex.RevokeRefresh:input_type -> api.RevokeRefreshReq
-	46,  // 58: api.Dex.VerifyPassword:input_type -> api.VerifyPasswordReq
-	50,  // 59: api.Dex.GetAuthSession:input_type -> api.GetAuthSessionReq
-	52,  // 60: api.Dex.ListAuthSessions:input_type -> api.ListAuthSessionsReq
-	54,  // 61: api.Dex.DeleteAuthSession:input_type -> api.DeleteAuthSessionReq
-	56,  // 62: api.Dex.TerminateSessionsByConnector:input_type -> api.TerminateSessionsByConnectorReq
-	58,  // 63: api.Dex.TerminateSessionsByUser:input_type -> api.TerminateSessionsByUserReq
-	65,  // 64: api.Dex.GetUserIdentity:input_type -> api.GetUserIdentityReq
-	67,  // 65: api.Dex.ListUserIdentities:input_type -> api.ListUserIdentitiesReq
-	69,  // 66: api.Dex.DeleteUserIdentity:input_type -> api.DeleteUserIdentityReq
-	71,  // 67: api.Dex.ResetMFA:input_type -> api.ResetMFAReq
-	73,  // 68: api.Dex.ListMFADevices:input_type -> api.ListMFADevicesReq
-	75,  // 69: api.Dex.DeleteWebAuthnCredential:input_type -> api.DeleteWebAuthnCredentialReq
-	77,  // 70: api.Dex.DeleteMFASecret:input_type -> api.DeleteMFASecretReq
-	79,  // 71: api.Dex.RevokeConsent:input_type -> api.RevokeConsentReq
-	85,  // 72: api.Dex.CreateResource:input_type -> api.CreateResourceReq
-	87,  // 73: api.Dex.GetResource:input_type -> api.GetResourceReq
-	89,  // 74: api.Dex.UpdateResource:input_type -> api.UpdateResourceReq
-	91,  // 75: api.Dex.DeleteResource:input_type -> api.DeleteResourceReq
-	93,  // 76: api.Dex.ListResources:input_type -> api.ListResourceReq
-	97,  // 77: api.Dex.UpdateAuthorizationControl:input_type -> api.UpdateAuthorizationControlReq
-	99,  // 78: api.Dex.ListAuthorizationControls:input_type -> api.ListAuthorizationControlsReq
-	9,   // 79: api.Dex.GetClient:output_type -> api.GetClientResp
-	11,  // 80: api.Dex.CreateClient:output_type -> api.CreateClientResp
-	15,  // 81: api.Dex.UpdateClient:output_type -> api.UpdateClientResp
-	13,  // 82: api.Dex.DeleteClient:output_type -> api.DeleteClientResp
-	17,  // 83: api.Dex.ListClients:output_type -> api.ListClientResp
-	20,  // 84: api.Dex.CreatePassword:output_type -> api.CreatePasswordResp
-	22,  // 85: api.Dex.UpdatePassword:output_type -> api.UpdatePasswordResp
-	24,  // 86: api.Dex.DeletePassword:output_type -> api.DeletePasswordResp
-	26,  // 87: api.Dex.ListPasswords:output_type -> api.ListPasswordResp
-	29,  // 88: api.Dex.CreateConnector:output_type -> api.CreateConnectorResp
-	32,  // 89: api.Dex.UpdateConnector:output_type -> api.UpdateConnectorResp
-	34,  // 90: api.Dex.DeleteConnector:output_type -> api.DeleteConnectorResp
-	36,  // 91: api.Dex.ListConnectors:output_type -> api.ListConnectorResp
-	38,  // 92: api.Dex.GetVersion:output_type -> api.VersionResp
-	40,  // 93: api.Dex.GetDiscovery:output_type -> api.DiscoveryResp
-	43,  // 94: api.Dex.ListRefresh:output_type -> api.ListRefreshResp
-	45,  // 95: api.Dex.RevokeRefresh:output_type -> api.RevokeRefreshResp
-	47,  // 96: api.Dex.VerifyPassword:output_type -> api.VerifyPasswordResp
-	51,  // 97: api.Dex.GetAuthSession:output_type -> api.GetAuthSessionResp
-	53,  // 98: api.Dex.ListAuthSessions:output_type -> api.ListAuthSessionsResp
-	55,  // 99: api.Dex.DeleteAuthSession:output_type -> api.DeleteAuthSessionResp
-	57,  // 100: api.Dex.TerminateSessionsByConnector:output_type -> api.TerminateSessionsByConnectorResp
-	59,  // 101: api.Dex.TerminateSessionsByUser:output_type -> api.TerminateSessionsByUserResp
-	66,  // 102: api.Dex.GetUserIdentity:output_type -> api.GetUserIdentityResp
-	68,  // 103: api.Dex.ListUserIdentities:output_type -> api.ListUserIdentitiesResp
-	70,  // 104: api.Dex.DeleteUserIdentity:output_type -> api.DeleteUserIdentityResp
-	72,  // 105: api.Dex.ResetMFA:output_type -> api.ResetMFAResp
-	74,  // 106: api.Dex.ListMFADevices:output_type -> api.ListMFADevicesResp
-	76,  // 107: api.Dex.DeleteWebAuthnCredential:output_type -> api.DeleteWebAuthnCredentialResp
-	78,  // 108: api.Dex.DeleteMFASecret:output_type -> api.DeleteMFASecretResp
-	80,  // 109: api.Dex.RevokeConsent:output_type -> api.RevokeConsentResp
-	86,  // 110: api.Dex.CreateResource:output_type -> api.CreateResourceResp
-	88,  // 111: api.Dex.GetResource:output_type -> api.GetResourceResp
-	90,  // 112: api.Dex.UpdateResource:output_type -> api.UpdateResourceResp
-	92,  // 113: api.Dex.DeleteResource:output_type -> api.DeleteResourceResp
-	94,  // 114: api.Dex.ListResources:output_type -> api.ListResourceResp
-	98,  // 115: api.Dex.UpdateAuthorizationControl:output_type -> api.UpdateAuthorizationControlResp
-	100, // 116: api.Dex.ListAuthorizationControls:output_type -> api.ListAuthorizationControlsResp
-	79,  // [79:117] is the sub-list for method output_type
-	41,  // [41:79] is the sub-list for method input_type
-	41,  // [41:41] is the sub-list for extension type_name
-	41,  // [41:41] is the sub-list for extension extendee
-	0,   // [0:41] is the sub-list for field type_name
+	84,  // 30: api.ResourceGrant.token_exchange:type_name -> api.TokenExchangeSource
+	83,  // 31: api.ResourceGrant.id_jag:type_name -> api.IDJAGSource
+	85,  // 32: api.TokenExchangeSource.scope_mappings:type_name -> api.TokenExchangeScopeMapping
+	81,  // 33: api.CreateResourceReq.resource:type_name -> api.Resource
+	81,  // 34: api.GetResourceResp.resource:type_name -> api.Resource
+	81,  // 35: api.UpdateResourceReq.resource:type_name -> api.Resource
+	81,  // 36: api.ListResourceResp.resources:type_name -> api.Resource
+	96,  // 37: api.AuthorizationControl.target:type_name -> api.AuthorizationTarget
+	96,  // 38: api.UpdateAuthorizationControlReq.target:type_name -> api.AuthorizationTarget
+	0,   // 39: api.UpdateAuthorizationControlReq.action:type_name -> api.AuthorizationAction
+	97,  // 40: api.UpdateAuthorizationControlResp.control:type_name -> api.AuthorizationControl
+	97,  // 41: api.ListAuthorizationControlsResp.controls:type_name -> api.AuthorizationControl
+	8,   // 42: api.Dex.GetClient:input_type -> api.GetClientReq
+	10,  // 43: api.Dex.CreateClient:input_type -> api.CreateClientReq
+	14,  // 44: api.Dex.UpdateClient:input_type -> api.UpdateClientReq
+	12,  // 45: api.Dex.DeleteClient:input_type -> api.DeleteClientReq
+	16,  // 46: api.Dex.ListClients:input_type -> api.ListClientReq
+	19,  // 47: api.Dex.CreatePassword:input_type -> api.CreatePasswordReq
+	21,  // 48: api.Dex.UpdatePassword:input_type -> api.UpdatePasswordReq
+	23,  // 49: api.Dex.DeletePassword:input_type -> api.DeletePasswordReq
+	25,  // 50: api.Dex.ListPasswords:input_type -> api.ListPasswordReq
+	28,  // 51: api.Dex.CreateConnector:input_type -> api.CreateConnectorReq
+	31,  // 52: api.Dex.UpdateConnector:input_type -> api.UpdateConnectorReq
+	33,  // 53: api.Dex.DeleteConnector:input_type -> api.DeleteConnectorReq
+	35,  // 54: api.Dex.ListConnectors:input_type -> api.ListConnectorReq
+	37,  // 55: api.Dex.GetVersion:input_type -> api.VersionReq
+	39,  // 56: api.Dex.GetDiscovery:input_type -> api.DiscoveryReq
+	42,  // 57: api.Dex.ListRefresh:input_type -> api.ListRefreshReq
+	44,  // 58: api.Dex.RevokeRefresh:input_type -> api.RevokeRefreshReq
+	46,  // 59: api.Dex.VerifyPassword:input_type -> api.VerifyPasswordReq
+	50,  // 60: api.Dex.GetAuthSession:input_type -> api.GetAuthSessionReq
+	52,  // 61: api.Dex.ListAuthSessions:input_type -> api.ListAuthSessionsReq
+	54,  // 62: api.Dex.DeleteAuthSession:input_type -> api.DeleteAuthSessionReq
+	56,  // 63: api.Dex.TerminateSessionsByConnector:input_type -> api.TerminateSessionsByConnectorReq
+	58,  // 64: api.Dex.TerminateSessionsByUser:input_type -> api.TerminateSessionsByUserReq
+	65,  // 65: api.Dex.GetUserIdentity:input_type -> api.GetUserIdentityReq
+	67,  // 66: api.Dex.ListUserIdentities:input_type -> api.ListUserIdentitiesReq
+	69,  // 67: api.Dex.DeleteUserIdentity:input_type -> api.DeleteUserIdentityReq
+	71,  // 68: api.Dex.ResetMFA:input_type -> api.ResetMFAReq
+	73,  // 69: api.Dex.ListMFADevices:input_type -> api.ListMFADevicesReq
+	75,  // 70: api.Dex.DeleteWebAuthnCredential:input_type -> api.DeleteWebAuthnCredentialReq
+	77,  // 71: api.Dex.DeleteMFASecret:input_type -> api.DeleteMFASecretReq
+	79,  // 72: api.Dex.RevokeConsent:input_type -> api.RevokeConsentReq
+	86,  // 73: api.Dex.CreateResource:input_type -> api.CreateResourceReq
+	88,  // 74: api.Dex.GetResource:input_type -> api.GetResourceReq
+	90,  // 75: api.Dex.UpdateResource:input_type -> api.UpdateResourceReq
+	92,  // 76: api.Dex.DeleteResource:input_type -> api.DeleteResourceReq
+	94,  // 77: api.Dex.ListResources:input_type -> api.ListResourceReq
+	98,  // 78: api.Dex.UpdateAuthorizationControl:input_type -> api.UpdateAuthorizationControlReq
+	100, // 79: api.Dex.ListAuthorizationControls:input_type -> api.ListAuthorizationControlsReq
+	9,   // 80: api.Dex.GetClient:output_type -> api.GetClientResp
+	11,  // 81: api.Dex.CreateClient:output_type -> api.CreateClientResp
+	15,  // 82: api.Dex.UpdateClient:output_type -> api.UpdateClientResp
+	13,  // 83: api.Dex.DeleteClient:output_type -> api.DeleteClientResp
+	17,  // 84: api.Dex.ListClients:output_type -> api.ListClientResp
+	20,  // 85: api.Dex.CreatePassword:output_type -> api.CreatePasswordResp
+	22,  // 86: api.Dex.UpdatePassword:output_type -> api.UpdatePasswordResp
+	24,  // 87: api.Dex.DeletePassword:output_type -> api.DeletePasswordResp
+	26,  // 88: api.Dex.ListPasswords:output_type -> api.ListPasswordResp
+	29,  // 89: api.Dex.CreateConnector:output_type -> api.CreateConnectorResp
+	32,  // 90: api.Dex.UpdateConnector:output_type -> api.UpdateConnectorResp
+	34,  // 91: api.Dex.DeleteConnector:output_type -> api.DeleteConnectorResp
+	36,  // 92: api.Dex.ListConnectors:output_type -> api.ListConnectorResp
+	38,  // 93: api.Dex.GetVersion:output_type -> api.VersionResp
+	40,  // 94: api.Dex.GetDiscovery:output_type -> api.DiscoveryResp
+	43,  // 95: api.Dex.ListRefresh:output_type -> api.ListRefreshResp
+	45,  // 96: api.Dex.RevokeRefresh:output_type -> api.RevokeRefreshResp
+	47,  // 97: api.Dex.VerifyPassword:output_type -> api.VerifyPasswordResp
+	51,  // 98: api.Dex.GetAuthSession:output_type -> api.GetAuthSessionResp
+	53,  // 99: api.Dex.ListAuthSessions:output_type -> api.ListAuthSessionsResp
+	55,  // 100: api.Dex.DeleteAuthSession:output_type -> api.DeleteAuthSessionResp
+	57,  // 101: api.Dex.TerminateSessionsByConnector:output_type -> api.TerminateSessionsByConnectorResp
+	59,  // 102: api.Dex.TerminateSessionsByUser:output_type -> api.TerminateSessionsByUserResp
+	66,  // 103: api.Dex.GetUserIdentity:output_type -> api.GetUserIdentityResp
+	68,  // 104: api.Dex.ListUserIdentities:output_type -> api.ListUserIdentitiesResp
+	70,  // 105: api.Dex.DeleteUserIdentity:output_type -> api.DeleteUserIdentityResp
+	72,  // 106: api.Dex.ResetMFA:output_type -> api.ResetMFAResp
+	74,  // 107: api.Dex.ListMFADevices:output_type -> api.ListMFADevicesResp
+	76,  // 108: api.Dex.DeleteWebAuthnCredential:output_type -> api.DeleteWebAuthnCredentialResp
+	78,  // 109: api.Dex.DeleteMFASecret:output_type -> api.DeleteMFASecretResp
+	80,  // 110: api.Dex.RevokeConsent:output_type -> api.RevokeConsentResp
+	87,  // 111: api.Dex.CreateResource:output_type -> api.CreateResourceResp
+	89,  // 112: api.Dex.GetResource:output_type -> api.GetResourceResp
+	91,  // 113: api.Dex.UpdateResource:output_type -> api.UpdateResourceResp
+	93,  // 114: api.Dex.DeleteResource:output_type -> api.DeleteResourceResp
+	95,  // 115: api.Dex.ListResources:output_type -> api.ListResourceResp
+	99,  // 116: api.Dex.UpdateAuthorizationControl:output_type -> api.UpdateAuthorizationControlResp
+	101, // 117: api.Dex.ListAuthorizationControls:output_type -> api.ListAuthorizationControlsResp
+	80,  // [80:118] is the sub-list for method output_type
+	42,  // [42:80] is the sub-list for method input_type
+	42,  // [42:42] is the sub-list for extension type_name
+	42,  // [42:42] is the sub-list for extension extendee
+	0,   // [0:42] is the sub-list for field type_name
 }
 
 func init() { file_api_v2_api_proto_init() }
@@ -7088,7 +7174,7 @@ func file_api_v2_api_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_api_v2_api_proto_rawDesc), len(file_api_v2_api_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   100,
+			NumMessages:   101,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

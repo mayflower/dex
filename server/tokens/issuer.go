@@ -113,6 +113,9 @@ func (i *Issuer) SignIDToken(ctx context.Context, auth Authorization, accessToke
 	return i.signToken(ctx, auth, accessToken, code, TypeIDToken)
 }
 
+// URL returns the issuer identifier.
+func (i *Issuer) URL() string { return i.issuerURL.String() }
+
 // TypeIDToken is the JOSE typ of the ID tokens Dex signs.
 const TypeIDToken = "JWT"
 

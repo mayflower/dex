@@ -22,7 +22,7 @@ import (
 	"github.com/dexidp/dex/storage/memory"
 )
 
-const jwtBearer = "urn:ietf:params:oauth:grant-type:jwt-bearer"
+const jwtBearerType = "urn:ietf:params:oauth:grant-type:jwt-bearer"
 
 // fakeProfileGrant selects its client-authentication requirement from the
 // request's assertion, the way the JWT bearer grant routes ID-JAG and WAG.
@@ -31,7 +31,7 @@ type fakeProfileGrant struct {
 	authorized *Request
 }
 
-func (*fakeProfileGrant) GrantType() string            { return jwtBearer }
+func (*fakeProfileGrant) GrantType() string            { return jwtBearerType }
 func (*fakeProfileGrant) ClientAuth() ClientAuthPolicy { return ClientAuthRequired }
 func (*fakeProfileGrant) ScopePolicy() ScopePolicy {
 	return ScopePolicy{Standard: map[string]bool{"openid": true}, ErrorType: oauth2.InvalidScope}
@@ -72,8 +72,8 @@ func TestProfileGrantDispatch(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	s := memory.New(logger)
 	for _, c := range []storage.Connector{
-		{ID: "ldap", Type: "mockCallback", GrantTypes: []string{jwtBearer}},
-		{ID: "other", Type: "mockCallback", GrantTypes: []string{jwtBearer}},
+		{ID: "ldap", Type: "mockCallback", GrantTypes: []string{jwtBearerType}},
+		{ID: "other", Type: "mockCallback", GrantTypes: []string{jwtBearerType}},
 		{ID: "no-bearer", Type: "mockCallback", GrantTypes: []string{oauth2.GrantTypeAuthorizationCode}},
 	} {
 		require.NoError(t, s.CreateConnector(ctx, c))
@@ -109,8 +109,8 @@ func TestProfileGrantDispatch(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			g := &fakeProfileGrant{connID: tc.connID}
-			h := &Handler{Storage: s, Connectors: cache, Logger: logger, Now: time.Now, grants: map[string]Grant{jwtBearer: g}}
-			form := url.Values{"grant_type": {jwtBearer}, "assertion": {tc.assertion}, "scope": {tc.scope}}
+			h := &Handler{Storage: s, Connectors: cache, Logger: logger, Now: time.Now, grants: map[string]Grant{jwtBearerType: g}}
+			form := url.Values{"grant_type": {jwtBearerType}, "assertion": {tc.assertion}, "scope": {tc.scope}}
 			req := httptest.NewRequest(http.MethodPost, "/token", strings.NewReader(form.Encode()))
 			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 			if tc.basic {

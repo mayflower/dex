@@ -35,7 +35,7 @@ resources:
     accessTokenLifetime: 5m                  # 1m … 24h; default 10m; independent of expiry.idTokens
     grants:
       - clientID: billing-service            # exactly one client; no wildcards
-        grantTypes: [client_credentials]     # client_credentials, authorization_code, urn:ietf:params:oauth:grant-type:device_code, urn:ietf:params:oauth:grant-type:token-exchange (token-exchange.md)
+        grantTypes: [client_credentials]     # client_credentials, authorization_code, urn:ietf:params:oauth:grant-type:device_code, urn:ietf:params:oauth:grant-type:token-exchange (token-exchange.md), urn:ietf:params:oauth:grant-type:jwt-bearer (id-jag-acceptance.md)
         scopes: [orders.read]                # subset of the resource's scopes
       - clientID: orders-web                 # a user-facing client, through the code flow
         grantTypes: [authorization_code]

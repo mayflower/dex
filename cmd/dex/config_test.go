@@ -16,6 +16,7 @@ import (
 	"github.com/dexidp/dex/connector/mock"
 	"github.com/dexidp/dex/connector/oidc"
 	"github.com/dexidp/dex/server"
+	"github.com/dexidp/dex/server/assertion"
 	"github.com/dexidp/dex/server/oauth2"
 	"github.com/dexidp/dex/server/signer"
 	"github.com/dexidp/dex/storage"
@@ -1002,6 +1003,62 @@ resources:
 	c.Resources[0].Grants[0].TokenExchange = nil
 	_, err = c.storageResources()
 	require.ErrorContains(t, err, "needs tokenExchange sources")
+}
+
+func TestUnmarshalConfigAssertionTrust(t *testing.T) {
+	rawConfig := []byte(`
+assertionTrust:
+  issuers:
+  - issuer: https://idp.example.com
+    profiles: [id_jag]
+    principalKinds: [human]
+    algorithms: [RS256]
+    jwksURI: https://idp.example.com/jwks
+    audienceTenant: dex-tenant
+    identityBinding:
+      mode: connector
+      connectorID: corp
+      subjectClaim: sub
+resources:
+- id: https://orders.example.com/api
+  scopes: [orders.read]
+  grants:
+  - clientID: agent
+    grantTypes: ["urn:ietf:params:oauth:grant-type:jwt-bearer"]
+    scopes: [orders.read]
+    idJAG:
+    - issuer: https://idp.example.com
+      scopes: [orders.read]
+`)
+	var c Config
+	require.NoError(t, yaml.Unmarshal(rawConfig, &c))
+	require.Equal(t, &assertion.Config{Issuers: []assertion.TrustedIssuer{{
+		Issuer: "https://idp.example.com", Profiles: []assertion.Profile{assertion.ProfileIDJAG},
+		PrincipalKinds: []assertion.PrincipalKind{assertion.KindHuman}, Algorithms: []string{"RS256"},
+		JWKSURI: "https://idp.example.com/jwks", AudienceTenant: "dex-tenant",
+		Binding: &assertion.IdentityBinding{Mode: assertion.BindingConnector, ConnectorID: "corp", SubjectClaim: "sub"},
+	}}}, c.AssertionTrust)
+	resources, err := c.storageResources()
+	require.NoError(t, err)
+	require.Equal(t, []storage.IDJAGSource{{Issuer: "https://idp.example.com", Scopes: []string{"orders.read"}}}, resources[0].Grants[0].IDJAG)
+
+	// A source naming an issuer the trust configuration does not trust for
+	// ID-JAGs is a configuration error.
+	// A tenant source needs a trust entry scoped to that tenant.
+	c.Resources[0].Grants[0].IDJAG[0].Tenant = "acme"
+	_, err = c.storageResources()
+	require.ErrorContains(t, err, `tenant "acme"`)
+	c.AssertionTrust.Issuers[0].Tenant = &assertion.TenantConstraint{Claim: "tenant", Value: "acme"}
+	_, err = c.storageResources()
+	require.NoError(t, err)
+	c.Resources[0].Grants[0].IDJAG[0].Tenant = ""
+
+	c.AssertionTrust.Issuers[0].Profiles = []assertion.Profile{assertion.ProfileWAG}
+	_, err = c.storageResources()
+	require.ErrorContains(t, err, "does not trust for the id_jag profile")
+	c.AssertionTrust = nil
+	_, err = c.storageResources()
+	require.ErrorContains(t, err, "does not trust for the id_jag profile")
 }
 
 func TestInvalidResources(t *testing.T) {

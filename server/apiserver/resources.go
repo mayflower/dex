@@ -28,6 +28,9 @@ func toAPIResource(r storage.Resource) *api.Resource {
 			}
 			ag.TokenExchange = append(ag.TokenExchange, as)
 		}
+		for _, src := range g.IDJAG {
+			ag.IdJag = append(ag.IdJag, &api.IDJAGSource{Issuer: src.Issuer, Tenant: src.Tenant, Scopes: src.Scopes})
+		}
 		out.Grants = append(out.Grants, ag)
 	}
 	return out
@@ -62,6 +65,12 @@ func fromAPIResource(r *api.Resource) (storage.Resource, error) {
 				ss.ScopeMappings = append(ss.ScopeMappings, storage.TokenExchangeScopeMapping{Source: m.Source, Target: m.Target})
 			}
 			sg.TokenExchange = append(sg.TokenExchange, ss)
+		}
+		for _, src := range g.IdJag {
+			if src == nil {
+				return storage.Resource{}, status.Error(codes.InvalidArgument, "empty ID-JAG source")
+			}
+			sg.IDJAG = append(sg.IDJAG, storage.IDJAGSource{Issuer: src.Issuer, Tenant: src.Tenant, Scopes: src.Scopes})
 		}
 		out.Grants = append(out.Grants, sg)
 	}

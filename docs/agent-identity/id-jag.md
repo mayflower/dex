@@ -254,7 +254,7 @@ Subject tokens, issued ID-JAGs and client secrets are never logged
   check registrations at other authorization servers. The Resource AS
   authenticates the client that redeems the ID-JAG as that `client_id`
   (draft-06 §4.4.1), so keep the mapping one-to-one.
-- Dex as Resource AS, accepting ID-JAGs from other IdPs, is #10.
+- Dex as Resource AS, accepting ID-JAGs from other IdPs, is described in [id-jag-acceptance.md](id-jag-acceptance.md) (#10).
 - No SAML assertions as subject tokens, no external refresh tokens.
 - Sender-constrained ID-JAGs (DPoP, #13), RAR and step-up (#16, #17) are not
   implemented. A request with `authorization_details` or a `DPoP` header is

@@ -64,6 +64,17 @@ type exchangeSubject struct {
 	// provenance is recorded in the issued token: the Dex access tokens it
 	// derives from, which must stay active for it to stay active.
 	provenance []tokens.ExchangeProvenance
+	// assertion is the issuer partition the subject token rests on, carried
+	// into the issued token so controls on it keep applying.
+	assertion *tokens.AssertionProvenance
+}
+
+// partition is the subject's issuer and tenant, empty without an assertion.
+func (s *exchangeSubject) partition() (issuer, tenant string) {
+	if s.assertion == nil {
+		return "", ""
+	}
+	return s.assertion.Issuer, s.assertion.Tenant
 }
 
 // exchangeResource exchanges a subject token for an RFC 9068 access token for
@@ -128,7 +139,8 @@ func (g *tokenExchange) exchangeResource(ctx context.Context, req *Request, clie
 		return nil, oauth2.Errorf(oauth2.InvalidScope, http.StatusBadRequest, "Scope(s) %q exceed what the subject token permits for this resource.", exceeded)
 	}
 
-	if err := g.lifecycle.Authorize(ctx, lifecycle.Subject{ConnectorID: subject.connectorID, UserID: subject.userID, ClientID: client.ID}); err != nil {
+	issuer, tenant := subject.partition()
+	if err := g.lifecycle.Authorize(ctx, lifecycle.Subject{Issuer: issuer, Tenant: tenant, ConnectorID: subject.connectorID, UserID: subject.userID, ClientID: client.ID}); err != nil {
 		g.logger.InfoContext(ctx, "resource token exchange refused by authorization control", "client_id", client.ID, "err", err)
 		return nil, lifecycle.GrantError(err)
 	}
@@ -148,6 +160,7 @@ func (g *tokenExchange) exchangeResource(ctx context.Context, req *Request, clie
 		Lifetime:      lifetime,
 		AuthTime:      subject.authTime,
 		ExchangedFrom: subject.provenance,
+		Assertion:     subject.assertion,
 	}, audit.Principal{Subject: subject.userID, Connector: subject.connectorID})
 	if err != nil {
 		g.logger.ErrorContext(ctx, "failed to issue API access token", "err", err)
@@ -209,7 +222,7 @@ func (g *tokenExchange) accessTokenAuthority(ctx context.Context, req *Request, 
 		return nil, exchangeInvalid("The subject token descends from too many exchanges.")
 	}
 	for _, p := range sources {
-		if oerr := g.sourceActive(ctx, userID, connID, p); oerr != nil {
+		if oerr := g.sourceActive(ctx, claims.Assertion, userID, connID, p); oerr != nil {
 			return nil, oerr
 		}
 	}
@@ -229,7 +242,7 @@ func (g *tokenExchange) accessTokenAuthority(ctx context.Context, req *Request, 
 	return &exchangeSubject{
 		userID: userID, connectorID: connID, subject: claims.Subject,
 		ceiling: ceiling, notAfter: time.Unix(claims.Expiry, 0), authTime: authTime,
-		provenance: sources,
+		provenance: sources, assertion: claims.Assertion,
 	}, nil
 }
 
@@ -237,7 +250,7 @@ func (g *tokenExchange) accessTokenAuthority(ctx context.Context, req *Request, 
 // p.ClientID for p.Resource at p.IssuedAt, is still active as introspection
 // would report it: the resource and the client exist and no authorization
 // control retired it.
-func (g *tokenExchange) sourceActive(ctx context.Context, userID, connID string, p tokens.ExchangeProvenance) *oauth2.Error {
+func (g *tokenExchange) sourceActive(ctx context.Context, a *tokens.AssertionProvenance, userID, connID string, p tokens.ExchangeProvenance) *oauth2.Error {
 	inactive := exchangeInvalid("The subject token is no longer active.")
 	serverError := &oauth2.Error{Type: oauth2.ServerError, Status: http.StatusInternalServerError}
 	if _, err := g.storage.GetResource(ctx, p.Resource); err != nil {
@@ -259,7 +272,8 @@ func (g *tokenExchange) sourceActive(ctx context.Context, userID, connID string,
 			return serverError
 		}
 	}
-	if err := g.lifecycle.Active(ctx, lifecycle.Subject{ConnectorID: connID, UserID: userID, ClientID: p.ClientID}, time.Unix(p.IssuedAt, 0)); err != nil {
+	issuer, tenant := (&exchangeSubject{assertion: a}).partition()
+	if err := g.lifecycle.Active(ctx, lifecycle.Subject{Issuer: issuer, Tenant: tenant, ConnectorID: connID, UserID: userID, ClientID: p.ClientID}, time.Unix(p.IssuedAt, 0)); err != nil {
 		if errors.Is(err, lifecycle.ErrUnavailable) {
 			return lifecycle.GrantError(err)
 		}

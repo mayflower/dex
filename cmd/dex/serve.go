@@ -461,6 +461,10 @@ func runServe(options serveOptions) error {
 		}}
 		logger.Info("config client ID metadata documents enabled", "confidential_clients", len(m.ConfidentialClients))
 	}
+	if c.AssertionTrust != nil {
+		serverConfig.AssertionTrust = c.AssertionTrust
+		logger.Info("config assertion trust", "issuers", len(c.AssertionTrust.Issuers))
+	}
 	if c.OAuth2.TokenExchange.idJAGEnabled() {
 		serverConfig.IDJAG = &grants.IDJAGConfig{Policies: idJAGPolicies, KnownAudiences: knownAudiences}
 		if c.Expiry.IDJAGTokens != "" {

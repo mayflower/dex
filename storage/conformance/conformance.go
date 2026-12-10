@@ -1913,6 +1913,13 @@ func testResourceCRUD(t *testing.T, s storage.Storage) {
 					{ConnectorID: "corp", Audiences: []string{"gateway-upstream"}, Scopes: []string{"orders.read"}},
 				},
 			},
+			{
+				ClientID: "agent", GrantTypes: []string{storage.JWTBearerGrantType}, Scopes: []string{"orders.read", "orders.write"},
+				IDJAG: []storage.IDJAGSource{
+					{Issuer: "https://idp.example.com", Scopes: []string{"orders.read"}},
+					{Issuer: "https://tenants.example.com", Tenant: "acme", Scopes: []string{"orders.read", "orders.write"}},
+				},
+			},
 		},
 	}
 	require.NoError(t, r.Validate())

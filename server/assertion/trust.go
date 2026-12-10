@@ -116,9 +116,14 @@ type TrustedIssuer struct {
 	JWKS    json.RawMessage `json:"jwks,omitempty"`
 	JWKSURI string          `json:"jwksURI,omitempty"`
 	// Algorithms is the allowlist of asymmetric signature algorithms.
-	Algorithms     []string          `json:"algorithms"`
-	PrincipalKinds []PrincipalKind   `json:"principalKinds"`
-	Binding        *IdentityBinding  `json:"identityBinding,omitempty"`
+	Algorithms     []string         `json:"algorithms"`
+	PrincipalKinds []PrincipalKind  `json:"principalKinds"`
+	Binding        *IdentityBinding `json:"identityBinding,omitempty"`
+	// AudienceTenant is Dex's own tenant at this issuer, for an issuer that
+	// addresses Dex as one tenant of a multi-tenant authorization server
+	// (the ID-JAG aud_tenant claim). When set, ID-JAGs must carry it; when
+	// empty, ID-JAGs naming any recipient tenant are refused.
+	AudienceTenant string            `json:"audienceTenant,omitempty"`
 	MaxLifetime    string            `json:"maxLifetime,omitempty"`
 	maxLifetime    time.Duration     // parsed MaxLifetime
 	keys           signatureVerifier // built from JWKS or JWKSURI
@@ -230,6 +235,9 @@ func (s *Store) validate(ctx context.Context, e *TrustedIssuer) error {
 	}
 	if e.Tenant != nil && (e.Tenant.Claim == "" || e.Tenant.Value == "") {
 		return errors.New("tenant needs a claim and a value")
+	}
+	if e.AudienceTenant != "" && !slices.Contains(e.Profiles, ProfileIDJAG) {
+		return errors.New("audienceTenant applies only to the id_jag profile")
 	}
 	if e.Binding != nil {
 		if !slices.Contains(e.PrincipalKinds, KindHuman) {

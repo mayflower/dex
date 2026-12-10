@@ -6,10 +6,12 @@ Tracking: [mayflower/dex#1](https://github.com/mayflower/dex/issues/1) · Implem
 ID-JAGs and workload authorization grants (WAG) both arrive through the JWT
 bearer grant, but they establish different kinds of authority. `server/assertion`
 verifies such assertions against explicit trust and resolves the verified
-subject to a stable principal. The grant handlers that accept these profiles,
-and their discovery advertisement and configuration file section, arrive with
-#10 (ID-JAG acceptance) and #11 (WAG). Until then this is internal
-infrastructure and no new endpoint behaviour exists.
+subject to a stable principal. The configuration file section is
+`assertionTrust`. The ID-JAG profile is accepted by the JWT bearer grant
+([id-jag-acceptance.md](id-jag-acceptance.md), #10). The WAG profile has no
+grant handler yet (#11): until it does, Dex refuses to start with an entry
+trusted for `wag` (`unknown or disabled profile "wag"`). The WAG entry below
+shows the shape #11 will accept.
 
 ## Trust configuration
 

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/dexidp/dex/connector"
+	"github.com/dexidp/dex/server/assertion"
 	"github.com/dexidp/dex/server/audit"
 	"github.com/dexidp/dex/server/clientauth"
 	"github.com/dexidp/dex/server/clientlookup"
@@ -74,6 +75,9 @@ type Request struct {
 	// exchangeSubject is the verified Dex access token a resource token
 	// exchange presents, verified once while resolving the connector.
 	exchangeSubject *tokens.APIAccessTokenClaims
+	// assertion is the verified assertion of a JWT bearer request, verified
+	// once while resolving the connector.
+	assertion *assertion.Verified
 
 	// ClientAuth is the outcome of the shared client-authentication phase. It is
 	// the zero Result for a grant that does not authenticate the client.
@@ -244,6 +248,9 @@ type Handler struct {
 	// assertions call Consume on it after all validation and authorization
 	// succeeded and before issuing tokens.
 	Replay *replay.Guard
+	// Assertions is the trust store for external assertions. Non-nil enables
+	// the JWT bearer grant for the profiles it serves (ID-JAG).
+	Assertions *assertion.Store
 
 	grants map[string]Grant
 }
@@ -269,6 +276,11 @@ func (h *Handler) Mount(m router.Mux) {
 		&refresh{storage: h.Storage, issuer: h.Issuer, policy: h.RefreshPolicy, sessions: h.Sessions, sessionsEnabled: h.SessionsEnabled, now: h.Now, logger: h.Logger, lifecycle: h.Lifecycle},
 		&deviceCode{issuer: h.Issuer, storage: h.Storage, connectors: h.Connectors, now: h.Now, logger: h.Logger, lifecycle: h.Lifecycle},
 	)
+	if h.Assertions != nil {
+		h.register(h.SupportedGrantTypes,
+			&jwtBearer{store: h.Assertions, replay: h.Replay, storage: h.Storage, issuer: h.Issuer, lifecycle: h.Lifecycle, logger: h.Logger},
+		)
+	}
 	m.HandleCORS("/token", h.handleToken)
 }
 

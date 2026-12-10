@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 	"sync/atomic"
 	"time"
 
@@ -15,6 +16,7 @@ import (
 
 	"github.com/dexidp/dex/pkg/featureflags"
 	"github.com/dexidp/dex/pkg/httpclient"
+	"github.com/dexidp/dex/server/assertion"
 	"github.com/dexidp/dex/server/audit"
 	"github.com/dexidp/dex/server/authflow"
 	"github.com/dexidp/dex/server/backchannel"
@@ -74,6 +76,9 @@ type Server struct {
 	// replay is the replica-safe replay guard shared by the assertion and
 	// proof profiles. It is backed by the configured storage.
 	replay *replay.Guard
+	// assertions is the trust store for external assertions, nil when none
+	// is configured.
+	assertions *assertion.Store
 
 	// audit records authorization decisions. Shared with the gRPC API.
 	audit *audit.Emitter
@@ -136,6 +141,15 @@ func newServer(ctx context.Context, c Config) (*Server, error) {
 	}
 	s.audit = audit.New(s.logger, registerer(c.PrometheusRegistry), c.AuditPolicyRevision)
 	s.replay = replay.New(s.storage, s.logger, registerer(c.PrometheusRegistry), rc.now)
+	if c.AssertionTrust != nil {
+		specs := c.AssertionProfiles
+		if specs == nil {
+			specs = []assertion.ProfileSpec{assertion.IDJAGSpec}
+		}
+		if s.assertions, err = assertion.NewStore(ctx, *c.AssertionTrust, specs, s.replay, rc.now); err != nil {
+			return nil, fmt.Errorf("server: %w", err)
+		}
+	}
 	s.connectors = connectors.NewCache(s.storage, connectors.Resolver(s.storage, s.logger, ConnectorsConfig))
 	s.backchannel = &backchannel.Notifier{
 		Storage:   s.storage,
@@ -157,6 +171,7 @@ func newServer(ctx context.Context, c Config) (*Server, error) {
 		PKCEMethods:     c.PKCE.CodeChallengeMethodsSupported,
 		SessionsEnabled: c.SessionConfig != nil,
 		IDJAGEnabled:    c.IDJAG != nil,
+		IDJAGAccepted:   slices.Contains(rc.grantTypes, oauth2.GrantTypeJWTBearer),
 
 		ClientMetadataEnabled: c.ClientMetadata != nil,
 	}
@@ -363,6 +378,7 @@ func (s *Server) mount(routes router.Mux, c Config, rc resolvedConfig) {
 			IDJAG:               c.IDJAG,
 			IDJAGMetrics:        idJAGMetrics(c),
 			Replay:              s.replay,
+			Assertions:          s.assertions,
 		},
 		&userinfo.Handler{
 			Lifecycle: lc,

@@ -21,6 +21,7 @@ import (
 
 	"github.com/dexidp/dex/pkg/featureflags"
 	"github.com/dexidp/dex/server"
+	"github.com/dexidp/dex/server/assertion"
 	"github.com/dexidp/dex/server/connectors"
 	"github.com/dexidp/dex/server/oauth2"
 	"github.com/dexidp/dex/server/signer"
@@ -69,6 +70,12 @@ type Config struct {
 	// access tokens for. They are read-only; resources created through the
 	// gRPC API live in storage.
 	Resources []staticResource `json:"resources"`
+
+	// AssertionTrust lists the external issuers whose assertions Dex
+	// verifies (docs/agent-identity/assertion-trust.md). An issuer trusted
+	// for the id_jag profile enables redeeming ID-JAGs with the JWT bearer
+	// grant (docs/agent-identity/id-jag-acceptance.md).
+	AssertionTrust *assertion.Config `json:"assertionTrust"`
 
 	// If enabled, the server will maintain a list of passwords which can be used
 	// to identify a user.
@@ -287,6 +294,16 @@ func (c Config) storageResources() ([]storage.Resource, error) {
 		if err := r.Validate(); err != nil {
 			return nil, fmt.Errorf("resources: %w", err)
 		}
+		for _, g := range r.Grants {
+			for _, src := range g.IDJAG {
+				if !c.trustsIDJAG(src.Issuer, src.Tenant) {
+					if src.Tenant != "" {
+						return nil, fmt.Errorf("resources: resource %q: grant for client %q names idJAG issuer %q tenant %q, which assertionTrust does not trust for the id_jag profile with that tenant", r.ID, g.ClientID, src.Issuer, src.Tenant)
+					}
+					return nil, fmt.Errorf("resources: resource %q: grant for client %q names idJAG issuer %q, which assertionTrust does not trust for the id_jag profile", r.ID, g.ClientID, src.Issuer)
+				}
+			}
+		}
 		if seen[r.ID] {
 			return nil, fmt.Errorf("resources: duplicate resource %q", r.ID)
 		}
@@ -294,6 +311,24 @@ func (c Config) storageResources() ([]storage.Resource, error) {
 		resources = append(resources, r)
 	}
 	return resources, nil
+}
+
+// trustsIDJAG reports whether assertionTrust trusts issuer for ID-JAGs and,
+// for a tenant, has an entry scoped to that tenant: a source for a tenant
+// the trust does not partition could never match.
+func (c Config) trustsIDJAG(issuer, tenant string) bool {
+	if c.AssertionTrust == nil {
+		return false
+	}
+	for _, e := range c.AssertionTrust.Issuers {
+		if e.Issuer != issuer || !slices.Contains(e.Profiles, assertion.ProfileIDJAG) {
+			continue
+		}
+		if tenant == "" || e.Tenant != nil && e.Tenant.Value == tenant {
+			return true
+		}
+	}
+	return false
 }
 
 // idJAGPolicyOf returns the client's stored ID-JAG policy, if any.

@@ -124,6 +124,10 @@ type Event struct {
 	// (an ID-JAG).
 	Audience  string
 	Resources []string
+	// AssertionIssuer and AssertionTenant are the verified trust context of
+	// an external assertion the request presented.
+	AssertionIssuer string
+	AssertionTenant string
 
 	// Started is when the decision began. It is used for the duration metric
 	// and is optional.
@@ -248,6 +252,12 @@ func (e *Emitter) attrs(ctx context.Context, ev Event, op, action, outcome, reas
 	if ev.Resource != "" {
 		attrs = append(attrs, slog.String("resource", Clean(ev.Resource)))
 	}
+	if ev.AssertionIssuer != "" {
+		attrs = append(attrs, slog.String("assertion_issuer", Clean(ev.AssertionIssuer)))
+	}
+	if ev.AssertionTenant != "" {
+		attrs = append(attrs, slog.String("assertion_tenant", Clean(ev.AssertionTenant)))
+	}
 	if ev.Audience != "" {
 		attrs = append(attrs, slog.String("audience", Clean(ev.Audience)))
 	}
@@ -326,6 +336,14 @@ func WithEvent(ctx context.Context, ev *Event) context.Context {
 func RecordResource(ctx context.Context, resource string) {
 	if ev, ok := ctx.Value(eventKey{}).(*Event); ok && ev != nil {
 		ev.Resource = resource
+	}
+}
+
+// RecordAssertion records the verified issuer and tenant of an external
+// assertion.
+func RecordAssertion(ctx context.Context, issuer, tenant string) {
+	if ev, ok := ctx.Value(eventKey{}).(*Event); ok && ev != nil {
+		ev.AssertionIssuer, ev.AssertionTenant = issuer, tenant
 	}
 }
 

@@ -307,6 +307,7 @@ func newTestServer(t *testing.T, updateConfig func(c *Config)) (*httptest.Server
 			oauth2.GrantTypeTokenExchange,
 			oauth2.GrantTypeImplicit,
 			oauth2.GrantTypePassword,
+			oauth2.GrantTypeJWTBearer, // served only with assertion trust
 		}
 		if updateConfig != nil {
 			updateConfig(c)

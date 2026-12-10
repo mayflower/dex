@@ -33,6 +33,8 @@ type Handler struct {
 	PKCEMethods     []string
 	SessionsEnabled bool
 	IDJAGEnabled    bool
+	// IDJAGAccepted advertises redeeming ID-JAGs (the JWT bearer grant).
+	IDJAGAccepted bool
 	// ClientMetadataEnabled advertises Client ID Metadata Documents.
 	ClientMetadataEnabled bool
 
@@ -85,6 +87,10 @@ type Document struct {
 	// IdentityChainingTokenTypes advertises ID-JAG issuance
 	// (draft-ietf-oauth-identity-assertion-authz-grant §7.1).
 	IdentityChainingTokenTypes []string `json:"identity_chaining_requested_token_types_supported,omitempty"`
+	// AuthorizationGrantProfiles advertises accepting ID-JAGs
+	// (draft-ietf-oauth-identity-assertion-authz-grant §7.2). It names the
+	// profile only, never the trusted issuers.
+	AuthorizationGrantProfiles []string `json:"authorization_grant_profiles_supported,omitempty"`
 	// AuthorizationResponseIss advertises the iss parameter in every
 	// authorization response (RFC 9207 §3).
 	AuthorizationResponseIss bool `json:"authorization_response_iss_parameter_supported"`
@@ -272,6 +278,9 @@ func (h *Handler) construct(ctx context.Context) (Document, error) {
 
 	if h.IDJAGEnabled {
 		d.IdentityChainingTokenTypes = []string{oauth2.TokenTypeIDJAG}
+	}
+	if h.IDJAGAccepted {
+		d.AuthorizationGrantProfiles = []string{"urn:ietf:params:oauth:grant-profile:id-jag"}
 	}
 
 	return d, err

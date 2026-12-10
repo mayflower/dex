@@ -117,7 +117,10 @@ Each of its scopes yields the target scopes of its mapping; a scope without a
 mapping yields nothing, even when the target defines a scope of the same name.
 The subject's connector, taken from the token's `sub`, is resolved: the
 client's `allowedConnectors` and the connector's `grantTypes` apply, as for
-every exchange.
+every exchange. A token issued on an accepted ID-JAG for a federated
+principal ([id-jag-acceptance.md](id-jag-acceptance.md#principals)) has no
+connector; the exchanged token keeps its issuer partition, so `issuer`
+controls retire it too.
 
 **Identity evidence** (`connector_id`). The connector verifies the upstream
 token and reports its audience, authorized party (`azp`) and expiry. The

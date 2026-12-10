@@ -193,6 +193,27 @@ web:
 #             scopeMappings:
 #               - source: shop.orders
 #                 target: [orders.read]
+#       # An agent redeems ID-JAGs its users' enterprise IdP issued for Dex
+#       # (JWT bearer grant). The issuer must be trusted for id_jag in
+#       # assertionTrust below (docs/agent-identity/id-jag-acceptance.md).
+#       - clientID: crm-agent
+#         grantTypes: ["urn:ietf:params:oauth:grant-type:jwt-bearer"]
+#         scopes: [orders.read]
+#         idJAG:
+#           - issuer: https://idp.example.com
+#             scopes: [orders.read]
+
+# Issuers whose signed assertions Dex verifies (docs/agent-identity/assertion-trust.md).
+# Trust alone grants nothing: resources name the clients and scopes an
+# issuer's ID-JAGs may yield.
+# assertionTrust:
+#   issuers:
+#     - issuer: https://idp.example.com
+#       profiles: [id_jag]
+#       principalKinds: [human]
+#       algorithms: [RS256, ES256]
+#       jwksURI: https://idp.example.com/jwks
+#       maxLifetime: 10m
 
 # Static clients registered in Dex by default.
 #

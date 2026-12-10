@@ -16,6 +16,7 @@ import (
 	gosundheit "github.com/AppsFlyer/go-sundheit"
 	"github.com/prometheus/client_golang/prometheus"
 
+	"github.com/dexidp/dex/server/assertion"
 	"github.com/dexidp/dex/server/authflow"
 	"github.com/dexidp/dex/server/cimd"
 	"github.com/dexidp/dex/server/grants"
@@ -114,6 +115,14 @@ type Config struct {
 
 	// IDJAG enables issuing ID-JAGs through token exchange. Nil disables it.
 	IDJAG *grants.IDJAGConfig
+
+	// AssertionTrust lists the external issuers whose assertions Dex
+	// verifies. With an issuer trusted for the id_jag profile, the JWT bearer
+	// grant redeems ID-JAGs. Nil disables it.
+	AssertionTrust *assertion.Config
+	// AssertionProfiles are the profiles the trust store serves. Nil means
+	// the implemented ones (ID-JAG).
+	AssertionProfiles []assertion.ProfileSpec
 
 	// ClientKeysHTTPClient fetches the jwks_uri of private_key_jwt clients.
 	// Nil uses a client with a short timeout that does not follow redirects.
@@ -251,6 +260,20 @@ func normalizeConfig(c *Config) (resolvedConfig, error) {
 	}, nil
 }
 
+// idJAGAcceptance reports whether an issuer is trusted for ID-JAGs, which
+// enables the JWT bearer grant.
+func idJAGAcceptance(c *Config) bool {
+	if c.AssertionTrust == nil {
+		return false
+	}
+	for _, e := range c.AssertionTrust.Issuers {
+		if slices.Contains(e.Profiles, assertion.ProfileIDJAG) {
+			return true
+		}
+	}
+	return false
+}
+
 // supportedTypes resolves the response types the server accepts and the grant
 // types it advertises. A response type enabling the implicit flow adds the
 // implicit grant; AllowedGrantTypes, when set, narrows the result to it.
@@ -280,6 +303,9 @@ func supportedTypes(c *Config) (map[string]bool, []string, error) {
 
 	if c.PasswordConnector != "" {
 		allGrants[oauth2.GrantTypePassword] = true
+	}
+	if idJAGAcceptance(c) {
+		allGrants[oauth2.GrantTypeJWTBearer] = true
 	}
 
 	var grantTypes []string

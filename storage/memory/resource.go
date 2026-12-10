@@ -31,6 +31,14 @@ func copyResource(r storage.Resource) storage.Resource {
 			}
 			g.TokenExchange = sources
 		}
+		if g.IDJAG != nil {
+			sources := make([]storage.IDJAGSource, 0, len(g.IDJAG))
+			for _, src := range g.IDJAG {
+				src.Scopes = slices.Clone(src.Scopes)
+				sources = append(sources, src)
+			}
+			g.IDJAG = sources
+		}
 		grants = append(grants, g)
 	}
 	if r.Grants != nil {
