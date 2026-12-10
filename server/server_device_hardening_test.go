@@ -327,3 +327,26 @@ func TestDeviceGrantDisabled(t *testing.T) {
 	require.Equal(t, http.StatusBadRequest, status, body)
 	require.Equal(t, "unauthorized_client", body["error"])
 }
+
+// TestDeviceConsentDenied: the user refuses the device on the approval page.
+// Dex redirects the refusal to its own device callback (RFC 6749 §4.1.2.1),
+// which ends the authorization, and the device's next poll gets
+// access_denied (RFC 8628 §3.5) instead of waiting for the code to expire.
+func TestDeviceConsentDenied(t *testing.T) {
+	httpServer, s := newTestServer(t, func(c *Config) { c.Now = time.Now })
+	defer httpServer.Close()
+	issuer, hc := s.issuerURL.String(), httpServer.Client()
+	require.NoError(t, s.storage.CreateClient(t.Context(), storage.Client{ID: "tv", Public: true, RedirectURIs: []string{dexoauth2.DeviceCallbackURI}}))
+
+	code := startDevice(t, hc, issuer, url.Values{"client_id": {"tv"}, "scope": {"openid"}})
+	c, page, _ := approveDevice(t, hc.Transport, issuer, code.UserCode, "mock")
+	require.True(t, strings.HasSuffix(page.Request.URL.Path, "/approval"), "the approval page is shown, got %s", page.Request.URL)
+	resp, err := c.PostForm(page.Request.URL.String(), url.Values{"req": {page.Request.URL.Query().Get("req")}, "approval": {"rejected"}})
+	require.NoError(t, err)
+	resp.Body.Close()
+	require.True(t, strings.HasSuffix(resp.Request.URL.Path, dexoauth2.DeviceCallbackURI), "the refusal reaches the device callback, got %s", resp.Request.URL)
+
+	status, body := pollDevice(t, hc, issuer, code.DeviceCode, url.Values{"client_id": {"tv"}})
+	require.Equal(t, http.StatusBadRequest, status, body)
+	require.Equal(t, "access_denied", body["error"])
+}
