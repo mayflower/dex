@@ -444,6 +444,7 @@ func (s *Server) mount(routes router.Mux, c Config, rc resolvedConfig) {
 			GrantEnabled:     slices.Contains(rc.grantTypes, oauth2.GrantTypeDeviceCode),
 			Clients:          clients,
 			ClientAuth:       clientAuth,
+			Audit:            s.audit,
 			IssuerURL:        s.issuerURL,
 			Storage:          s.storage,
 			Templates:        s.templates,

@@ -39,6 +39,9 @@ const (
 	OpIntrospect Operation = "introspect" // the introspection endpoint decided a caller's request
 	OpLogout     Operation = "logout"     // an end user's session was terminated through logout
 	OpAdmin      Operation = "admin"      // the gRPC API changed configuration, sessions or grants
+	// OpDeviceAuthorization: the device authorization endpoint decided a
+	// client's request for a device code (RFC 8628 §3.1).
+	OpDeviceAuthorization Operation = "device_authorization"
 )
 
 // Outcome is the result of the decision.

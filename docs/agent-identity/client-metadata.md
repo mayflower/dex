@@ -164,7 +164,7 @@ Draft-03 §3, compared by simple string comparison and never normalized:
 | Path required and not `/`; no `.` or `..` segments (also percent-encoded) | §3 |
 | No userinfo, no fragment | §3 |
 | No query | Local (§3: clients SHOULD NOT use one) |
-| At most 2048 characters, printable ASCII only | Local |
+| At most 384 characters (the client ID columns of the MySQL backends), printable ASCII only | Local |
 | Not equal to Dex's issuer or the identifier of a server Dex trusts (below) | §10.1 |
 
 **Reserved identifiers** (§10.1). A client ID is refused, before anything is

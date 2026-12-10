@@ -25,7 +25,7 @@ group.
 | --- | --- |
 | `event_id` | Unique per event |
 | `request_id` | The server-generated request ID. It equals the `request_id` on every other log line of the same HTTP request or gRPC call. Incoming headers never set it. |
-| `operation` | `login`, `consent`, `authorize`, `token`, `introspect`, `logout`, `admin` |
+| `operation` | `login`, `consent`, `authorize`, `token`, `device_authorization`, `introspect`, `logout`, `admin` |
 | `action` | A bounded, server-defined refinement: the grant type, `approve`/`deny`, response types (`code`, `code+id_token`), `active`/`inactive`, `session_terminate`, or the gRPC method |
 | `outcome` | `success` or `failure` |
 | `reason` | Stable code: `ok`, an OAuth 2.0 error code (`invalid_client`, `invalid_grant`, `authorization_pending`, …), a gRPC code (`not_found`, `invalid_argument`, …) or one of `invalid_credentials`, `connector_error`, `not_in_required_groups`, `access_denied`, `already_exists`, `server_error`, `write_failed` |
@@ -68,6 +68,7 @@ with the `text` log format.
 | Authorization response | `authorize`, recorded once the code and/or tokens have been issued |
 | Token endpoint (all grants) | One `token` event per request, written after the response is final. Success means the token response was written; failures carry the OAuth error code. Device polling retries appear as `authorization_pending`/`slow_down`; every poll carries the polling client, a release the device code's resource ([device-flow.md](device-flow.md#audit)). A resource token exchange records the resource and the granted scopes; a delegated exchange also the agent (`actor`, with its issuer as `assertion_issuer`) and the `delegation` reference; subject and actor tokens are never recorded ([token-exchange.md](token-exchange.md#audit), [delegation.md](delegation.md#audit)). An ID-JAG issuance records the target `audience` and the requested `resources`; subject tokens and ID-JAGs are never recorded ([id-jag.md](id-jag.md#audit)). An ID-JAG redemption records the verified `assertion_issuer`/`assertion_tenant`, the resource and the granted scopes; the assertion is never recorded ([id-jag-acceptance.md](id-jag-acceptance.md#audit)). A refused refresh that presented a replaced refresh token, or a replayed authorization code, records the principal of the grant it revoked ([resources.md](resources.md#rotation-and-reuse)). |
 | Introspection | `introspect` with `active`/`inactive`, `invalid_client` or `unauthorized_client` |
+| Device authorization (`/device/code`) | `device_authorization` with the authenticated client, or `invalid_client`, `unauthorized_client`, `invalid_scope`, `invalid_target` and the attempted `client_id` |
 | RP-initiated logout | `logout` `session_terminate` |
 | gRPC API | `admin` for every state-changing method (client, connector, password, identity and MFA changes, refresh and consent revocation, session termination). `Get*`, `List*` and `VerifyPassword` are not recorded. |
 

@@ -49,8 +49,11 @@ const (
 	ReasonReservedCheck         = "reserved_client_id_check_failed"
 )
 
-// MaxIdentifierLength bounds a client identifier URL (local limit).
-const MaxIdentifierLength = 2048
+// MaxIdentifierLength bounds a client identifier URL (local limit). The
+// identifier is stored as the client ID of auth requests, codes and refresh
+// tokens, which MySQL holds in varchar(384) columns (storage/sql, ent), so a
+// longer one could not be stored there.
+const MaxIdentifierLength = 384
 
 func terminal(reason string, err error) *clientlookup.Error {
 	return &clientlookup.Error{Kind: clientlookup.Terminal, Reason: reason, Err: err}

@@ -20,6 +20,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/dexidp/dex/server/audit"
 	"github.com/dexidp/dex/server/clientauth"
 	"github.com/dexidp/dex/server/clientlookup"
 	"github.com/dexidp/dex/server/oauth2"
@@ -54,7 +55,10 @@ type DeviceCodeResponse struct {
 // client credential and no token is stored.
 type Handler struct {
 	// ClientAuth authenticates clients. Nil supports only the secret methods.
-	ClientAuth       *clientauth.Authenticator
+	ClientAuth *clientauth.Authenticator
+	// Audit records the device authorization endpoint's decisions. Nil
+	// records nothing.
+	Audit            *audit.Emitter
 	IssuerURL        oauth2.IssuerURL
 	Storage          storage.Storage
 	Templates        *templates.Templates
@@ -312,7 +316,14 @@ func (h *Handler) createDeviceAuthorization(ctx context.Context, req deviceCodeR
 }
 
 func (h *Handler) handleDeviceCode(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	// The decision is audited like the token endpoint's: the client that
+	// authenticated, or the client_id a refused request named.
+	ev := audit.Event{Operation: audit.OpDeviceAuthorization, Outcome: audit.Failure, Started: time.Now()}
+	defer func() { h.Audit.Emit(ctx, ev) }()
+
 	if r.Method != http.MethodPost {
+		ev.Reason = oauth2.InvalidRequest
 		w.Header().Set("Allow", http.MethodPost)
 		h.writeError(w, oauth2.InvalidRequest, "The device authorization endpoint accepts only POST.", http.StatusMethodNotAllowed)
 		return
@@ -320,6 +331,8 @@ func (h *Handler) handleDeviceCode(w http.ResponseWriter, r *http.Request) {
 
 	req, ferr := h.parseDeviceCodeRequest(r)
 	if ferr != nil {
+		ev.Reason = ferr.code
+		ev.AttemptedClientID = clientauth.AttemptedClientID(r, r.PostForm)
 		addBasicChallenge(w, r, ferr)
 		h.writeFlowError(r, w, ferr)
 		return
@@ -345,7 +358,14 @@ func (h *Handler) handleDeviceCode(w http.ResponseWriter, r *http.Request) {
 	if oerr == nil {
 		oerr = res.Finalize(r.Context())
 	}
+	if res.Client.ID != "" {
+		ev.Client = res.AuditClient()
+	}
 	if oerr != nil {
+		ev.Reason = oerr.Type
+		if ev.Client == nil {
+			ev.AttemptedClientID = clientauth.AttemptedClientID(r, r.PostForm)
+		}
 		ferr := oauth2FlowError(oerr)
 		addBasicChallenge(w, r, ferr)
 		h.writeFlowError(r, w, ferr)
@@ -354,10 +374,13 @@ func (h *Handler) handleDeviceCode(w http.ResponseWriter, r *http.Request) {
 
 	resp, ferr := h.createDeviceAuthorization(r.Context(), req, res.Binding())
 	if ferr != nil {
+		ev.Reason = ferr.code
 		h.writeFlowError(r, w, ferr)
 		return
 	}
 
+	ev.Outcome, ev.Reason = audit.Success, audit.ReasonOK
+	ev.Resource = req.resource
 	writeDeviceCodeResponse(w, resp)
 }
 

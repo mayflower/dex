@@ -304,6 +304,36 @@ func TestAuditIntrospection(t *testing.T) {
 	require.NotContains(t, log.raw(), "rs-secret")
 }
 
+// TestAuditDeviceAuthorization: the device authorization endpoint records
+// its decisions, failed client authentication included (#14).
+func TestAuditDeviceAuthorization(t *testing.T) {
+	ctx := t.Context()
+	log := &auditLog{}
+	httpServer, s := newTestServer(t, auditConfig(log, nil))
+	defer httpServer.Close()
+	require.NoError(t, s.storage.CreateClient(ctx, storage.Client{ID: "tv", Secret: "tv-secret", RedirectURIs: []string{"/device/callback"}}))
+
+	deviceCode := func(id, secret string) int {
+		req := httptest.NewRequest(http.MethodPost, "/device/code", strings.NewReader(url.Values{"scope": {"openid"}}.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		req.SetBasicAuth(id, secret)
+		rr := httptest.NewRecorder()
+		s.ServeHTTP(rr, req)
+		return rr.Code
+	}
+	require.Equal(t, http.StatusOK, deviceCode("tv", "tv-secret"))
+	require.Equal(t, http.StatusUnauthorized, deviceCode("tv", "bad"))
+
+	events := log.only(t, "device_authorization")
+	require.Len(t, events, 2)
+	require.Equal(t, "success", events[0]["outcome"])
+	require.Equal(t, map[string]any{"id": "tv", "authenticated": true, "auth_method": "client_secret_basic"}, events[0]["client"])
+	require.Equal(t, "failure", events[1]["outcome"])
+	require.Equal(t, "invalid_client", events[1]["reason"])
+	require.Equal(t, "tv", events[1]["attempted_client_id"])
+	require.NotContains(t, events[1], "client")
+}
+
 func TestAuditLogout(t *testing.T) {
 	ctx := t.Context()
 	log := &auditLog{}
