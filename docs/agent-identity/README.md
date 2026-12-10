@@ -49,6 +49,18 @@ one is recorded, provider behavior counts as covered by fixtures only.
 Protecting the introspection endpoint is an intentional compatibility
 change. See the [upgrade steps](introspection.md#upgrade-steps).
 
+A standards audit against the pinned texts
+([#26](https://github.com/mayflower/dex/issues/26)) also changed behavior
+Dex inherited from upstream, to conform: `id_token_hint` is enforced on
+every request, `prompt=none` never shows a page, a denied consent redirects
+`access_denied` to the client, repeated or empty request parameters follow
+RFC 6749 §3.1, `invalid_client` after Basic is `401` with a challenge, the
+password grant answers wrong credentials with `invalid_grant`, the identity
+token exchange returns RFC 8693 error codes and `token_type: N_A` for ID
+tokens, authorization codes live 10 minutes, a replayed code revokes the
+refresh token issued from it, and public clients' refresh tokens always
+rotate. `reuseInterval` defaults to `3s`. Each document states the details.
+
 Dex signs every ID token with its signer's single key and algorithm. With an
 ES256 signer (`signer.config.algorithm: ES256`, or a Vault EC key), RS256 is
 missing from `id_token_signing_alg_values_supported`, which OIDC Discovery
