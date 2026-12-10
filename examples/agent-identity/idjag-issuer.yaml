@@ -35,3 +35,9 @@ staticClients:
             clientID: agent-at-tasks
             resources: [https://tasks.example.com/api]
             scopes: [tasks.read]
+            # The agent may ask for actions on one task (RFC 9396 authorization
+            # details, docs/agent-identity/rar.md); the tasks authorization
+            # server enforces them under its own contract.
+            authorizationDetailTypes:
+              - type: https://tasks.example.com/task
+                actions: [read, update]

@@ -29,6 +29,9 @@
       {{ range $scope := .Scopes }}
       <li>{{ $scope }}</li>
       {{ end }}
+      {{ range $d := .Details }}
+      <li data-authorization-detail="{{ $d.Identifier }}">{{ range $i, $a := $d.Actions }}{{ if $i }}, {{ end }}{{ $a }}{{ end }} on {{ $d.Type }} &ldquo;{{ $d.Identifier }}&rdquo; only</li>
+      {{ end }}
       {{ if .Offline }}
       <li data-offline-access>Keep this access while you are not signed in</li>
       {{ end }}

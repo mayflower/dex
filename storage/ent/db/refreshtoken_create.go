@@ -178,6 +178,12 @@ func (_c *RefreshTokenCreate) SetNillableDpopJkt(v *string) *RefreshTokenCreate 
 	return _c
 }
 
+// SetAuthorizationDetails sets the "authorization_details" field.
+func (_c *RefreshTokenCreate) SetAuthorizationDetails(v []byte) *RefreshTokenCreate {
+	_c.mutation.SetAuthorizationDetails(v)
+	return _c
+}
+
 // SetCreatedAt sets the "created_at" field.
 func (_c *RefreshTokenCreate) SetCreatedAt(v time.Time) *RefreshTokenCreate {
 	_c.mutation.SetCreatedAt(v)
@@ -457,6 +463,10 @@ func (_c *RefreshTokenCreate) createSpec() (*RefreshToken, *sqlgraph.CreateSpec)
 	if value, ok := _c.mutation.DpopJkt(); ok {
 		_spec.SetField(refreshtoken.FieldDpopJkt, field.TypeString, value)
 		_node.DpopJkt = value
+	}
+	if value, ok := _c.mutation.AuthorizationDetails(); ok {
+		_spec.SetField(refreshtoken.FieldAuthorizationDetails, field.TypeBytes, value)
+		_node.AuthorizationDetails = value
 	}
 	if value, ok := _c.mutation.CreatedAt(); ok {
 		_spec.SetField(refreshtoken.FieldCreatedAt, field.TypeTime, value)

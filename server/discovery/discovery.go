@@ -45,6 +45,9 @@ type Handler struct {
 	DPoP *dpop.Verifier
 	// ClientMetadataEnabled advertises Client ID Metadata Documents.
 	ClientMetadataEnabled bool
+	// Storage, when set, is read for the RFC 9396 authorization details
+	// types the registered resources accept, which change with them.
+	Storage storage.Storage
 
 	// Now is the clock, for tests. Defaults to time.Now.
 	Now func() time.Time
@@ -53,6 +56,8 @@ type Handler struct {
 	// signing algorithm has been resolved, so a failed lookup is retried by the
 	// next request instead of being served for the life of the process.
 	doc atomic.Pointer[[]byte]
+	// base is the cached document doc was marshaled from.
+	base atomic.Pointer[Document]
 }
 
 // renderError renders a user-facing HTML error page.
@@ -107,6 +112,10 @@ type Document struct {
 	// ClientIDMetadataDocument advertises Client ID Metadata Documents
 	// (draft-ietf-oauth-client-id-metadata-document-03 §5).
 	ClientIDMetadataDocument bool `json:"client_id_metadata_document_supported,omitempty"`
+	// AuthorizationDetailsTypes are the RFC 9396 authorization details
+	// types the registered resources accept (RFC 9396 §10), read per
+	// request; absent when no resource accepts any.
+	AuthorizationDetailsTypes []string `json:"authorization_details_types_supported,omitempty"`
 }
 
 // Keys serves the JSON Web Key Set.
@@ -202,20 +211,55 @@ func (h *Handler) serveDocument(w http.ResponseWriter, r *http.Request) {
 // fallback when the signing algorithm cannot be determined, so clients do not
 // cache a wrong algorithm on their side.
 func (h *Handler) document(ctx context.Context) ([]byte, error) {
-	if data := h.doc.Load(); data != nil {
+	data, base := h.doc.Load(), h.base.Load()
+	if data == nil || base == nil {
+		doc, err := h.construct(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("get signing algorithm: %v", err)
+		}
+		b, err := json.MarshalIndent(doc, "", "  ")
+		if err != nil {
+			return nil, fmt.Errorf("marshal discovery document: %v", err)
+		}
+		h.base.Store(&doc)
+		h.doc.Store(&b)
+		data, base = &b, &doc
+	}
+	types := h.detailTypes(ctx)
+	if len(types) == 0 {
 		return *data, nil
 	}
-
-	doc, err := h.construct(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("get signing algorithm: %v", err)
-	}
-	data, err := json.MarshalIndent(doc, "", "  ")
+	doc := *base
+	doc.AuthorizationDetailsTypes = types
+	b, err := json.MarshalIndent(doc, "", "  ")
 	if err != nil {
 		return nil, fmt.Errorf("marshal discovery document: %v", err)
 	}
-	h.doc.Store(&data)
-	return data, nil
+	return b, nil
+}
+
+// detailTypes lists the authorization details types of the registered
+// resources. A storage failure omits them: discovery stays available and
+// advertises nothing it cannot confirm.
+func (h *Handler) detailTypes(ctx context.Context) []string {
+	if h.Storage == nil {
+		return nil
+	}
+	all, err := h.Storage.ListResources(ctx)
+	if err != nil {
+		h.Logger.ErrorContext(ctx, "failed to list resources for discovery", "err", err)
+		return nil
+	}
+	var types []string
+	for _, r := range all {
+		for _, t := range r.AuthorizationDetailTypes {
+			if !slices.Contains(types, t.Type) {
+				types = append(types, t.Type)
+			}
+		}
+	}
+	sort.Strings(types)
+	return types
 }
 
 // Construct builds the discovery document from the current configuration. If

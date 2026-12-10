@@ -36,6 +36,14 @@ resources:
   - id: https://tasks.example.com/api
     name: Tasks API
     scopes: [tasks.read, tasks.write]
+    # A user may let the assistant act on one task instead of all of them
+    # (RFC 9396 authorization details, docs/agent-identity/rar.md). Each
+    # such request is shown for approval, even with skipApprovalScreen.
+    authorizationDetailTypes:
+      - type: https://tasks.example.com/task
+        description: Task
+        scope: tasks.write
+        actions: [read, update, close]
     grants:
       # The application: its users sign in for API access, and it exchanges
       # a user's token, with an agent's WAG, for a delegated token.

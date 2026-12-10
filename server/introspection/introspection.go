@@ -20,6 +20,7 @@ import (
 	"github.com/dexidp/dex/server/internal"
 	"github.com/dexidp/dex/server/lifecycle"
 	"github.com/dexidp/dex/server/oauth2"
+	"github.com/dexidp/dex/server/rar"
 	"github.com/dexidp/dex/server/router"
 	"github.com/dexidp/dex/server/session"
 	"github.com/dexidp/dex/server/signer"
@@ -112,6 +113,12 @@ type Introspection struct {
 	// Actor is the current actor of a delegated token and, nested, its
 	// prior actors (RFC 8693 §4.1).
 	Actor *tokens.Actor `json:"act,omitempty"`
+
+	// AuthorizationDetails are the RFC 9396 authorization details the token
+	// grants (RFC 9396 §9.2), or, for a resource-bound refresh token, the
+	// approved ones. They all name the token's own resource, so a caller
+	// that may see the token sees no other resource's details.
+	AuthorizationDetails []storage.AuthorizationDetail `json:"authorization_details,omitempty"`
 
 	// resource is the governed resource of a resource-bound access token,
 	// empty for other tokens. Visibility reads it; it is not serialized
@@ -331,6 +338,13 @@ func (h *Handler) introspectRefreshToken(ctx context.Context, token string) (*In
 		expiry = refresh.CreatedAt.Add(lifetime).Unix()
 	}
 
+	// A refresh token whose stored details cannot be read grants nothing
+	// (rar.Intact); it is not reported with a damaged ceiling.
+	if !rar.Intact(refresh.AuthorizationDetails) {
+		h.Logger.ErrorContext(ctx, "introspection: stored authorization details are unreadable", "client_id", refresh.ClientID)
+		return nil, newIntrospectInactiveTokenError()
+	}
+
 	// A resource-bound refresh token reports its stored authorization: the
 	// resource and the approved scopes, the ceiling of every refresh.
 	var scope string
@@ -344,11 +358,13 @@ func (h *Handler) introspectRefreshToken(ctx context.Context, token string) (*In
 		Resource:     refresh.Resource,
 		Confirmation: tokens.ConfirmationFor(refresh.DPoPJKT),
 		Scope:        scope,
-		IssuedAt:     refresh.CreatedAt.Unix(),
-		NotBefore:    refresh.CreatedAt.Unix(),
-		Expiry:       expiry,
-		Subject:      subjectString,
-		Username:     refresh.Claims.PreferredUsername,
+
+		AuthorizationDetails: refresh.AuthorizationDetails,
+		IssuedAt:             refresh.CreatedAt.Unix(),
+		NotBefore:            refresh.CreatedAt.Unix(),
+		Expiry:               expiry,
+		Subject:              subjectString,
+		Username:             refresh.Claims.PreferredUsername,
 		// Refresh-token introspection does not resolve scopes, so the audience is
 		// the token's own client only.
 		Audience: tokens.GetAudience(refresh.ClientID, nil),
@@ -468,9 +484,11 @@ func (h *Handler) introspectAPIAccessToken(ctx context.Context, token string) (*
 		TokenType:    tokens.TokenTypeFor(claims.JKT()),
 		TokenUse:     "access_token",
 		Confirmation: claims.Confirmation,
-		Assertion:    claims.Assertion,
-		Actor:        claims.Actor,
-		resource:     claims.Audience,
+
+		AuthorizationDetails: claims.AuthorizationDetails,
+		Assertion:            claims.Assertion,
+		Actor:                claims.Actor,
+		resource:             claims.Audience,
 	}, true, nil
 }
 

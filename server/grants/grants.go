@@ -20,6 +20,7 @@ import (
 	"github.com/dexidp/dex/server/internal"
 	"github.com/dexidp/dex/server/lifecycle"
 	"github.com/dexidp/dex/server/oauth2"
+	"github.com/dexidp/dex/server/rar"
 	"github.com/dexidp/dex/server/replay"
 	"github.com/dexidp/dex/server/router"
 	"github.com/dexidp/dex/server/session"
@@ -63,10 +64,15 @@ type Request struct {
 	ActorToken         string
 	ActorTokenType     string
 
-	// AuthorizationDetails marks a RAR request (RFC 9396), a constraint no
-	// grant implements yet: a grant that cannot honor it refuses the request
-	// rather than issue an unconstrained grant.
+	// AuthorizationDetails marks a RAR request (RFC 9396). Only a grant
+	// that honors it (DetailsGrant) is given the parsed Details; any other
+	// grant refuses the request rather than issue an unconstrained grant.
 	AuthorizationDetails bool
+	// Details are the request's parsed authorization details, set by the
+	// shared phase for a DetailsGrant. They are checked for syntax only: the
+	// grant validates them against the resource's contract.
+	Details    []storage.AuthorizationDetail
+	rawDetails []string
 
 	// dpopProofs are the request's DPoP header values.
 	dpopProofs []string
@@ -127,6 +133,7 @@ func parseRequest(r *http.Request) (*Request, *oauth2.Error) {
 		ActorToken:           r.PostFormValue("actor_token"),
 		ActorTokenType:       r.PostFormValue("actor_token_type"),
 		AuthorizationDetails: r.PostForm.Has("authorization_details"),
+		rawDetails:           r.PostForm["authorization_details"],
 		dpopProofs:           r.Header.Values(dpop.HeaderName),
 	}
 
@@ -220,6 +227,16 @@ type BoundAssertionGrant interface {
 type ProfileGrant interface {
 	Grant
 	SelectProfile(req *Request) (ClientAuthPolicy, *oauth2.Error)
+}
+
+// DetailsGrant is a grant that honors RFC 9396 authorization details. The
+// endpoint parses a request's authorization_details for it before anything
+// is authorized. A request with authorization_details for any other grant is
+// refused: serving it without them would issue a broader grant than the one
+// requested. A DetailsGrant refuses details on the paths it cannot honor.
+type DetailsGrant interface {
+	Grant
+	HonorsAuthorizationDetails()
 }
 
 // DPoPMode is how a grant treats DPoP proofs (RFC 9449) for a request.
@@ -483,6 +500,11 @@ func (h *Handler) dispatch(w http.ResponseWriter, r *http.Request, grantType str
 		return fail(oerr)
 	}
 
+	// 1c. Parse authorization details for a grant that honors them.
+	if oerr := parseDetails(ctx, grant, req); oerr != nil {
+		return fail(oerr)
+	}
+
 	// 2. Authorize the requested resource (RFC 8707) and its scopes, or
 	// validate the ordinary scopes.
 	if handled, oerr := h.authorizeResource(ctx, grant, req, client, ev); oerr != nil {
@@ -552,6 +574,39 @@ func (h *Handler) dispatch(w http.ResponseWriter, r *http.Request, grantType str
 	}
 	ev.Outcome, ev.Reason = audit.Success, audit.ReasonOK
 	return true
+}
+
+// parseDetails parses the request's authorization_details (RFC 9396) for a
+// grant that honors them and refuses them for any other.
+func parseDetails(ctx context.Context, grant Grant, req *Request) *oauth2.Error {
+	if !req.AuthorizationDetails {
+		return nil
+	}
+	if _, ok := grant.(DetailsGrant); !ok {
+		return &oauth2.Error{Type: oauth2.InvalidRequest, Description: "authorization_details is not supported for this grant type.", Status: http.StatusBadRequest}
+	}
+	switch {
+	case len(req.rawDetails) > 1:
+		return rar.Invalid("authorization_details must be sent once.")
+	case len(req.rawDetails) == 0 || req.rawDetails[0] == "":
+		return rar.Invalid("authorization_details is empty.")
+	}
+	details, oerr := rar.Parse(req.rawDetails[0])
+	if oerr != nil {
+		return oerr
+	}
+	req.Details = details
+	audit.RecordDetailTypes(ctx, storage.DetailTypes(details))
+	return nil
+}
+
+// refuseDetails refuses authorization details on a path of a DetailsGrant
+// that cannot honor them.
+func refuseDetails(req *Request, desc string) *oauth2.Error {
+	if !req.AuthorizationDetails {
+		return nil
+	}
+	return rar.Invalid("%s", desc)
 }
 
 // errorReason maps an error to its stable audit reason: the OAuth 2.0 error

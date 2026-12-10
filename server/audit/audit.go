@@ -119,6 +119,12 @@ type Event struct {
 	// apart.
 	RequestedScopes []string
 	GrantedScopes   []string
+	// RequestedDetailTypes and GrantedDetailTypes are the types of the
+	// requested and granted RFC 9396 authorization details. Their object
+	// identifiers and actions are never recorded: they may name task or
+	// business data.
+	RequestedDetailTypes []string
+	GrantedDetailTypes   []string
 	// Resource is the RFC 8707 resource indicator the decision concerns. It is
 	// recorded only once it is a syntactically valid resource identifier.
 	Resource string
@@ -259,6 +265,12 @@ func (e *Emitter) attrs(ctx context.Context, ev Event, op, action, outcome, reas
 	if ev.GrantedScopes != nil {
 		attrs = append(attrs, slog.Any("granted_scopes", cleanList(ev.GrantedScopes)))
 	}
+	if ev.RequestedDetailTypes != nil {
+		attrs = append(attrs, slog.Any("requested_authorization_details", cleanList(ev.RequestedDetailTypes)))
+	}
+	if ev.GrantedDetailTypes != nil {
+		attrs = append(attrs, slog.Any("granted_authorization_details", cleanList(ev.GrantedDetailTypes)))
+	}
 	if ev.Resource != "" {
 		attrs = append(attrs, slog.String("resource", Clean(ev.Resource)))
 	}
@@ -349,6 +361,21 @@ func WithEvent(ctx context.Context, ev *Event) context.Context {
 func RecordResource(ctx context.Context, resource string) {
 	if ev, ok := ctx.Value(eventKey{}).(*Event); ok && ev != nil {
 		ev.Resource = resource
+	}
+}
+
+// RecordDetailTypes records the types of a request's authorization details.
+func RecordDetailTypes(ctx context.Context, types []string) {
+	if ev, ok := ctx.Value(eventKey{}).(*Event); ok && ev != nil {
+		ev.RequestedDetailTypes = append([]string{}, types...)
+	}
+}
+
+// RecordGrantedDetailTypes records the types of the authorization details
+// an issuance granted.
+func RecordGrantedDetailTypes(ctx context.Context, types []string) {
+	if ev, ok := ctx.Value(eventKey{}).(*Event); ok && ev != nil && len(types) > 0 {
+		ev.GrantedDetailTypes = append([]string{}, types...)
 	}
 }
 

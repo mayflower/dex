@@ -27,3 +27,4 @@ and authorization server. The plan and its work packages are tracked in
 | DPoP-bound ID-JAGs and the JWT-DPoP grant | [#24](https://github.com/mayflower/dex/issues/24) | [id-jag-dpop.md](id-jag-dpop.md) |
 | Workload authorization grants (WAG) from local and remote agent platforms | [#11](https://github.com/mayflower/dex/issues/11) | [wag.md](wag.md) |
 | User-to-agent delegation with verified actors across exchanges | [#12](https://github.com/mayflower/dex/issues/12) | [delegation.md](delegation.md) |
+| Rich Authorization Requests (RFC 9396) for object/action permissions | [#16](https://github.com/mayflower/dex/issues/16) | [rar.md](rar.md) |

@@ -271,10 +271,14 @@ func toAPIAuthorization(a *storage.ClientAuthorization) *api.ClientAuthorization
 	if p := a.IDJAG; p != nil {
 		out.IdJag = &api.IDJAGPolicy{RefreshTokenSubjects: p.RefreshTokenSubjects}
 		for _, t := range p.Targets {
-			out.IdJag.Targets = append(out.IdJag.Targets, &api.IDJAGTarget{
+			at := &api.IDJAGTarget{
 				Audience: t.Audience, ClientId: t.ClientID, AudienceTenant: t.AudienceTenant,
 				Resources: t.Resources, Scopes: t.Scopes, Claims: t.Claims, Dpop: t.DPoP,
-			})
+			}
+			for _, dt := range t.AuthorizationDetailTypes {
+				at.AuthorizationDetailTypes = append(at.AuthorizationDetailTypes, &api.IDJAGDetailType{Type: dt.Type, Actions: dt.Actions})
+			}
+			out.IdJag.Targets = append(out.IdJag.Targets, at)
 		}
 	}
 	if p := a.DPoP; p != nil {
@@ -303,10 +307,18 @@ func fromAPIAuthorization(a *api.ClientAuthorization) *storage.ClientAuthorizati
 				// Validation rejects the resulting empty audience.
 				t = &api.IDJAGTarget{}
 			}
-			out.IDJAG.Targets = append(out.IDJAG.Targets, storage.IDJAGTarget{
+			st := storage.IDJAGTarget{
 				Audience: t.Audience, ClientID: t.ClientId, AudienceTenant: t.AudienceTenant,
 				Resources: t.Resources, Scopes: t.Scopes, Claims: t.Claims, DPoP: t.Dpop,
-			})
+			}
+			for _, dt := range t.AuthorizationDetailTypes {
+				if dt == nil {
+					// Validation rejects the resulting empty type.
+					dt = &api.IDJAGDetailType{}
+				}
+				st.AuthorizationDetailTypes = append(st.AuthorizationDetailTypes, storage.IDJAGDetailType{Type: dt.Type, Actions: dt.Actions})
+			}
+			out.IDJAG.Targets = append(out.IDJAG.Targets, st)
 		}
 	}
 	if p := a.Dpop; p != nil {

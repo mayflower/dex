@@ -497,12 +497,13 @@ type AuthRequest struct {
 
 	WebAuthnSessionData []byte `json:"webauthn_session_data,omitempty"`
 
-	Prompt       string    `json:"prompt,omitempty"`
-	MaxAge       int       `json:"maxAge"`
-	AuthTime     time.Time `json:"authTime,omitempty"`
-	Resource     string    `json:"resource,omitempty"`
-	ClientSource string    `json:"clientSource,omitempty"`
-	DPoPJKT      string    `json:"dpopJKT,omitempty"`
+	Prompt               string                        `json:"prompt,omitempty"`
+	MaxAge               int                           `json:"maxAge"`
+	AuthTime             time.Time                     `json:"authTime,omitempty"`
+	Resource             string                        `json:"resource,omitempty"`
+	ClientSource         string                        `json:"clientSource,omitempty"`
+	DPoPJKT              string                        `json:"dpopJKT,omitempty"`
+	AuthorizationDetails []storage.AuthorizationDetail `json:"authorizationDetails,omitempty"`
 }
 
 // AuthRequestList is a list of AuthRequests.
@@ -531,15 +532,16 @@ func toStorageAuthRequest(req AuthRequest) storage.AuthRequest {
 			CodeChallenge:       req.CodeChallenge,
 			CodeChallengeMethod: req.CodeChallengeMethod,
 		},
-		HMACKey:             req.HMACKey,
-		MFAValidated:        req.MFAValidated,
-		WebAuthnSessionData: req.WebAuthnSessionData,
-		Prompt:              req.Prompt,
-		MaxAge:              req.MaxAge,
-		AuthTime:            req.AuthTime,
-		Resource:            req.Resource,
-		ClientSource:        req.ClientSource,
-		DPoPJKT:             req.DPoPJKT,
+		HMACKey:              req.HMACKey,
+		MFAValidated:         req.MFAValidated,
+		WebAuthnSessionData:  req.WebAuthnSessionData,
+		Prompt:               req.Prompt,
+		MaxAge:               req.MaxAge,
+		AuthTime:             req.AuthTime,
+		Resource:             req.Resource,
+		ClientSource:         req.ClientSource,
+		DPoPJKT:              req.DPoPJKT,
+		AuthorizationDetails: req.AuthorizationDetails,
 	}
 	return a
 }
@@ -554,29 +556,30 @@ func (cli *client) fromStorageAuthRequest(a storage.AuthRequest) AuthRequest {
 			Name:      a.ID,
 			Namespace: cli.namespace,
 		},
-		ClientID:            a.ClientID,
-		ResponseTypes:       a.ResponseTypes,
-		Scopes:              a.Scopes,
-		RedirectURI:         a.RedirectURI,
-		Nonce:               a.Nonce,
-		State:               a.State,
-		LoggedIn:            a.LoggedIn,
-		ForceApprovalPrompt: a.ForceApprovalPrompt,
-		ConnectorID:         a.ConnectorID,
-		ConnectorData:       a.ConnectorData,
-		Expiry:              a.Expiry,
-		Claims:              fromStorageClaims(a.Claims),
-		CodeChallenge:       a.PKCE.CodeChallenge,
-		CodeChallengeMethod: a.PKCE.CodeChallengeMethod,
-		HMACKey:             a.HMACKey,
-		MFAValidated:        a.MFAValidated,
-		WebAuthnSessionData: a.WebAuthnSessionData,
-		Prompt:              a.Prompt,
-		MaxAge:              a.MaxAge,
-		AuthTime:            a.AuthTime,
-		Resource:            a.Resource,
-		ClientSource:        a.ClientSource,
-		DPoPJKT:             a.DPoPJKT,
+		ClientID:             a.ClientID,
+		ResponseTypes:        a.ResponseTypes,
+		Scopes:               a.Scopes,
+		RedirectURI:          a.RedirectURI,
+		Nonce:                a.Nonce,
+		State:                a.State,
+		LoggedIn:             a.LoggedIn,
+		ForceApprovalPrompt:  a.ForceApprovalPrompt,
+		ConnectorID:          a.ConnectorID,
+		ConnectorData:        a.ConnectorData,
+		Expiry:               a.Expiry,
+		Claims:               fromStorageClaims(a.Claims),
+		CodeChallenge:        a.PKCE.CodeChallenge,
+		CodeChallengeMethod:  a.PKCE.CodeChallengeMethod,
+		HMACKey:              a.HMACKey,
+		MFAValidated:         a.MFAValidated,
+		WebAuthnSessionData:  a.WebAuthnSessionData,
+		Prompt:               a.Prompt,
+		MaxAge:               a.MaxAge,
+		AuthTime:             a.AuthTime,
+		Resource:             a.Resource,
+		ClientSource:         a.ClientSource,
+		DPoPJKT:              a.DPoPJKT,
+		AuthorizationDetails: a.AuthorizationDetails,
 	}
 	return req
 }
@@ -668,10 +671,11 @@ type AuthCode struct {
 
 	AuthTime time.Time `json:"authTime,omitempty"`
 
-	SessionID    string `json:"sessionID,omitempty"`
-	Resource     string `json:"resource,omitempty"`
-	ClientSource string `json:"clientSource,omitempty"`
-	DPoPJKT      string `json:"dpopJKT,omitempty"`
+	SessionID            string                        `json:"sessionID,omitempty"`
+	Resource             string                        `json:"resource,omitempty"`
+	ClientSource         string                        `json:"clientSource,omitempty"`
+	DPoPJKT              string                        `json:"dpopJKT,omitempty"`
+	AuthorizationDetails []storage.AuthorizationDetail `json:"authorizationDetails,omitempty"`
 }
 
 // AuthCodeList is a list of AuthCodes.
@@ -691,21 +695,22 @@ func (cli *client) fromStorageAuthCode(a storage.AuthCode) AuthCode {
 			Name:      a.ID,
 			Namespace: cli.namespace,
 		},
-		ClientID:            a.ClientID,
-		RedirectURI:         a.RedirectURI,
-		ConnectorID:         a.ConnectorID,
-		ConnectorData:       a.ConnectorData,
-		Nonce:               a.Nonce,
-		Scopes:              a.Scopes,
-		Claims:              fromStorageClaims(a.Claims),
-		Expiry:              a.Expiry,
-		CodeChallenge:       a.PKCE.CodeChallenge,
-		CodeChallengeMethod: a.PKCE.CodeChallengeMethod,
-		AuthTime:            a.AuthTime,
-		SessionID:           a.SessionID,
-		Resource:            a.Resource,
-		ClientSource:        a.ClientSource,
-		DPoPJKT:             a.DPoPJKT,
+		ClientID:             a.ClientID,
+		RedirectURI:          a.RedirectURI,
+		ConnectorID:          a.ConnectorID,
+		ConnectorData:        a.ConnectorData,
+		Nonce:                a.Nonce,
+		Scopes:               a.Scopes,
+		Claims:               fromStorageClaims(a.Claims),
+		Expiry:               a.Expiry,
+		CodeChallenge:        a.PKCE.CodeChallenge,
+		CodeChallengeMethod:  a.PKCE.CodeChallengeMethod,
+		AuthTime:             a.AuthTime,
+		SessionID:            a.SessionID,
+		Resource:             a.Resource,
+		ClientSource:         a.ClientSource,
+		DPoPJKT:              a.DPoPJKT,
+		AuthorizationDetails: a.AuthorizationDetails,
 	}
 }
 
@@ -724,11 +729,12 @@ func toStorageAuthCode(a AuthCode) storage.AuthCode {
 			CodeChallenge:       a.CodeChallenge,
 			CodeChallengeMethod: a.CodeChallengeMethod,
 		},
-		AuthTime:     a.AuthTime,
-		SessionID:    a.SessionID,
-		Resource:     a.Resource,
-		ClientSource: a.ClientSource,
-		DPoPJKT:      a.DPoPJKT,
+		AuthTime:             a.AuthTime,
+		SessionID:            a.SessionID,
+		Resource:             a.Resource,
+		ClientSource:         a.ClientSource,
+		DPoPJKT:              a.DPoPJKT,
+		AuthorizationDetails: a.AuthorizationDetails,
 	}
 }
 
@@ -753,9 +759,10 @@ type RefreshToken struct {
 	ConnectorID   string `json:"connectorID,omitempty"`
 	ConnectorData []byte `json:"connectorData,omitempty"`
 
-	Resource     string `json:"resource,omitempty"`
-	ClientSource string `json:"clientSource,omitempty"`
-	DPoPJKT      string `json:"dpopJKT,omitempty"`
+	Resource             string                        `json:"resource,omitempty"`
+	ClientSource         string                        `json:"clientSource,omitempty"`
+	DPoPJKT              string                        `json:"dpopJKT,omitempty"`
+	AuthorizationDetails []storage.AuthorizationDetail `json:"authorizationDetails,omitempty"`
 
 	ResourceGrantType string `json:"resourceGrantType,omitempty"`
 }
@@ -769,20 +776,21 @@ type RefreshList struct {
 
 func toStorageRefreshToken(r RefreshToken) storage.RefreshToken {
 	return storage.RefreshToken{
-		ID:            r.ObjectMeta.Name,
-		Token:         r.Token,
-		ObsoleteToken: r.ObsoleteToken,
-		CreatedAt:     r.CreatedAt,
-		LastUsed:      r.LastUsed,
-		ClientID:      r.ClientID,
-		ConnectorID:   r.ConnectorID,
-		ConnectorData: r.ConnectorData,
-		Scopes:        r.Scopes,
-		Nonce:         r.Nonce,
-		Resource:      r.Resource,
-		ClientSource:  r.ClientSource,
-		DPoPJKT:       r.DPoPJKT,
-		Claims:        toStorageClaims(r.Claims),
+		ID:                   r.ObjectMeta.Name,
+		Token:                r.Token,
+		ObsoleteToken:        r.ObsoleteToken,
+		CreatedAt:            r.CreatedAt,
+		LastUsed:             r.LastUsed,
+		ClientID:             r.ClientID,
+		ConnectorID:          r.ConnectorID,
+		ConnectorData:        r.ConnectorData,
+		Scopes:               r.Scopes,
+		Nonce:                r.Nonce,
+		Resource:             r.Resource,
+		ClientSource:         r.ClientSource,
+		DPoPJKT:              r.DPoPJKT,
+		AuthorizationDetails: r.AuthorizationDetails,
+		Claims:               toStorageClaims(r.Claims),
 
 		ResourceGrantType: r.ResourceGrantType,
 	}
@@ -798,19 +806,20 @@ func (cli *client) fromStorageRefreshToken(r storage.RefreshToken) RefreshToken 
 			Name:      r.ID,
 			Namespace: cli.namespace,
 		},
-		Token:         r.Token,
-		ObsoleteToken: r.ObsoleteToken,
-		CreatedAt:     r.CreatedAt,
-		LastUsed:      r.LastUsed,
-		ClientID:      r.ClientID,
-		ConnectorID:   r.ConnectorID,
-		ConnectorData: r.ConnectorData,
-		Scopes:        r.Scopes,
-		Nonce:         r.Nonce,
-		Resource:      r.Resource,
-		ClientSource:  r.ClientSource,
-		DPoPJKT:       r.DPoPJKT,
-		Claims:        fromStorageClaims(r.Claims),
+		Token:                r.Token,
+		ObsoleteToken:        r.ObsoleteToken,
+		CreatedAt:            r.CreatedAt,
+		LastUsed:             r.LastUsed,
+		ClientID:             r.ClientID,
+		ConnectorID:          r.ConnectorID,
+		ConnectorData:        r.ConnectorData,
+		Scopes:               r.Scopes,
+		Nonce:                r.Nonce,
+		Resource:             r.Resource,
+		ClientSource:         r.ClientSource,
+		DPoPJKT:              r.DPoPJKT,
+		AuthorizationDetails: r.AuthorizationDetails,
+		Claims:               fromStorageClaims(r.Claims),
 
 		ResourceGrantType: r.ResourceGrantType,
 	}
@@ -1246,13 +1255,14 @@ type OAuthResource struct {
 	k8sapi.TypeMeta   `json:",inline"`
 	k8sapi.ObjectMeta `json:"metadata,omitempty"`
 
-	ID                  string                  `json:"id,omitempty"`
-	DisplayName         string                  `json:"displayName,omitempty"`
-	Scopes              []string                `json:"scopes,omitempty"`
-	AccessTokenLifetime int64                   `json:"accessTokenLifetime,omitempty"`
-	Grants              []storage.ResourceGrant `json:"grants,omitempty"`
-	RequireDPoP         bool                    `json:"requireDPoP,omitempty"`
-	Workloads           []storage.WorkloadGrant `json:"workloads,omitempty"`
+	ID                       string                            `json:"id,omitempty"`
+	DisplayName              string                            `json:"displayName,omitempty"`
+	Scopes                   []string                          `json:"scopes,omitempty"`
+	AccessTokenLifetime      int64                             `json:"accessTokenLifetime,omitempty"`
+	Grants                   []storage.ResourceGrant           `json:"grants,omitempty"`
+	RequireDPoP              bool                              `json:"requireDPoP,omitempty"`
+	Workloads                []storage.WorkloadGrant           `json:"workloads,omitempty"`
+	AuthorizationDetailTypes []storage.AuthorizationDetailType `json:"authorizationDetailTypes,omitempty"`
 }
 
 // OAuthResourceList is a list of OAuthResources.
@@ -1272,25 +1282,27 @@ func (cli *client) fromStorageResource(r storage.Resource) OAuthResource {
 			Name:      cli.idToName(r.ID),
 			Namespace: cli.namespace,
 		},
-		ID:                  r.ID,
-		DisplayName:         r.Name,
-		Scopes:              r.Scopes,
-		AccessTokenLifetime: int64(r.AccessTokenLifetime),
-		Grants:              r.Grants,
-		RequireDPoP:         r.RequireDPoP,
-		Workloads:           r.Workloads,
+		ID:                       r.ID,
+		DisplayName:              r.Name,
+		Scopes:                   r.Scopes,
+		AccessTokenLifetime:      int64(r.AccessTokenLifetime),
+		Grants:                   r.Grants,
+		RequireDPoP:              r.RequireDPoP,
+		Workloads:                r.Workloads,
+		AuthorizationDetailTypes: r.AuthorizationDetailTypes,
 	}
 }
 
 func toStorageResource(r OAuthResource) storage.Resource {
 	return storage.Resource{
-		ID:                  r.ID,
-		Name:                r.DisplayName,
-		Scopes:              r.Scopes,
-		AccessTokenLifetime: time.Duration(r.AccessTokenLifetime),
-		Grants:              r.Grants,
-		RequireDPoP:         r.RequireDPoP,
-		Workloads:           r.Workloads,
+		ID:                       r.ID,
+		Name:                     r.DisplayName,
+		Scopes:                   r.Scopes,
+		AccessTokenLifetime:      time.Duration(r.AccessTokenLifetime),
+		Grants:                   r.Grants,
+		RequireDPoP:              r.RequireDPoP,
+		Workloads:                r.Workloads,
+		AuthorizationDetailTypes: r.AuthorizationDetailTypes,
 	}
 }
 

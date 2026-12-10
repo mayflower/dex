@@ -30,7 +30,7 @@ func toAPIResource(r storage.Resource) *api.Resource {
 			ag.TokenExchange = append(ag.TokenExchange, as)
 		}
 		for _, src := range g.IDJAG {
-			ag.IdJag = append(ag.IdJag, &api.IDJAGSource{Issuer: src.Issuer, Tenant: src.Tenant, Scopes: src.Scopes, BindingAuthenticatesClient: src.BindingAuthenticatesClient})
+			ag.IdJag = append(ag.IdJag, &api.IDJAGSource{Issuer: src.Issuer, Tenant: src.Tenant, Scopes: src.Scopes, BindingAuthenticatesClient: src.BindingAuthenticatesClient, AuthorizationDetailTypes: src.AuthorizationDetailTypes})
 		}
 		out.Grants = append(out.Grants, ag)
 	}
@@ -40,6 +40,9 @@ func toAPIResource(r storage.Resource) *api.Resource {
 			aw.Claims = append(aw.Claims, &api.WorkloadClaim{Name: c.Name, Values: c.Values})
 		}
 		out.Workloads = append(out.Workloads, aw)
+	}
+	for _, t := range r.AuthorizationDetailTypes {
+		out.AuthorizationDetailTypes = append(out.AuthorizationDetailTypes, &api.AuthorizationDetailType{Type: t.Type, Description: t.Description, Scope: t.Scope, Actions: t.Actions})
 	}
 	return out
 }
@@ -79,7 +82,7 @@ func fromAPIResource(r *api.Resource) (storage.Resource, error) {
 			if src == nil {
 				return storage.Resource{}, status.Error(codes.InvalidArgument, "empty ID-JAG source")
 			}
-			sg.IDJAG = append(sg.IDJAG, storage.IDJAGSource{Issuer: src.Issuer, Tenant: src.Tenant, Scopes: src.Scopes, BindingAuthenticatesClient: src.BindingAuthenticatesClient})
+			sg.IDJAG = append(sg.IDJAG, storage.IDJAGSource{Issuer: src.Issuer, Tenant: src.Tenant, Scopes: src.Scopes, BindingAuthenticatesClient: src.BindingAuthenticatesClient, AuthorizationDetailTypes: src.AuthorizationDetailTypes})
 		}
 		out.Grants = append(out.Grants, sg)
 	}
@@ -95,6 +98,12 @@ func fromAPIResource(r *api.Resource) (storage.Resource, error) {
 			sw.Claims = append(sw.Claims, storage.WorkloadClaim{Name: c.Name, Values: c.Values})
 		}
 		out.Workloads = append(out.Workloads, sw)
+	}
+	for _, t := range r.AuthorizationDetailTypes {
+		if t == nil {
+			return storage.Resource{}, status.Error(codes.InvalidArgument, "empty authorization details type")
+		}
+		out.AuthorizationDetailTypes = append(out.AuthorizationDetailTypes, storage.AuthorizationDetailType{Type: t.Type, Description: t.Description, Scope: t.Scope, Actions: t.Actions})
 	}
 	if r.AccessTokenLifetimeSeconds < 0 {
 		return storage.Resource{}, status.Error(codes.InvalidArgument, "access_token_lifetime_seconds must not be negative")

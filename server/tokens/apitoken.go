@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/dexidp/dex/server/signer"
+	"github.com/dexidp/dex/storage"
 )
 
 // DefaultAPIAccessTokenLifetime is the lifetime of a resource-bound access
@@ -53,6 +54,9 @@ type APIAuthorization struct {
 	// Delegations the delegation each actor rests on, current first.
 	Actor       *Actor
 	Delegations []string
+	// AuthorizationDetails are the granted RFC 9396 authorization details
+	// for Resource, already validated against its contract.
+	AuthorizationDetails []storage.AuthorizationDetail
 }
 
 // AssertionProvenance is the verified trust context of an external
@@ -113,6 +117,9 @@ type APIAccessTokenClaims struct {
 	// Delegations are the delegation references the actors act under,
 	// current first: revoking one retires the token.
 	Delegations []string `json:"delegations,omitempty"`
+	// AuthorizationDetails are the granted RFC 9396 authorization details
+	// (RFC 9396 §9.1), all for this token's audience.
+	AuthorizationDetails []storage.AuthorizationDetail `json:"authorization_details,omitempty"`
 }
 
 // JKT returns the DPoP key thumbprint the token is bound to, empty for a
@@ -176,6 +183,12 @@ func (i *Issuer) SignAPIAccessToken(ctx context.Context, a APIAuthorization) (st
 	claims.Assertion = a.Assertion
 	claims.Confirmation = ConfirmationFor(a.DPoPJKT)
 	claims.Actor, claims.Delegations = a.Actor, a.Delegations
+	for _, d := range a.AuthorizationDetails {
+		if len(d.Locations) != 1 || d.Locations[0] != a.Resource {
+			return "", APIAccessTokenClaims{}, errors.New("API access token authorization details must name its resource")
+		}
+	}
+	claims.AuthorizationDetails = a.AuthorizationDetails
 	if !a.AuthTime.IsZero() {
 		claims.AuthTime = a.AuthTime.Unix()
 	}

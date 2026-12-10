@@ -81,7 +81,8 @@ profile check, in this order:
 7. `cnf`, `act` and `authorization_details` are refused: Dex implements no
    bound-WAG or delegation profile and does not serve such a grant as if it
    were unconstrained. An `authorization_details` request parameter is
-   refused as well. A WAG with `client_id` is bound to a client as the
+   refused as well. WAG self-tokens carry scopes only; an agent acting for a
+   user can obtain details through a delegated exchange ([rar.md](rar.md)). A WAG with `client_id` is bound to a client as the
    actor token of a delegated exchange ([delegation.md](delegation.md)) and
    is not redeemable.
 8. `nickname` is display text. It is never matched, logged or used for

@@ -357,6 +357,17 @@ type ApprovalResource struct {
 	// Offline is set when the client asks to keep this access through a
 	// refresh token.
 	Offline bool
+	// Details are the requested RFC 9396 authorization details: actions on
+	// single objects, in addition to Scopes.
+	Details []ApprovalDetail
+}
+
+// ApprovalDetail is one requested authorization detail: the actions the
+// client may perform on one object of the resource.
+type ApprovalDetail struct {
+	Type       string
+	Actions    []string
+	Identifier string
 }
 
 // Approval renders the consent screen. scopes are identity scopes, shown with

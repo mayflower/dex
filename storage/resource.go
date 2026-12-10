@@ -37,6 +37,10 @@ type Resource struct {
 	// client: Workload Authorization Grants of trusted issuers
 	// (WorkloadGrant).
 	Workloads []WorkloadGrant `json:"workloads,omitempty"`
+	// AuthorizationDetailTypes are the RFC 9396 authorization details types
+	// the resource accepts, each with its contract. Without any, requests
+	// with authorization_details for the resource are refused.
+	AuthorizationDetailTypes []AuthorizationDetailType `json:"authorizationDetailTypes,omitempty"`
 }
 
 // ResourceGrant permits one client to obtain access tokens for a resource
@@ -85,6 +89,10 @@ type IDJAGSource struct {
 	// (draft-ietf-oauth-identity-assertion-authz-grant-06 §4.4). Unbound
 	// ID-JAGs always need client authentication.
 	BindingAuthenticatesClient bool `json:"bindingAuthenticatesClient,omitempty"`
+	// AuthorizationDetailTypes are the resource's authorization details
+	// types ID-JAGs of this issuer may carry (draft-06 §3.1). An ID-JAG
+	// with a detail of any other type is refused, not stripped.
+	AuthorizationDetailTypes []string `json:"authorizationDetailTypes,omitempty"`
 }
 
 // TokenExchangeSource is one kind of subject token a client may exchange for
@@ -231,6 +239,14 @@ func (r Resource) Validate() error {
 		if err := g.validateIDJAG(); err != nil {
 			return fmt.Errorf("resource %q: grant for client %q: %w", r.ID, g.ClientID, err)
 		}
+		for _, src := range g.IDJAG {
+			if err := r.validateIDJAGDetailTypes(src); err != nil {
+				return fmt.Errorf("resource %q: grant for client %q: %w", r.ID, g.ClientID, err)
+			}
+		}
+	}
+	if err := r.validateDetailTypes(defined); err != nil {
+		return err
 	}
 	return r.validateWorkloads(defined)
 }

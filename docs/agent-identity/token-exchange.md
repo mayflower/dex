@@ -146,6 +146,20 @@ The lifetime is the resource's access-token lifetime, cut to the subject
 token's remaining lifetime. A Dex `auth_time` is carried over. Authorization
 controls for the subject and the exchanging client apply at issuance.
 
+**Authorization details.** For a target resource with
+`authorizationDetailTypes` ([rar.md](rar.md)), the request may carry
+`authorization_details`. Each detail must be covered by one of these:
+
+- one of the subject token's own details for the same resource (same type,
+  identifier and location, a subset of its actions);
+- a scope that the exchange could grant and that the detail's type narrows.
+
+A detail never becomes the broad scope. The subject token's details never
+pass to another resource. An exchange to a different resource issues the
+mapped scopes, plus only those requested details that narrow one of them.
+Without the parameter, an exchange carries none of the subject token's
+details.
+
 **Provenance.** A token exchanged from a Dex access token records it in the
 `exchanged_from` claim: the client, resource (`aud`) and `iat` of the subject
 token and of every token that one was itself exchanged from (at most four
@@ -184,6 +198,7 @@ the client IDs and resources earlier in the chain.
 | Unknown resource, or no token-exchange grant for the client | `invalid_target` |
 | Scope outside the client's grant, identity scope, or no scope | `invalid_scope` |
 | Scope beyond the subject token's ceiling (unmapped, or not in the connector source's scopes) | `invalid_scope` |
+| `authorization_details` that are malformed, unknown to the target resource, or beyond the subject token's details and ceiling ([rar.md](rar.md)) | `invalid_authorization_details` |
 | No exchange source for the subject token's resource or connector (forbidden transition) | `invalid_request` |
 | Subject token invalid: wrong issuer, bad signature (a changed subject), expired, not an RFC 9068 token | `invalid_request` |
 | Subject token, or a token it was exchanged from, no longer active: its resource or client deleted, the subject or its client disabled or revoked by a control | `invalid_request` |

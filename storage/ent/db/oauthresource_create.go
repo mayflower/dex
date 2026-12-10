@@ -79,6 +79,12 @@ func (_c *OAuthResourceCreate) SetWorkloads(v []byte) *OAuthResourceCreate {
 	return _c
 }
 
+// SetAuthorizationDetailTypes sets the "authorization_detail_types" field.
+func (_c *OAuthResourceCreate) SetAuthorizationDetailTypes(v []byte) *OAuthResourceCreate {
+	_c.mutation.SetAuthorizationDetailTypes(v)
+	return _c
+}
+
 // SetID sets the "id" field.
 func (_c *OAuthResourceCreate) SetID(v string) *OAuthResourceCreate {
 	_c.mutation.SetID(v)
@@ -208,6 +214,10 @@ func (_c *OAuthResourceCreate) createSpec() (*OAuthResource, *sqlgraph.CreateSpe
 	if value, ok := _c.mutation.Workloads(); ok {
 		_spec.SetField(oauthresource.FieldWorkloads, field.TypeBytes, value)
 		_node.Workloads = value
+	}
+	if value, ok := _c.mutation.AuthorizationDetailTypes(); ok {
+		_spec.SetField(oauthresource.FieldAuthorizationDetailTypes, field.TypeBytes, value)
+		_node.AuthorizationDetailTypes = value
 	}
 	return _node, _spec
 }

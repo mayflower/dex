@@ -97,6 +97,10 @@ func (AuthCode) Fields() []ent.Field {
 		field.Text("dpop_jkt").
 			SchemaType(textSchema).
 			Default(""),
+		// JSON-encoded []storage.AuthorizationDetail (RFC 9396); empty for
+		// none.
+		field.Bytes("authorization_details").
+			Optional(),
 	}
 }
 

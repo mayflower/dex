@@ -57,8 +57,10 @@ type AuthCode struct {
 	// ClientSource holds the value of the "client_source" field.
 	ClientSource string `json:"client_source,omitempty"`
 	// DpopJkt holds the value of the "dpop_jkt" field.
-	DpopJkt      string `json:"dpop_jkt,omitempty"`
-	selectValues sql.SelectValues
+	DpopJkt string `json:"dpop_jkt,omitempty"`
+	// AuthorizationDetails holds the value of the "authorization_details" field.
+	AuthorizationDetails []byte `json:"authorization_details,omitempty"`
+	selectValues         sql.SelectValues
 }
 
 // scanValues returns the types for scanning values from sql.Rows.
@@ -66,7 +68,7 @@ func (*AuthCode) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case authcode.FieldScopes, authcode.FieldClaimsGroups, authcode.FieldConnectorData:
+		case authcode.FieldScopes, authcode.FieldClaimsGroups, authcode.FieldConnectorData, authcode.FieldAuthorizationDetails:
 			values[i] = new([]byte)
 		case authcode.FieldClaimsEmailVerified:
 			values[i] = new(sql.NullBool)
@@ -219,6 +221,12 @@ func (_m *AuthCode) assignValues(columns []string, values []any) error {
 			} else if value.Valid {
 				_m.DpopJkt = value.String
 			}
+		case authcode.FieldAuthorizationDetails:
+			if value, ok := values[i].(*[]byte); !ok {
+				return fmt.Errorf("unexpected type %T for field authorization_details", values[i])
+			} else if value != nil {
+				_m.AuthorizationDetails = *value
+			}
 		default:
 			_m.selectValues.Set(columns[i], values[i])
 		}
@@ -316,6 +324,9 @@ func (_m *AuthCode) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("dpop_jkt=")
 	builder.WriteString(_m.DpopJkt)
+	builder.WriteString(", ")
+	builder.WriteString("authorization_details=")
+	builder.WriteString(fmt.Sprintf("%v", _m.AuthorizationDetails))
 	builder.WriteByte(')')
 	return builder.String()
 }

@@ -40,6 +40,7 @@ func (d *Database) CreateAuthRequest(ctx context.Context, authRequest storage.Au
 		SetResource(authRequest.Resource).
 		SetClientSource(authRequest.ClientSource).
 		SetDpopJkt(authRequest.DPoPJKT).
+		SetAuthorizationDetails(encodeDetails(authRequest.AuthorizationDetails)).
 		Save(ctx)
 	if err != nil {
 		return convertDBError("create auth request: %w", err)
@@ -112,6 +113,7 @@ func (d *Database) UpdateAuthRequest(ctx context.Context, id string, updater fun
 		SetResource(newAuthRequest.Resource).
 		SetClientSource(newAuthRequest.ClientSource).
 		SetDpopJkt(newAuthRequest.DPoPJKT).
+		SetAuthorizationDetails(encodeDetails(newAuthRequest.AuthorizationDetails)).
 		Save(context.TODO())
 	if err != nil {
 		return rollback(tx, "update auth request uploading: %w", err)

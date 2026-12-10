@@ -18,7 +18,8 @@ for a user delegating API access to a client
 ([Interactive authorization](#interactive-authorization),
 [device-flow.md](device-flow.md#api-resources)), with resource-bound refresh
 tokens ([Refresh tokens](#refresh-tokens)). Exchange slices reuse the same
-contract later.
+contract later. A resource may also accept RFC 9396 authorization details
+that narrow a scope to single objects ([rar.md](rar.md)).
 
 ## Registering a resource
 

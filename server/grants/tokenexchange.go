@@ -82,6 +82,11 @@ func (g *tokenExchange) ScopePolicy() ScopePolicy {
 	return ScopePolicy{}
 }
 
+// HonorsAuthorizationDetails: a resource exchange may request details
+// within the subject token's authority, and an ID-JAG request details
+// the client's policy permits for the target (RFC 9396).
+func (g *tokenExchange) HonorsAuthorizationDetails() {}
+
 // ResourceMode forwards the resource indicator of an ID-JAG request into the
 // ID-JAG's resource claim, for the resource's own authorization server. Any
 // other request with a resource indicator is a resource exchange: the shared
@@ -145,6 +150,9 @@ func (g *tokenExchange) Authorize(ctx context.Context, req *Request, client stor
 	}
 	if req.Target != nil {
 		return g.exchangeResource(ctx, req, client, conn)
+	}
+	if oerr := refuseDetails(req, "authorization_details requires a resource indicator."); oerr != nil {
+		return nil, oerr
 	}
 
 	switch req.SubjectTokenType {

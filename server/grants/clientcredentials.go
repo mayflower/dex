@@ -49,6 +49,10 @@ func (g *clientCredentials) ScopePolicy() ScopePolicy {
 
 // ResourceMode makes client_credentials issue resource-bound access tokens for
 // a request with a resource indicator.
+// HonorsAuthorizationDetails: a resource request may narrow a scope the
+// client's grant permits to single objects (RFC 9396).
+func (g *clientCredentials) HonorsAuthorizationDetails() {}
+
 func (g *clientCredentials) ResourceMode(*Request) ResourceMode {
 	return ResourceIssued
 }
@@ -87,12 +91,18 @@ func (g *clientCredentials) Authorize(ctx context.Context, req *Request, client 
 			Resource: req.Target.Resource.ID,
 			Scopes:   req.Target.Scopes,
 			Lifetime: req.Target.Lifetime(),
+
+			AuthorizationDetails: req.Target.Details,
 		}, audit.Principal{Subject: client.ID})
 		if err != nil {
 			g.logger.ErrorContext(ctx, "failed to issue API access token", "err", err)
 			return nil, &oauth2.Error{Type: oauth2.ServerError, Status: http.StatusInternalServerError}
 		}
 		return resp, nil
+	}
+
+	if oerr := refuseDetails(req, "authorization_details requires a resource indicator."); oerr != nil {
+		return nil, oerr
 	}
 
 	// Build claims from the client itself — no user involved.

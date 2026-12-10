@@ -609,4 +609,14 @@ var migrations = []migration{
 			);`,
 		},
 	},
+	{
+		stmts: []string{
+			// JSON arrays of RFC 9396 authorization details and of a
+			// resource's authorization details types; NULL for none.
+			`alter table auth_request add column authorization_details bytea;`,
+			`alter table auth_code add column authorization_details bytea;`,
+			`alter table refresh_token add column authorization_details bytea;`,
+			`alter table oauth_resource add column authorization_detail_types bytea;`,
+		},
+	},
 }

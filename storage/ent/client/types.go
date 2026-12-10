@@ -60,6 +60,8 @@ func toStorageAuthRequest(a *db.AuthRequest) storage.AuthRequest {
 		Resource:     a.Resource,
 		ClientSource: a.ClientSource,
 		DPoPJKT:      a.DpopJkt,
+
+		AuthorizationDetails: decodeDetails(a.AuthorizationDetails),
 	}
 }
 
@@ -90,6 +92,8 @@ func toStorageAuthCode(a *db.AuthCode) storage.AuthCode {
 		Resource:     a.Resource,
 		ClientSource: a.ClientSource,
 		DPoPJKT:      a.DpopJkt,
+
+		AuthorizationDetails: decodeDetails(a.AuthorizationDetails),
 	}
 }
 
@@ -158,6 +162,8 @@ func toStorageRefreshToken(r *db.RefreshToken) storage.RefreshToken {
 		Resource:      r.Resource,
 		ClientSource:  r.ClientSource,
 		DPoPJKT:       r.DpopJkt,
+
+		AuthorizationDetails: decodeDetails(r.AuthorizationDetails),
 
 		ResourceGrantType: r.ResourceGrantType,
 		Claims: storage.Claims{

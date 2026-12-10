@@ -13,6 +13,7 @@ import (
 	"github.com/dexidp/dex/server/delegation"
 	"github.com/dexidp/dex/server/lifecycle"
 	"github.com/dexidp/dex/server/oauth2"
+	"github.com/dexidp/dex/server/rar"
 	"github.com/dexidp/dex/server/tokens"
 	"github.com/dexidp/dex/storage"
 )
@@ -137,6 +138,16 @@ func (g *tokenExchange) delegate(ctx context.Context, req *Request, client stora
 		}
 	}
 
+	// Authorization details narrow a scope; the delegation and the actor
+	// token must permit that scope. Delegations cannot be changed, only
+	// deleted, so this holds for the token's lifetime.
+	for _, s := range rar.NarrowedScopes(target.Resource, target.Details) {
+		if !slices.Contains(d.Scopes, s) || (signed && !slices.Contains(strings.Fields(ceiling), s)) {
+			g.logger.InfoContext(ctx, "delegated token exchange refused: authorization details exceed the delegation", append(attrs, "scope", s)...)
+			return nil, rar.Invalid("The authorization details exceed the delegation.")
+		}
+	}
+
 	delegations := append([]string{id}, subject.delegations...)
 	audit.RecordDelegation(ctx, p.Subject, strings.Join(delegations, " "))
 	issuer, tenant := subject.partition()
@@ -179,6 +190,8 @@ func (g *tokenExchange) delegate(ctx context.Context, req *Request, client stora
 		Assertion:     subject.assertion,
 		Actor:         &act,
 		Delegations:   delegations,
+
+		AuthorizationDetails: target.Details,
 	}, audit.Principal{Subject: subject.userID, Connector: subject.connectorID})
 	if err != nil {
 		g.logger.ErrorContext(ctx, "failed to issue delegated access token", "err", err)

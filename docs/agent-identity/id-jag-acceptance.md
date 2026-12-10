@@ -115,8 +115,8 @@ the IdP may resolve it. The JOSE `typ` routes the request first: it must be
 are refused before anything else. Then the token endpoint's shared checks
 run: a DPoP proof, if sent, is verified ([id-jag-dpop.md](id-jag-dpop.md));
 then client authentication, the syntax of `resource` and `scope`, and the
-refusal of `authorization_details` requests. The ID-JAG's own checks
-follow:
+parsing of an `authorization_details` parameter ([rar.md](rar.md)). The
+ID-JAG's own checks follow:
 
 1. **Profile:** the ID-JAG is verified for the `id_jag` profile only.
 2. **Assertion trust** ([assertion-trust.md](assertion-trust.md)):
@@ -137,9 +137,9 @@ follow:
    the issuer's tenants: configure one entry per tenant instead.
    `auth_time`, when present, must be a positive integer no later than one
    minute after `iat`.
-6. **No unsupported constraints:** an ID-JAG carrying `act` or
-   `authorization_details` is refused, not served as if it were
-   unconstrained. An ID-JAG with `cnf` is DPoP-bound and is redeemed only
+6. **No unsupported constraints:** an ID-JAG carrying `act` is refused, not
+   served as if it were unconstrained. `authorization_details` are enforced
+   or refused ([below](#authorization-details)), never dropped. An ID-JAG with `cnf` is DPoP-bound and is redeemed only
    through the JWT-DPoP grant ([id-jag-dpop.md](id-jag-dpop.md)); the JWT
    bearer grant refuses it.
    Then the principal's connector, for a bound principal, is checked against
@@ -207,6 +207,7 @@ An RFC 9068 access token for the resource:
 | `auth_time` | from the ID-JAG |
 | `assertion` | `{"iss": …, "tenant": …}`: the verified issuer partition |
 | `cnf` | `{"jkt": …}` when the request carried a DPoP proof ([id-jag-dpop.md](id-jag-dpop.md)) |
+| `authorization_details` | the enforced details ([below](#authorization-details)) |
 
 The lifetime is the resource's access-token lifetime. Introspection
 ([introspection.md](introspection.md)) reports the same subject, resource and
@@ -218,6 +219,46 @@ tokens already issued on that issuer's ID-JAGs, not only new redemptions.
 This also holds for tokens exchanged from them
 ([token-exchange.md](token-exchange.md)). The resource server can read the
 issuer from the `assertion` claim.
+
+### Authorization details
+
+An ID-JAG may carry RFC 9396 `authorization_details` (draft-06 §3.1). Dex
+enforces them under the resource's contract (§4.4.1, [rar.md](rar.md)) only
+when both sides of the mapping are configured:
+
+```yaml
+resources:
+  - id: https://orders.example.com/api
+    scopes: [orders.read, orders.write]
+    authorizationDetailTypes:
+      - type: https://orders.example.com/order
+        scope: orders.write                    # an order detail narrows orders.write
+        actions: [read, cancel]
+    grants:
+      - clientID: crm-agent
+        grantTypes: ["urn:ietf:params:oauth:grant-type:jwt-bearer"]
+        scopes: [orders.read, orders.write]
+        idJAG:
+          - issuer: https://idp.example.com
+            scopes: [orders.read, orders.write]
+            authorizationDetailTypes: [https://orders.example.com/order]
+```
+
+The claim must parse under the [object actions profile](rar.md#the-profile)
+and validate under the resource's contract. Each type must be one that the
+source lists, and the source's `scopes` must include the scope that the type
+narrows. Validation rejects a source type that the resource does not define,
+or whose scope the source does not yield. If any of this fails, the ID-JAG
+is refused (`invalid_grant`). Details are never dropped, since a dropped
+detail would widen the grant. Without a request `scope`, the default scopes
+exclude the scopes that the details narrow, so the token carries the narrow
+grant rather than the broad one. An ID-JAG with details but no `scope`
+claim grants the details and no scope; a requested scope is refused
+(`invalid_scope`). An `authorization_details` parameter may
+narrow the ID-JAG's details further. A parameter that exceeds them, or a
+request for a narrowed scope together with its details, is refused
+(`invalid_authorization_details`). The token response, the access token and
+introspection report the enforced details.
 
 ## Replay policy
 
@@ -251,9 +292,10 @@ is advertised and the grant type is `unsupported_grant_type`.
 | Situation | Result |
 | --- | --- |
 | Missing or failed client authentication | `401 invalid_client` |
-| Missing `assertion`, `authorization_details` parameter | `invalid_request` |
+| Missing `assertion` | `invalid_request` |
+| An `authorization_details` parameter that is malformed, exceeds the ID-JAG's details, or comes with the scope that its details narrow | `invalid_authorization_details` |
 | Invalid DPoP proof; nonce required | `invalid_dpop_proof`; `use_dpop_nonce` ([id-jag-dpop.md](id-jag-dpop.md#error-codes)) |
-| Not an ID-JAG, untrusted issuer or tenant, bad signature or algorithm, wrong audience, other `client_id`, wrong recipient tenant, a `tenant` claim under an entry without tenants, invalid `auth_time`, expired or too long-lived, missing claims, `cnf` (a DPoP-bound ID-JAG) or `act`/`authorization_details` claims, a resource Dex does not govern, no resource at all, a single-use ID-JAG already redeemed | `invalid_grant` |
+| Not an ID-JAG, untrusted issuer or tenant, bad signature or algorithm, wrong audience, other `client_id`, wrong recipient tenant, a `tenant` claim under an entry without tenants, invalid `auth_time`, expired or too long-lived, missing claims, `cnf` (a DPoP-bound ID-JAG) or `act` claims, `authorization_details` that the resource cannot enforce, a resource Dex does not govern, no resource at all, a single-use ID-JAG already redeemed | `invalid_grant` |
 | No proof for a resource with `requireDPoP` | `invalid_grant` ("Sender-constrained tokens required for this resource server") |
 | `resource` parameter outside the ID-JAG, several entitled resources without a selection | `invalid_target` |
 | Scope beyond the ID-JAG or the entitlement, identity scope | `invalid_scope` |
@@ -281,7 +323,7 @@ Assertions, issued tokens and client secrets are never logged
 ## Boundaries
 
 - WAG ([wag.md](wag.md)), delegation ([delegation.md](delegation.md)) and RAR
-  (#16) are separate. An ID-JAG with `act` stays refused: no trust contract
+  ([rar.md](rar.md)) are described separately. An ID-JAG with `act` stays refused: no trust contract
   for externally asserted actors exists
   ([delegation.md](delegation.md#external-actors)).
   Their constraints are refused until then, never dropped. DPoP-bound

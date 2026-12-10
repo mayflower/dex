@@ -8,6 +8,7 @@ import (
 
 	"github.com/dexidp/dex/server/audit"
 	"github.com/dexidp/dex/server/oauth2"
+	"github.com/dexidp/dex/server/rar"
 	"github.com/dexidp/dex/server/resources"
 	"github.com/dexidp/dex/server/tokens"
 	"github.com/dexidp/dex/storage"
@@ -79,7 +80,7 @@ func (h *Handler) authorizeResource(ctx context.Context, grant Grant, req *Reque
 	if req.Clientless {
 		return true, resources.InvalidTarget("Resource-bound access tokens require an OAuth client.")
 	}
-	target, oerr := resources.Authorize(ctx, h.Storage, h.Logger, id, client.ID, grant.GrantType(), req.Scopes)
+	target, oerr := resources.Authorize(ctx, h.Storage, h.Logger, id, client.ID, grant.GrantType(), req.Scopes, req.Details)
 	if oerr != nil {
 		return true, oerr
 	}
@@ -93,6 +94,25 @@ func (h *Handler) authorizeResource(ctx context.Context, grant Grant, req *Reque
 	return true, nil
 }
 
+// narrowTarget narrows the target's authorization details to those a token
+// request asks for (RFC 9396 §6.1): each must lie within the target's,
+// which stay the ceiling. Without requested details the target is kept.
+func narrowTarget(target *ResourceTarget, requested []storage.AuthorizationDetail) *oauth2.Error {
+	if len(requested) == 0 {
+		return nil
+	}
+	normalized, oerr := rar.Validate(target.Resource, requested)
+	if oerr != nil {
+		return oerr
+	}
+	narrowed, oerr := rar.Narrow(normalized, target.Details)
+	if oerr != nil {
+		return oerr
+	}
+	target.Details = narrowed
+	return nil
+}
+
 // issueAPIAccessToken mints the resource-bound access token for the shared
 // target and renders the token response. No refresh token and no ID token
 // are issued.
@@ -102,11 +122,13 @@ func issueAPIAccessToken(ctx context.Context, issuer *tokens.Issuer, a tokens.AP
 		return nil, err
 	}
 	audit.RecordIssuance(ctx, principal, a.Scopes)
+	audit.RecordGrantedDetailTypes(ctx, storage.DetailTypes(a.AuthorizationDetails))
 	return tokens.Response{
-		AccessToken: token,
-		TokenType:   tokens.TokenTypeFor(a.DPoPJKT),
-		ExpiresIn:   int(claims.Expiry - claims.IssuedAt),
-		Scope:       claims.Scope,
+		AccessToken:          token,
+		TokenType:            tokens.TokenTypeFor(a.DPoPJKT),
+		ExpiresIn:            int(claims.Expiry - claims.IssuedAt),
+		Scope:                claims.Scope,
+		AuthorizationDetails: claims.AuthorizationDetails,
 	}, nil
 }
 
@@ -136,6 +158,8 @@ func issueResourceTokens(ctx context.Context, logger *slog.Logger, issuer *token
 		Lifetime: target.Lifetime(),
 		AuthTime: auth.AuthTime,
 		DPoPJKT:  auth.DPoPJKT,
+
+		AuthorizationDetails: target.Details,
 	})
 	if err != nil {
 		return fail("failed to issue API access token", err)
@@ -146,6 +170,8 @@ func issueResourceTokens(ctx context.Context, logger *slog.Logger, issuer *token
 		ExpiresIn:    int(claims.Expiry - claims.IssuedAt),
 		Scope:        claims.Scope,
 		RefreshToken: refreshToken,
+
+		AuthorizationDetails: claims.AuthorizationDetails,
 	}
 	if tokens.HasOpenID(auth.Scopes) {
 		if resp.IDToken, _, err = issuer.SignIDToken(ctx, auth, accessToken, code); err != nil {
@@ -153,5 +179,6 @@ func issueResourceTokens(ctx context.Context, logger *slog.Logger, issuer *token
 		}
 	}
 	audit.RecordIssuance(ctx, audit.Principal{Subject: auth.Claims.UserID, Connector: auth.ConnectorID}, append(slices.Clone(auth.Scopes), target.Scopes...))
+	audit.RecordGrantedDetailTypes(ctx, storage.DetailTypes(target.Details))
 	return resp, nil
 }

@@ -12,6 +12,7 @@ import (
 
 	"github.com/dexidp/dex/server/oauth2"
 	"github.com/dexidp/dex/server/signer"
+	"github.com/dexidp/dex/storage"
 )
 
 // IDJAGClaims is the payload of an Identity Assertion JWT Authorization Grant
@@ -43,6 +44,10 @@ type IDJAGClaims struct {
 	// Confirmation binds the ID-JAG to a DPoP key (draft-06 §9.11.1): only
 	// the holder of the key can redeem it, through the JWT-DPoP grant.
 	Confirmation *Confirmation `json:"cnf,omitempty"`
+
+	// AuthorizationDetails are the granted RFC 9396 authorization details
+	// (draft-06 §3.1), each naming the ID-JAG's resource.
+	AuthorizationDetails []storage.AuthorizationDetail `json:"authorization_details,omitempty"`
 }
 
 // MarshalJSON encodes the resource claim as a string for one resource and as

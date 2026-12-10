@@ -100,6 +100,10 @@ func (AuthRequest) Fields() []ent.Field {
 		field.Text("client_source").SchemaType(textSchema).Default(""),
 		// JWK SHA-256 thumbprint of the DPoP key from dpop_jkt (RFC 9449 §10).
 		field.Text("dpop_jkt").SchemaType(textSchema).Default(""),
+		// JSON-encoded []storage.AuthorizationDetail (RFC 9396); empty for
+		// none.
+		field.Bytes("authorization_details").
+			Optional(),
 	}
 }
 

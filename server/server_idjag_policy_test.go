@@ -367,11 +367,16 @@ func TestIDJAGClientBindingAndSubjects(t *testing.T) {
 			form.Set("connector_id", "other")
 			return form
 		}, 400, "invalid_request"},
-		{"authorization_details", func() url.Values {
+		{"malformed authorization_details", func() url.Values {
 			form := idJAGForm("agent", "agent-secret", e.idToken("agent"), oauth2.TokenTypeID, chatAS, []string{chatAPI}, "chat.read")
 			form.Set("authorization_details", `[{"type":"chat"}]`)
 			return form
-		}, 400, "invalid_request"},
+		}, 400, "invalid_authorization_details"},
+		{"authorization_details the target does not accept", func() url.Values {
+			form := idJAGForm("agent", "agent-secret", e.idToken("agent"), oauth2.TokenTypeID, chatAS, []string{chatAPI}, "chat.read")
+			form.Set("authorization_details", `[{"type":"chat","actions":["read"],"identifier":"room-1"}]`)
+			return form
+		}, 400, "invalid_authorization_details"},
 		{"refresh token issued under a client metadata document", func() url.Values {
 			raw := e.refreshToken("agent", func(rt *storage.RefreshToken) { rt.ClientSource = "https://agent.example/client.json" })
 			return idJAGForm("agent", "agent-secret", raw, oauth2.TokenTypeRefresh, chatAS, []string{chatAPI}, "chat.read")

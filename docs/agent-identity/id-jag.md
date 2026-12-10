@@ -76,6 +76,8 @@ A target must list resources, scopes or both. Validation also rejects:
 - a `*` client ID or tenant;
 - malformed resources, invalid or duplicate scopes;
 - unsupported or duplicate claims;
+- `authorizationDetailTypes` on a target without `resources`, malformed or
+  duplicate types, types without actions, or duplicate actions;
 - an `idJAG` policy on a public client.
 
 The configuration file additionally rejects an `idJAG` policy when ID-JAG
@@ -196,8 +198,43 @@ Header `typ: oauth-id-jag+jwt`, signed with Dex's keys (`jwks_uri`).
 | `name`, `preferred_username`, `groups` | only when the target lists them |
 | `auth_time` | from the ID token; for a refresh token, the last login |
 | `cnf` | `{"jkt": …}`, the key of the request's DPoP proof, for targets with `dpop: true` ([id-jag-dpop.md](id-jag-dpop.md)) |
+| `authorization_details` | the granted details, for targets with `authorizationDetailTypes` ([below](#authorization-details)) |
 
 Dex is a single-tenant issuer and sets no `tenant` claim.
+
+### Authorization details
+
+A target may permit RFC 9396 authorization details
+([rar.md](rar.md)) for its resources (ID-JAG draft-06 §3.1, §4.3):
+
+```yaml
+          - audience: https://tasks.example/
+            resources: [https://tasks.example.com/api]
+            scopes: [tasks.read]
+            authorizationDetailTypes:
+              - type: https://tasks.example.com/task
+                actions: [read, update]
+```
+
+The client sends `authorization_details` with the token exchange request.
+Dex checks it against the [object actions profile](rar.md#the-profile):
+
+- every type and action must be listed for the target;
+- the request must name exactly one resource, and `locations`, if given,
+  must be that resource;
+- each object may be named only once.
+
+Dex then puts the details in the ID-JAG and repeats them in the response's
+`authorization_details` (§4.3.4). `locations` is always set to that resource.
+A request with details requires a client policy (`authorization.idJAG`);
+the legacy `idJAGPolicies` do not permit details. As the IdP, Dex knows only
+this permission, not the recipient's contract. The recipient validates the
+details again and refuses them if it cannot enforce them
+([id-jag-acceptance.md](id-jag-acceptance.md#authorization-details)).
+Details do not replace a scope: a target that lists scopes still requires
+one, so the ID-JAG always states its scope ceiling. Without
+`authorizationDetailTypes`, a request with details is refused.
+Audit records only the types.
 
 ## Errors
 
@@ -211,7 +248,8 @@ Dex is a single-tenant issuer and sets no `tenant` claim.
 | Subject token invalid: another client's, expired, not typed as an ID token, an access token or ID-JAG, rotated away, resource-bound, from another connector, session ended, user locked; a refresh token without sessions or whose connector does not allow refresh | `invalid_request` |
 | Subject or client disabled or revoked ([lifecycle.md](lifecycle.md)) | `invalid_grant`; `unauthorized_client` for a disabled client |
 | Connector not allowed for the client | `invalid_grant` |
-| More than one audience, `actor_token`, unsupported `subject_token_type`, `authorization_details` | `invalid_request` |
+| More than one audience, `actor_token`, unsupported `subject_token_type` | `invalid_request` |
+| `authorization_details` that are malformed or that the target does not permit, or with other than exactly one resource ([rar.md](rar.md)) | `invalid_authorization_details` |
 | A `DPoP` proof for a target without `dpop: true`; a DPoP-bound subject token with a proof of another key | `invalid_request` ([id-jag-dpop.md](id-jag-dpop.md)) |
 | An invalid proof; a DPoP-bound subject token without a proof | `invalid_dpop_proof` |
 
@@ -264,7 +302,6 @@ Subject tokens, issued ID-JAGs and client secrets are never logged
   (draft-06 §4.4.1), so keep the mapping one-to-one.
 - Dex as Resource AS, accepting ID-JAGs from other IdPs, is described in [id-jag-acceptance.md](id-jag-acceptance.md) (#10).
 - No SAML assertions as subject tokens, no external refresh tokens.
-- RAR and step-up (#16, #17) are not implemented. A request with
-  `authorization_details` is refused (`invalid_request`) rather than served
-  with an unconstrained grant. DPoP-bound ID-JAGs are described in
-  [id-jag-dpop.md](id-jag-dpop.md) (#24).
+- Step-up (#17) is not implemented. Authorization details (#16) are
+  described above and in [rar.md](rar.md). DPoP-bound ID-JAGs are described
+  in [id-jag-dpop.md](id-jag-dpop.md) (#24).

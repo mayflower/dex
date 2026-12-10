@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"slices"
@@ -18,6 +19,7 @@ import (
 	"github.com/dexidp/dex/server/dpop"
 	"github.com/dexidp/dex/server/lifecycle"
 	"github.com/dexidp/dex/server/oauth2"
+	"github.com/dexidp/dex/server/rar"
 	"github.com/dexidp/dex/server/replay"
 	"github.com/dexidp/dex/server/resources"
 	"github.com/dexidp/dex/server/tokens"
@@ -88,6 +90,10 @@ func (g *jwtBearer) ScopePolicy() ScopePolicy { return ScopePolicy{} }
 // syntax and leave its authorization to Authorize, which checks it against
 // the ID-JAG's resource claim.
 func (g *jwtBearer) ResourceMode(*Request) ResourceMode { return ResourceSelected }
+
+// HonorsAuthorizationDetails: a request may narrow an ID-JAG's authorization
+// details (RFC 9396 §6.1). Workload grants refuse them.
+func (g *jwtBearer) HonorsAuthorizationDetails() {}
 
 // SelectProfile routes by the assertion's unverified JOSE typ. Only ID-JAGs
 // are accepted; they require an authenticated client. The type is checked
@@ -236,16 +242,12 @@ func idJAGDenied(desc string) *oauth2.Error {
 // verifyAssertion checks the ID-JAG against assertion trust and the
 // profile's own rules (draft-06 §4.4.1): Dex as the single audience, the
 // expected recipient tenant, a DPoP key as the only confirmation method and
-// only for the JWT-DPoP grant, and no delegation or authorization details
-// Dex cannot honor. The caller checks the client_id claim against the
-// client. It consumes nothing.
+// only for the JWT-DPoP grant, and no delegation (act). The caller checks the
+// client_id claim against the client and the authorization details against
+// the resource (idJAGDetails). It consumes nothing.
 func (g *jwtBearer) verifyAssertion(ctx context.Context, req *Request) (*assertion.Verified, *oauth2.Error) {
 	log := func(reason string) {
 		g.logger.InfoContext(ctx, "ID-JAG rejected", "client_id", req.Credentials.ClientID, "reason", reason)
-	}
-	if req.AuthorizationDetails {
-		log("constrained_request")
-		return nil, &oauth2.Error{Type: oauth2.InvalidRequest, Description: "authorization_details is not supported for ID-JAGs.", Status: http.StatusBadRequest}
 	}
 	if unverifiedProof(req) {
 		log("dpop_disabled")
@@ -314,15 +316,47 @@ func (g *jwtBearer) verifyAssertion(ctx context.Context, req *Request) (*asserti
 		log("bound_assertion_as_bearer")
 		return nil, idJAGRejected("A DPoP-bound ID-JAG must be redeemed with the " + oauth2.GrantTypeJWTDPoP + " grant type.")
 	}
-	for _, name := range []string{"act", "authorization_details"} {
-		if _, present := v.Claims[name]; present {
-			// Delegation (act) and RAR are not implemented; such a grant is
-			// refused, never served as if it were unconstrained.
-			log("unsupported_" + name)
-			return nil, idJAGRejected("The ID-JAG carries " + name + ", which is not supported.")
-		}
+	if _, present := v.Claims["act"]; present {
+		// Delegation through an ID-JAG is not implemented; such a grant is
+		// refused, never served as if the user had acted alone.
+		log("unsupported_act")
+		return nil, idJAGRejected("The ID-JAG carries act, which is not supported.")
 	}
 	return v, nil
+}
+
+// idJAGDetailsClaim reads an ID-JAG's authorization_details claim
+// (draft-06 §3.1) for the resource it is redeemed for. Every detail must be
+// of the profile Dex implements, valid under the resource's contract, of a
+// type the source maps for this issuer, and narrow a scope the source
+// yields. A detail Dex cannot enforce fails the grant (invalid_grant); it is
+// never dropped, which would issue a token without the IdP's restriction.
+func idJAGDetailsClaim(claims map[string]any, resource storage.Resource, src storage.IDJAGSource) ([]storage.AuthorizationDetail, *oauth2.Error) {
+	raw, present := claims["authorization_details"]
+	if !present {
+		return nil, nil
+	}
+	b, err := json.Marshal(raw)
+	if err != nil {
+		return nil, idJAGRejected("The ID-JAG's authorization_details claim is malformed.")
+	}
+	parsed, oerr := rar.Parse(string(b))
+	if oerr != nil {
+		return nil, idJAGRejected("The ID-JAG's authorization_details cannot be enforced: " + oerr.Description)
+	}
+	details, oerr := rar.Validate(resource, parsed)
+	if oerr != nil {
+		return nil, idJAGRejected("The ID-JAG's authorization_details cannot be enforced: " + oerr.Description)
+	}
+	for _, d := range details {
+		if !slices.Contains(src.AuthorizationDetailTypes, d.Type) {
+			return nil, idJAGRejected(fmt.Sprintf("The ID-JAG's authorization_details type %q is not accepted from this issuer.", d.Type))
+		}
+	}
+	if oerr := rar.PermittedBy(resource, src.Scopes, details); oerr != nil {
+		return nil, idJAGRejected("The ID-JAG's authorization_details exceed what this issuer may grant.")
+	}
+	return details, nil
 }
 
 // confirmationJKT reads the cnf claim: present reports whether there is
@@ -485,13 +519,27 @@ func (g *jwtBearer) Authorize(ctx context.Context, req *Request, client storage.
 		}
 		ceiling = strings.Fields(str)
 	}
+	// The ID-JAG's authorization details, under the resource's contract
+	// and the source's mapping; checked before the scopes default, which
+	// leave out the scopes the details narrow.
+	claimDetails, oerr := idJAGDetailsClaim(v.Claims, e.resource, e.source)
+	if oerr != nil {
+		g.logger.InfoContext(ctx, "ID-JAG rejected: authorization details", append(attrs, "reason", oerr.Description)...)
+		return nil, oerr
+	}
+	narrowed := rar.NarrowedScopes(e.resource, claimDetails)
+	// An ID-JAG without a scope claim sets no scope ceiling, except one
+	// that carries details: it grants those, and no scope beside them.
+	_, bounded := v.Claims["scope"]
+	bounded = bounded || len(claimDetails) > 0
+
 	var granted []string
 	if len(req.Scopes) > 0 {
 		for _, s := range req.Scopes {
 			if slices.Contains(granted, s) {
 				continue
 			}
-			if _, present := v.Claims["scope"]; present && !slices.Contains(ceiling, s) {
+			if bounded && !slices.Contains(ceiling, s) {
 				return nil, oauth2.Errorf(oauth2.InvalidScope, http.StatusBadRequest, "Scope %q exceeds the ID-JAG.", s)
 			}
 			if !slices.Contains(e.source.Scopes, s) {
@@ -501,14 +549,33 @@ func (g *jwtBearer) Authorize(ctx context.Context, req *Request, client storage.
 		}
 	} else {
 		for _, s := range ceiling {
-			if slices.Contains(e.source.Scopes, s) && !slices.Contains(granted, s) {
+			// A scope the details narrow is left out: the token carries the
+			// narrow grant, never both.
+			if slices.Contains(e.source.Scopes, s) && !slices.Contains(granted, s) && !slices.Contains(narrowed, s) {
 				granted = append(granted, s)
 			}
 		}
-		if len(granted) == 0 {
+		if len(granted) == 0 && len(claimDetails) == 0 {
 			g.logger.InfoContext(ctx, "ID-JAG denied: no scope permitted", attrs...)
 			return nil, idJAGDenied("None of the ID-JAG's scopes is permitted for this resource.")
 		}
+	}
+	// The request may narrow the details, never add to them.
+	details := claimDetails
+	if len(req.Details) > 0 {
+		normalized, oerr := rar.Validate(e.resource, req.Details)
+		if oerr != nil {
+			return nil, oerr
+		}
+		if details, oerr = rar.Narrow(normalized, claimDetails); oerr != nil {
+			return nil, oerr
+		}
+	}
+	if oerr := rar.CheckScopes(e.resource, granted, details); oerr != nil {
+		return nil, oerr
+	}
+	if len(granted) == 0 && len(details) == 0 {
+		return nil, idJAGDenied("None of the ID-JAG's scopes is permitted for this resource.")
 	}
 
 	// An ID-JAG is redeemable more than once within its lifetime, so it is
@@ -543,6 +610,8 @@ func (g *jwtBearer) Authorize(ctx context.Context, req *Request, client storage.
 		AuthTime:  authTime,
 		Assertion: &tokens.AssertionProvenance{Issuer: p.Issuer, Tenant: p.Tenant},
 		DPoPJKT:   proofJKT(req),
+
+		AuthorizationDetails: details,
 	}, audit.Principal{Subject: p.Subject, Connector: p.ConnectorID})
 	if err != nil {
 		g.logger.ErrorContext(ctx, "failed to issue access token for an ID-JAG", "err", err)

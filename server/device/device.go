@@ -181,6 +181,15 @@ func (h *Handler) parseDeviceCodeRequest(r *http.Request) (deviceCodeRequest, *d
 	if oerr != nil {
 		return deviceCodeRequest{}, oauth2FlowError(oerr)
 	}
+	// RFC 9396 authorization details are not supported for the device
+	// flow; ignoring them would authorize more than was requested.
+	if r.Form.Has("authorization_details") {
+		return deviceCodeRequest{}, &deviceFlowError{
+			status:  http.StatusBadRequest,
+			code:    oauth2.InvalidAuthorizationDetails,
+			message: "authorization_details is not supported for the device flow.",
+		}
+	}
 
 	scopes := strings.Fields(r.Form.Get("scope"))
 	if len(scopes) == 0 && resource == "" {
@@ -318,7 +327,7 @@ func (h *Handler) authorizeResource(ctx context.Context, clientID, resource stri
 	if len(identity) > 0 && !tokens.HasOpenID(identity) {
 		return &oauth2.Error{Type: oauth2.InvalidScope, Description: "Identity scopes require the openid scope.", Status: http.StatusBadRequest}
 	}
-	target, oerr := resources.Authorize(ctx, h.Storage, h.Logger, resource, clientID, oauth2.GrantTypeDeviceCode, resourceScopes)
+	target, oerr := resources.Authorize(ctx, h.Storage, h.Logger, resource, clientID, oauth2.GrantTypeDeviceCode, resourceScopes, nil)
 	if oerr != nil {
 		return oerr
 	}
@@ -524,7 +533,7 @@ func (h *Handler) completeDeviceAuthorization(w http.ResponseWriter, r *http.Req
 	validRedirect := err == nil && strings.HasSuffix(redirectURL.Path, oauth2.DeviceCallbackURI)
 	challenge, cerr := oauth2.CalculateCodeChallenge(binding.ApprovalVerifier, oauth2.PKCEMethodS256)
 	if authCode.ClientID != binding.ClientID || authCode.ClientSource != binding.ClientSource || !validRedirect ||
-		authCode.Resource != binding.Resource || !sameScopes(authCode.Scopes, binding.Scopes) ||
+		authCode.Resource != binding.Resource || !sameScopes(authCode.Scopes, binding.Scopes) || len(authCode.AuthorizationDetails) > 0 ||
 		cerr != nil || authCode.PKCE.CodeChallengeMethod != oauth2.PKCEMethodS256 || authCode.PKCE.CodeChallenge != challenge {
 		h.Logger.ErrorContext(ctx, "device callback: auth code does not match the device request",
 			"auth_code_client_id", authCode.ClientID, "device_client_id", binding.ClientID)

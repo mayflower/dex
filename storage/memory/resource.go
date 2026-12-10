@@ -35,6 +35,7 @@ func copyResource(r storage.Resource) storage.Resource {
 			sources := make([]storage.IDJAGSource, 0, len(g.IDJAG))
 			for _, src := range g.IDJAG {
 				src.Scopes = slices.Clone(src.Scopes)
+				src.AuthorizationDetailTypes = slices.Clone(src.AuthorizationDetailTypes)
 				sources = append(sources, src)
 			}
 			g.IDJAG = sources
@@ -43,6 +44,14 @@ func copyResource(r storage.Resource) storage.Resource {
 	}
 	if r.Grants != nil {
 		r.Grants = grants
+	}
+	if r.AuthorizationDetailTypes != nil {
+		types := make([]storage.AuthorizationDetailType, 0, len(r.AuthorizationDetailTypes))
+		for _, t := range r.AuthorizationDetailTypes {
+			t.Actions = slices.Clone(t.Actions)
+			types = append(types, t)
+		}
+		r.AuthorizationDetailTypes = types
 	}
 	return r
 }

@@ -327,6 +327,18 @@ func (_u *AuthCodeUpdate) SetNillableDpopJkt(v *string) *AuthCodeUpdate {
 	return _u
 }
 
+// SetAuthorizationDetails sets the "authorization_details" field.
+func (_u *AuthCodeUpdate) SetAuthorizationDetails(v []byte) *AuthCodeUpdate {
+	_u.mutation.SetAuthorizationDetails(v)
+	return _u
+}
+
+// ClearAuthorizationDetails clears the value of the "authorization_details" field.
+func (_u *AuthCodeUpdate) ClearAuthorizationDetails() *AuthCodeUpdate {
+	_u.mutation.ClearAuthorizationDetails()
+	return _u
+}
+
 // Mutation returns the AuthCodeMutation object of the builder.
 func (_u *AuthCodeUpdate) Mutation() *AuthCodeMutation {
 	return _u.mutation
@@ -480,6 +492,12 @@ func (_u *AuthCodeUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if value, ok := _u.mutation.DpopJkt(); ok {
 		_spec.SetField(authcode.FieldDpopJkt, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.AuthorizationDetails(); ok {
+		_spec.SetField(authcode.FieldAuthorizationDetails, field.TypeBytes, value)
+	}
+	if _u.mutation.AuthorizationDetailsCleared() {
+		_spec.ClearField(authcode.FieldAuthorizationDetails, field.TypeBytes)
 	}
 	if _node, err = sqlgraph.UpdateNodes(ctx, _u.driver, _spec); err != nil {
 		if _, ok := err.(*sqlgraph.NotFoundError); ok {
@@ -799,6 +817,18 @@ func (_u *AuthCodeUpdateOne) SetNillableDpopJkt(v *string) *AuthCodeUpdateOne {
 	return _u
 }
 
+// SetAuthorizationDetails sets the "authorization_details" field.
+func (_u *AuthCodeUpdateOne) SetAuthorizationDetails(v []byte) *AuthCodeUpdateOne {
+	_u.mutation.SetAuthorizationDetails(v)
+	return _u
+}
+
+// ClearAuthorizationDetails clears the value of the "authorization_details" field.
+func (_u *AuthCodeUpdateOne) ClearAuthorizationDetails() *AuthCodeUpdateOne {
+	_u.mutation.ClearAuthorizationDetails()
+	return _u
+}
+
 // Mutation returns the AuthCodeMutation object of the builder.
 func (_u *AuthCodeUpdateOne) Mutation() *AuthCodeMutation {
 	return _u.mutation
@@ -982,6 +1012,12 @@ func (_u *AuthCodeUpdateOne) sqlSave(ctx context.Context) (_node *AuthCode, err 
 	}
 	if value, ok := _u.mutation.DpopJkt(); ok {
 		_spec.SetField(authcode.FieldDpopJkt, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.AuthorizationDetails(); ok {
+		_spec.SetField(authcode.FieldAuthorizationDetails, field.TypeBytes, value)
+	}
+	if _u.mutation.AuthorizationDetailsCleared() {
+		_spec.ClearField(authcode.FieldAuthorizationDetails, field.TypeBytes)
 	}
 	_node = &AuthCode{config: _u.config}
 	_spec.Assign = _node.assignValues

@@ -12,6 +12,7 @@ import (
 	"github.com/dexidp/dex/server/clientlookup"
 	"github.com/dexidp/dex/server/internal"
 	"github.com/dexidp/dex/server/oauth2"
+	"github.com/dexidp/dex/server/rar"
 	"github.com/dexidp/dex/server/resources"
 	"github.com/dexidp/dex/server/router"
 	"github.com/dexidp/dex/server/session"
@@ -80,8 +81,13 @@ func (h *Handler) buildApprovedURL(authReq storage.AuthRequest) string {
 // server-wide skip does not apply to it, and its consent is recorded under
 // Key, which includes the document's digest, so a security-relevant change of
 // the document asks again (CIMD draft-03 §10.5).
+//
+// A request with RFC 9396 authorization details is never exempt either: the
+// user approves each task grant as requested. Earlier consent to a scope, even
+// the broad scope the details narrow, does not approve them, and details are
+// not recorded as consent.
 func Satisfied(ctx context.Context, store storage.Storage, skipApproval bool, authReq *storage.AuthRequest, client clientlookup.Client) bool {
-	if authReq.ForceApprovalPrompt {
+	if authReq.ForceApprovalPrompt || len(authReq.AuthorizationDetails) > 0 {
 		return false
 	}
 	metadata := client.Provenance.StoredSource() != ""
@@ -221,6 +227,9 @@ func (h *Handler) handleApproval(w http.ResponseWriter, r *http.Request) {
 			offline := slices.Contains(scopes, tokens.ScopeOfflineAccess)
 			scopes = slices.DeleteFunc(scopes, func(s string) bool { return s == tokens.ScopeOfflineAccess })
 			api = &templates.ApprovalResource{ID: resource.ID, Name: resource.Name, Scopes: resourceScopes, Offline: offline}
+			for _, d := range rar.Describe(resource, authReq.AuthorizationDetails) {
+				api.Details = append(api.Details, templates.ApprovalDetail{Type: d.Type, Actions: d.Actions, Identifier: d.Identifier})
+			}
 		}
 		if err := h.Templates.Approval(r, w, authReq.ID, authReq.Claims.Username, client.Name, scopes, api, metadataClient); err != nil {
 			h.Logger.ErrorContext(ctx, "server template error", "err", err)
@@ -235,6 +244,7 @@ func (h *Handler) handleApproval(w http.ResponseWriter, r *http.Request) {
 		if r.FormValue("approval") != "approve" {
 			consentEvent.Action, consentEvent.Outcome, consentEvent.Reason = "deny", audit.Failure, audit.ReasonAccessDenied
 			consentEvent.RequestedScopes = authReq.Scopes
+			consentEvent.RequestedDetailTypes = storage.DetailTypes(authReq.AuthorizationDetails)
 			h.Audit.Emit(ctx, consentEvent)
 			h.renderError(r, w, http.StatusInternalServerError, "Approval rejected.")
 			return
@@ -272,6 +282,17 @@ func (h *Handler) handleApproval(w http.ResponseWriter, r *http.Request) {
 				if old.ResourceConsents[key] == nil {
 					old.ResourceConsents[key] = make(map[string][]string)
 				}
+				if len(authReq.AuthorizationDetails) > 0 {
+					// The details are approved for this request only; the
+					// scopes approved with them add to the remembered
+					// consent instead of replacing it.
+					for _, s := range resourceScopes {
+						if !slices.Contains(old.ResourceConsents[key][authReq.Resource], s) {
+							old.ResourceConsents[key][authReq.Resource] = append(old.ResourceConsents[key][authReq.Resource], s)
+						}
+					}
+					return old, nil
+				}
 				old.ResourceConsents[key][authReq.Resource] = resourceScopes
 				return old, nil
 			}); err != nil {
@@ -280,6 +301,7 @@ func (h *Handler) handleApproval(w http.ResponseWriter, r *http.Request) {
 		}
 		consentEvent.Action, consentEvent.Outcome, consentEvent.Reason = "approve", audit.Success, audit.ReasonOK
 		consentEvent.GrantedScopes = authReq.Scopes
+		consentEvent.GrantedDetailTypes = storage.DetailTypes(authReq.AuthorizationDetails)
 		h.Audit.Emit(ctx, consentEvent)
 		http.Redirect(w, r, h.buildApprovedURL(authReq), http.StatusSeeOther)
 	}

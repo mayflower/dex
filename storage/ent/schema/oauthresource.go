@@ -46,6 +46,10 @@ func (OAuthResource) Fields() []ent.Field {
 		// JSON-encoded []storage.WorkloadGrant (WAG); empty for none.
 		field.Bytes("workloads").
 			Optional(),
+		// JSON-encoded []storage.AuthorizationDetailType (RFC 9396); empty
+		// for none.
+		field.Bytes("authorization_detail_types").
+			Optional(),
 	}
 }
 

@@ -19,6 +19,7 @@ import (
 	"github.com/dexidp/dex/server/internal"
 	"github.com/dexidp/dex/server/lifecycle"
 	"github.com/dexidp/dex/server/oauth2"
+	"github.com/dexidp/dex/server/rar"
 	"github.com/dexidp/dex/server/session"
 	"github.com/dexidp/dex/server/tokens"
 	"github.com/dexidp/dex/storage"
@@ -85,6 +86,7 @@ const (
 	idJAGResourceNotAllowed = "resource_not_allowed"
 	idJAGResourceRequired   = "resource_required"
 	idJAGDPoPUnsupported    = "dpop_unsupported_by_target"
+	idJAGDetailsNotAllowed  = "authorization_details_not_allowed"
 )
 
 // idJAG issues ID-JAGs for token-exchange requests with requested_token_type
@@ -156,8 +158,9 @@ func (g *idJAG) Authorize(ctx context.Context, req *Request, client storage.Clie
 	if !req.ClientAuth.Authenticated {
 		return nil, reject("public_client", &oauth2.Error{Type: oauth2.InvalidClient, Description: "Client authentication is required.", Status: http.StatusUnauthorized})
 	}
-	if req.AuthorizationDetails {
-		return nil, reject("constrained_request", &oauth2.Error{Type: oauth2.InvalidRequest, Description: "authorization_details is not supported for ID-JAGs.", Status: http.StatusBadRequest})
+	if req.AuthorizationDetails && (client.Authorization == nil || client.Authorization.IDJAG == nil) {
+		// Only a client policy names the details a target accepts.
+		return nil, reject("constrained_request", rar.Invalid("authorization_details is not permitted for this client's ID-JAGs."))
 	}
 	if unverifiedProof(req) {
 		// DPoP is disabled: a binding the client asked for is refused, never
@@ -239,6 +242,9 @@ func (g *idJAG) Authorize(ctx context.Context, req *Request, client storage.Clie
 		if oerr != nil {
 			return nil, deny(reason, oerr)
 		}
+		if claims.AuthorizationDetails, oerr = idJAGDetails(target, req.Details); oerr != nil {
+			return nil, deny(idJAGDetailsNotAllowed, oerr)
+		}
 		scopes = target.scopes
 		if req.DPoP != nil && !target.DPoP {
 			// Binding to a target that does not enforce it would invite a
@@ -309,11 +315,14 @@ func (g *idJAG) Authorize(ctx context.Context, req *Request, client storage.Clie
 	g.metrics.issue(scopesReduced)
 
 	audit.RecordIssuance(ctx, audit.Principal{Subject: subject.userID, Connector: subject.connectorID}, strings.Fields(claims.Scope))
+	audit.RecordGrantedDetailTypes(ctx, storage.DetailTypes(claims.AuthorizationDetails))
 	resp := tokens.Response{
 		AccessToken:     token,
 		IssuedTokenType: oauth2.TokenTypeIDJAG,
 		TokenType:       "N_A",
 		ExpiresIn:       int(g.config.ValidFor.Seconds()),
+		// The granted details, which Dex normalizes (draft-06 §4.3.4).
+		AuthorizationDetails: claims.AuthorizationDetails,
 	}
 	if scopesReduced {
 		resp.Scope = claims.Scope
@@ -566,6 +575,62 @@ func (g *idJAG) evaluateTarget(clientID string, policy *storage.IDJAGPolicy, aud
 		return nil, idJAGNoScopeAllowed, &oauth2.Error{Type: oauth2.InvalidScope, Description: "No scope is permitted for this audience.", Status: http.StatusBadRequest}
 	}
 	return grant, "", nil
+}
+
+// idJAGDetails checks requested authorization details against the client's
+// policy for the target (draft-06 §4.3.3): each detail's type must be one
+// the target accepts, with only actions the policy permits for it and a
+// usable object identifier; the ID-JAG must name exactly one resource,
+// which the details' locations name. The target validates them again under
+// its own contract. Details are refused rather than filtered, so the client
+// never receives a grant other than the one it asked for.
+func idJAGDetails(target *idJAGGrant, requested []storage.AuthorizationDetail) ([]storage.AuthorizationDetail, *oauth2.Error) {
+	if len(requested) == 0 {
+		return nil, nil
+	}
+	if len(target.resources) != 1 {
+		return nil, rar.Invalid("authorization_details requires exactly one resource.")
+	}
+	resource := target.resources[0]
+	out := make([]storage.AuthorizationDetail, 0, len(requested))
+	seen := map[[2]string]bool{}
+	for i, d := range requested {
+		var allowed *storage.IDJAGDetailType
+		for j := range target.AuthorizationDetailTypes {
+			if target.AuthorizationDetailTypes[j].Type == d.Type {
+				allowed = &target.AuthorizationDetailTypes[j]
+			}
+		}
+		switch {
+		case allowed == nil:
+			return nil, rar.Invalid("authorization_details[%d]: type %q is not permitted for this audience.", i, d.Type)
+		case !storage.ValidAuthorizationDetailIdentifier(d.Identifier):
+			return nil, rar.Invalid("authorization_details[%d]: invalid identifier.", i)
+		case seen[[2]string{d.Type, d.Identifier}]:
+			return nil, rar.Invalid("authorization_details[%d]: a second detail for the same type and identifier.", i)
+		}
+		seen[[2]string{d.Type, d.Identifier}] = true
+		for _, loc := range d.Locations {
+			if loc != resource {
+				return nil, rar.Invalid("authorization_details[%d]: locations must name only the requested resource.", i)
+			}
+		}
+		named := map[string]bool{}
+		for _, a := range d.Actions {
+			if !slices.Contains(allowed.Actions, a) || named[a] {
+				return nil, rar.Invalid("authorization_details[%d]: action %q is not permitted.", i, a)
+			}
+			named[a] = true
+		}
+		var actions []string
+		for _, a := range allowed.Actions {
+			if named[a] {
+				actions = append(actions, a)
+			}
+		}
+		out = append(out, storage.AuthorizationDetail{Type: d.Type, Locations: []string{resource}, Actions: actions, Identifier: d.Identifier})
+	}
+	return out, nil
 }
 
 // knownAudience reports whether audience is an authorization server Dex

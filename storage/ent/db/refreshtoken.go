@@ -52,6 +52,8 @@ type RefreshToken struct {
 	ResourceGrantType string `json:"resource_grant_type,omitempty"`
 	// DpopJkt holds the value of the "dpop_jkt" field.
 	DpopJkt string `json:"dpop_jkt,omitempty"`
+	// AuthorizationDetails holds the value of the "authorization_details" field.
+	AuthorizationDetails []byte `json:"authorization_details,omitempty"`
 	// CreatedAt holds the value of the "created_at" field.
 	CreatedAt time.Time `json:"created_at,omitempty"`
 	// LastUsed holds the value of the "last_used" field.
@@ -64,7 +66,7 @@ func (*RefreshToken) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case refreshtoken.FieldScopes, refreshtoken.FieldClaimsGroups, refreshtoken.FieldConnectorData:
+		case refreshtoken.FieldScopes, refreshtoken.FieldClaimsGroups, refreshtoken.FieldConnectorData, refreshtoken.FieldAuthorizationDetails:
 			values[i] = new([]byte)
 		case refreshtoken.FieldClaimsEmailVerified:
 			values[i] = new(sql.NullBool)
@@ -199,6 +201,12 @@ func (_m *RefreshToken) assignValues(columns []string, values []any) error {
 			} else if value.Valid {
 				_m.DpopJkt = value.String
 			}
+		case refreshtoken.FieldAuthorizationDetails:
+			if value, ok := values[i].(*[]byte); !ok {
+				return fmt.Errorf("unexpected type %T for field authorization_details", values[i])
+			} else if value != nil {
+				_m.AuthorizationDetails = *value
+			}
 		case refreshtoken.FieldCreatedAt:
 			if value, ok := values[i].(*sql.NullTime); !ok {
 				return fmt.Errorf("unexpected type %T for field created_at", values[i])
@@ -299,6 +307,9 @@ func (_m *RefreshToken) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("dpop_jkt=")
 	builder.WriteString(_m.DpopJkt)
+	builder.WriteString(", ")
+	builder.WriteString("authorization_details=")
+	builder.WriteString(fmt.Sprintf("%v", _m.AuthorizationDetails))
 	builder.WriteString(", ")
 	builder.WriteString("created_at=")
 	builder.WriteString(_m.CreatedAt.Format(time.ANSIC))

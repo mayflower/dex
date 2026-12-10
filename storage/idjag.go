@@ -47,6 +47,10 @@ type IDJAGTarget struct {
 	// ID-JAG bound to the key of the request's DPoP proof; a proof for any
 	// other target is refused rather than dropped.
 	DPoP bool `json:"dpop,omitempty"`
+	// AuthorizationDetailTypes are the RFC 9396 authorization details the
+	// client may request in ID-JAGs for the target (draft-06 §4.3). A
+	// request with any other type is refused.
+	AuthorizationDetailTypes []IDJAGDetailType `json:"authorizationDetailTypes,omitempty"`
 }
 
 // IDJAGClaimNames are the identity claims a target may receive in addition
@@ -77,6 +81,9 @@ func (p *IDJAGPolicy) Validate() error {
 		}
 		audiences[t.Audience] = true
 		if err := validateResourceIDs(field+".resources", t.Resources); err != nil {
+			return err
+		}
+		if err := validateIDJAGTargetDetailTypes(field, t); err != nil {
 			return err
 		}
 		seen := map[string]bool{}

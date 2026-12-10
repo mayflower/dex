@@ -92,6 +92,16 @@ message IDJAGTarget {
   // The target accepts DPoP-bound ID-JAGs (JWT-DPoP grant); a request with a
   // DPoP proof then gets an ID-JAG bound to its key.
   bool dpop = 7;
+  // RFC 9396 authorization details the client may request in ID-JAGs for
+  // the target; a request with any other type is refused.
+  repeated IDJAGDetailType authorization_detail_types = 8;
+}
+
+// IDJAGDetailType permits authorization details of one type, with at most
+// the listed actions, in ID-JAGs for a target.
+message IDJAGDetailType {
+  string type = 1;
+  repeated string actions = 2;
 }
 
 // IntrospectionPolicy is a client's permission at the introspection endpoint.
@@ -646,6 +656,23 @@ message Resource {
   // Permissions of workloads without an OAuth client: Workload
   // Authorization Grants of trusted issuers (JWT bearer grant).
   repeated WorkloadGrant workloads = 7;
+  // RFC 9396 authorization details types the resource accepts, each with
+  // its contract; none refuses authorization_details for the resource.
+  repeated AuthorizationDetailType authorization_detail_types = 8;
+}
+
+// AuthorizationDetailType is a resource's contract for one RFC 9396
+// authorization details type: a detail grants its actions on one object,
+// narrowing the scope the type names.
+message AuthorizationDetailType {
+  // The type identifier.
+  string type = 1;
+  // Shown on the consent screen.
+  string description = 2;
+  // The resource scope the type narrows.
+  string scope = 3;
+  // The actions a detail of the type may name.
+  repeated string actions = 4;
 }
 
 // WorkloadGrant permits WAGs of one trusted issuer (and tenant) for a
@@ -704,6 +731,9 @@ message IDJAGSource {
   // DPoP-bound ID-JAGs of this source may be redeemed without separate
   // client authentication (JWT-DPoP grant).
   bool binding_authenticates_client = 4;
+  // The resource's authorization details types ID-JAGs of this issuer may
+  // carry; an ID-JAG with any other type is refused.
+  repeated string authorization_detail_types = 5;
 }
 
 // TokenExchangeSource is one kind of subject token a client may exchange

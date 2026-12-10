@@ -119,6 +119,18 @@ func (_u *OAuthResourceUpdate) ClearWorkloads() *OAuthResourceUpdate {
 	return _u
 }
 
+// SetAuthorizationDetailTypes sets the "authorization_detail_types" field.
+func (_u *OAuthResourceUpdate) SetAuthorizationDetailTypes(v []byte) *OAuthResourceUpdate {
+	_u.mutation.SetAuthorizationDetailTypes(v)
+	return _u
+}
+
+// ClearAuthorizationDetailTypes clears the value of the "authorization_detail_types" field.
+func (_u *OAuthResourceUpdate) ClearAuthorizationDetailTypes() *OAuthResourceUpdate {
+	_u.mutation.ClearAuthorizationDetailTypes()
+	return _u
+}
+
 // Mutation returns the OAuthResourceMutation object of the builder.
 func (_u *OAuthResourceUpdate) Mutation() *OAuthResourceMutation {
 	return _u.mutation
@@ -194,6 +206,12 @@ func (_u *OAuthResourceUpdate) sqlSave(ctx context.Context) (_node int, err erro
 	}
 	if _u.mutation.WorkloadsCleared() {
 		_spec.ClearField(oauthresource.FieldWorkloads, field.TypeBytes)
+	}
+	if value, ok := _u.mutation.AuthorizationDetailTypes(); ok {
+		_spec.SetField(oauthresource.FieldAuthorizationDetailTypes, field.TypeBytes, value)
+	}
+	if _u.mutation.AuthorizationDetailTypesCleared() {
+		_spec.ClearField(oauthresource.FieldAuthorizationDetailTypes, field.TypeBytes)
 	}
 	if _node, err = sqlgraph.UpdateNodes(ctx, _u.driver, _spec); err != nil {
 		if _, ok := err.(*sqlgraph.NotFoundError); ok {
@@ -306,6 +324,18 @@ func (_u *OAuthResourceUpdateOne) ClearWorkloads() *OAuthResourceUpdateOne {
 	return _u
 }
 
+// SetAuthorizationDetailTypes sets the "authorization_detail_types" field.
+func (_u *OAuthResourceUpdateOne) SetAuthorizationDetailTypes(v []byte) *OAuthResourceUpdateOne {
+	_u.mutation.SetAuthorizationDetailTypes(v)
+	return _u
+}
+
+// ClearAuthorizationDetailTypes clears the value of the "authorization_detail_types" field.
+func (_u *OAuthResourceUpdateOne) ClearAuthorizationDetailTypes() *OAuthResourceUpdateOne {
+	_u.mutation.ClearAuthorizationDetailTypes()
+	return _u
+}
+
 // Mutation returns the OAuthResourceMutation object of the builder.
 func (_u *OAuthResourceUpdateOne) Mutation() *OAuthResourceMutation {
 	return _u.mutation
@@ -411,6 +441,12 @@ func (_u *OAuthResourceUpdateOne) sqlSave(ctx context.Context) (_node *OAuthReso
 	}
 	if _u.mutation.WorkloadsCleared() {
 		_spec.ClearField(oauthresource.FieldWorkloads, field.TypeBytes)
+	}
+	if value, ok := _u.mutation.AuthorizationDetailTypes(); ok {
+		_spec.SetField(oauthresource.FieldAuthorizationDetailTypes, field.TypeBytes, value)
+	}
+	if _u.mutation.AuthorizationDetailTypesCleared() {
+		_spec.ClearField(oauthresource.FieldAuthorizationDetailTypes, field.TypeBytes)
 	}
 	_node = &OAuthResource{config: _u.config}
 	_spec.Assign = _node.assignValues

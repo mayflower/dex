@@ -46,6 +46,11 @@ type Authorization struct {
 	// is bound to (cnf.jkt), and a refresh token created from this
 	// authorization; empty for bearer tokens.
 	DPoPJKT string
+
+	// AuthorizationDetails are the approved RFC 9396 authorization details
+	// for Resource, stored with a refresh token created from this
+	// authorization as the ceiling of its refreshes.
+	AuthorizationDetails []storage.AuthorizationDetail
 }
 
 // TokenSet is what the /token endpoint returns for an Authorization.
@@ -67,6 +72,9 @@ type Response struct {
 	RefreshToken    string `json:"refresh_token,omitempty"`
 	IDToken         string `json:"id_token,omitempty"`
 	Scope           string `json:"scope,omitempty"`
+	// AuthorizationDetails are the granted RFC 9396 authorization details
+	// (RFC 9396 §7).
+	AuthorizationDetails []storage.AuthorizationDetail `json:"authorization_details,omitempty"`
 }
 
 // Response renders the token set as an OAuth2 token response as of now, filling

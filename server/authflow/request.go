@@ -18,6 +18,7 @@ import (
 	conns "github.com/dexidp/dex/server/connectors"
 	"github.com/dexidp/dex/server/dpop"
 	"github.com/dexidp/dex/server/oauth2"
+	"github.com/dexidp/dex/server/rar"
 	"github.com/dexidp/dex/server/resources"
 	"github.com/dexidp/dex/server/signer"
 	"github.com/dexidp/dex/server/tokens"
@@ -286,6 +287,24 @@ func (h *Handler) parseAuthorizationRequest(r *http.Request) (*storage.AuthReque
 	if oerr != nil {
 		return nil, "", newredirectedAuthErr(oerr.Type, "%s", oerr.Description)
 	}
+	// RFC 9396 authorization details narrow what a resource request
+	// grants; they are checked against the resource's contract below.
+	var details []storage.AuthorizationDetail
+	if q.Has("authorization_details") {
+		switch {
+		case len(q["authorization_details"]) > 1:
+			return nil, "", newredirectedAuthErr(oauth2.InvalidAuthorizationDetails, "authorization_details must be sent once.")
+		case resource == "":
+			return nil, "", newredirectedAuthErr(oauth2.InvalidAuthorizationDetails, "authorization_details requires a resource indicator.")
+		case isDeviceCallback(redirectURI):
+			return nil, "", newredirectedAuthErr(oauth2.InvalidAuthorizationDetails, "authorization_details is not supported for the device flow.")
+		case q.Get("authorization_details") == "":
+			return nil, "", newredirectedAuthErr(oauth2.InvalidAuthorizationDetails, "authorization_details is empty.")
+		}
+		if details, oerr = rar.Parse(q.Get("authorization_details")); oerr != nil {
+			return nil, "", newredirectedAuthErr(oerr.Type, "%s", oerr.Description)
+		}
+	}
 
 	// A metadata client is held to its resolved grant and response types
 	// and to the MCP profile: the code flow with S256 PKCE. (The device
@@ -425,9 +444,11 @@ func (h *Handler) parseAuthorizationRequest(r *http.Request) (*storage.AuthReque
 		if deviceCallback {
 			grantType = oauth2.GrantTypeDeviceCode
 		}
-		if oerr := h.validateResourceRequest(ctx, client.ID, grantType, resource, scopes, responseTypes, codeChallenge, codeChallengeMethod); oerr != nil {
+		target, oerr := h.validateResourceRequest(ctx, client.ID, grantType, resource, scopes, details, responseTypes, codeChallenge, codeChallengeMethod)
+		if oerr != nil {
 			return nil, "", newredirectedAuthErr(oerr.Type, "%s", oerr.Description)
 		}
+		details = target.Details
 	}
 
 	prompt, err := oauth2.ParsePrompt(q.Get("prompt"))
@@ -459,20 +480,21 @@ func (h *Handler) parseAuthorizationRequest(r *http.Request) (*storage.AuthReque
 	}
 
 	return &storage.AuthRequest{
-		ID:                  storage.NewID(),
-		ClientID:            client.ID,
-		State:               state,
-		Nonce:               nonce,
-		ForceApprovalPrompt: forceApproval,
-		Prompt:              prompt.String(),
-		MaxAge:              maxAge,
-		Scopes:              scopes,
-		RedirectURI:         redirectURI,
-		ResponseTypes:       responseTypes,
-		Resource:            resource,
-		DPoPJKT:             dpopJKT,
-		ClientSource:        clientlookup.Binding(resolved.Provenance, resolved.Public),
-		ConnectorID:         connectorID,
+		ID:                   storage.NewID(),
+		ClientID:             client.ID,
+		State:                state,
+		Nonce:                nonce,
+		ForceApprovalPrompt:  forceApproval,
+		Prompt:               prompt.String(),
+		MaxAge:               maxAge,
+		Scopes:               scopes,
+		RedirectURI:          redirectURI,
+		ResponseTypes:        responseTypes,
+		Resource:             resource,
+		DPoPJKT:              dpopJKT,
+		AuthorizationDetails: details,
+		ClientSource:         clientlookup.Binding(resolved.Provenance, resolved.Public),
+		ConnectorID:          connectorID,
 		PKCE: storage.PKCE{
 			CodeChallenge:       codeChallenge,
 			CodeChallengeMethod: codeChallengeMethod,
@@ -486,30 +508,32 @@ func (h *Handler) parseAuthorizationRequest(r *http.Request) (*storage.AuthReque
 // client the requested resource scopes through the code flow. A resource
 // request is a code-flow request with S256 PKCE. Identity scopes need openid;
 // offline_access does not, since it asks for a resource-bound refresh token.
-func (h *Handler) validateResourceRequest(ctx context.Context, clientID, grantType, resource string, scopes, responseTypes []string, codeChallenge, codeChallengeMethod string) *oauth2.Error {
+// Authorization details must satisfy the resource's contract (package rar);
+// the target carries them normalized.
+func (h *Handler) validateResourceRequest(ctx context.Context, clientID, grantType, resource string, scopes []string, details []storage.AuthorizationDetail, responseTypes []string, codeChallenge, codeChallengeMethod string) (*resources.Target, *oauth2.Error) {
 	invalid := func(typ, desc string) *oauth2.Error {
 		return &oauth2.Error{Type: typ, Description: desc, Status: http.StatusBadRequest}
 	}
 	if len(responseTypes) != 1 || responseTypes[0] != oauth2.ResponseTypeCode {
-		return invalid(oauth2.InvalidRequest, "Resource indicators require response_type=code.")
+		return nil, invalid(oauth2.InvalidRequest, "Resource indicators require response_type=code.")
 	}
 	if codeChallenge == "" || codeChallengeMethod != oauth2.PKCEMethodS256 {
-		return invalid(oauth2.InvalidRequest, "Resource indicators require PKCE with code_challenge_method=S256.")
+		return nil, invalid(oauth2.InvalidRequest, "Resource indicators require PKCE with code_challenge_method=S256.")
 	}
 	identity, resourceScopes := resources.SplitScopes(scopes)
 	identity = slices.DeleteFunc(identity, func(s string) bool { return s == tokens.ScopeOfflineAccess })
 	if len(identity) > 0 && !tokens.HasOpenID(identity) {
-		return invalid(oauth2.InvalidScope, "Identity scopes require the openid scope.")
+		return nil, invalid(oauth2.InvalidScope, "Identity scopes require the openid scope.")
 	}
-	target, oerr := resources.Authorize(ctx, h.Storage, h.Logger, resource, clientID, grantType, resourceScopes)
+	target, oerr := resources.Authorize(ctx, h.Storage, h.Logger, resource, clientID, grantType, resourceScopes, details)
 	if oerr != nil {
-		return oerr
+		return nil, oerr
 	}
 	// The device flow cannot bind tokens to a DPoP key (RFC 9449).
 	if target.Resource.RequireDPoP && grantType == oauth2.GrantTypeDeviceCode {
-		return invalid(oauth2.InvalidRequest, "The resource accepts only DPoP-bound access tokens, which the device flow cannot issue.")
+		return nil, invalid(oauth2.InvalidRequest, "The resource accepts only DPoP-bound access tokens, which the device flow cannot issue.")
 	}
-	return nil
+	return target, nil
 }
 
 // loopbackPortMatch reports whether redirectURI equals the registered
@@ -570,4 +594,12 @@ func (h *Handler) lookupClient(ctx context.Context, clientID string, notFoundSta
 		h.Logger.ErrorContext(ctx, "failed to get client", "client_id", clientID, "err", err)
 		return c, newDisplayedErr(http.StatusInternalServerError, "Database error.")
 	}
+}
+
+// isDeviceCallback recognizes a redirect to the device callback the way the
+// device handler does: by the suffix of its parsed path, so a client that
+// registered the callback in another form is recognized as well.
+func isDeviceCallback(redirectURI string) bool {
+	u, err := url.Parse(redirectURI)
+	return err == nil && strings.HasSuffix(u.Path, oauth2.DeviceCallbackURI)
 }

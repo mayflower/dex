@@ -101,7 +101,8 @@ In addition:
 2. **Actor.** The `actor_token` is a WAG, verified with the same trust and
    claim checks as a WAG redemption ([wag.md](wag.md#validation)): trusted
    issuer and tenant, signature, Dex as its only audience, lifetime. A WAG
-   carrying `cnf`, `act` or `authorization_details` is refused. In addition:
+   carrying `cnf`, `act` or `authorization_details` is refused (the request
+   may still carry an `authorization_details` parameter, below). In addition:
    - it must carry a `client_id` claim naming the requesting client. The
      agent's issuer thereby binds the WAG to the client it hands it to, and
      WAG redemption refuses any WAG with `client_id`: a client holding the
@@ -113,7 +114,13 @@ In addition:
    exists and is valid now. The agent is identified by its verified issuer,
    tenant and subject, never by the client or by the WAG's `nickname`.
 4. **Scopes.** Each requested scope is within the delegation and, when the
-   WAG has a `scope` claim, within that claim too.
+   WAG has a `scope` claim, within that claim too. RFC 9396
+   `authorization_details` ([rar.md](rar.md)) may narrow a scope to single
+   objects. They must lie within the subject token's authority, and the
+   scope that each detail narrows must be within the delegation and the
+   WAG's `scope` claim. Otherwise the request fails with
+   `invalid_authorization_details`. The delegated token carries the
+   details, and introspection reports them alongside `act`.
 5. **Controls.** Authorization controls ([lifecycle.md](lifecycle.md)) on the
    user, the client, the user-client relationship, every delegation
    reference of the chain and the agent are checked.
@@ -212,6 +219,7 @@ minutes. Resource servers that need immediate cancellation introspect.
 | --- | --- |
 | `invalid_request` | no delegation; delegation expired; subject token issued to another client; invalid, foreign, unbound (`client_id`) or replayed WAG, or one with `aud_tenant`, `cnf`, `act`; onward delegation not permitted, too deep or cyclic; delegated subject token without actor; actor token outside a resource exchange; wrong `actor_token_type`; DPoP-bound subject token (RFC 8693 §2.2.2) |
 | `invalid_scope` | scope beyond the delegation, the WAG's `scope` claim or the subject token's mapped ceiling |
+| `invalid_authorization_details` | details that are malformed, beyond the subject token, or narrowing a scope that the delegation or the WAG does not carry ([rar.md](rar.md)) |
 | `invalid_grant` | an authorization control disables the user, client, delegation reference or agent |
 | `invalid_target`, `unauthorized_client`, `401 invalid_client` | as for every resource exchange |
 | `server_error` | delegation, control or replay state unavailable (fails closed) |

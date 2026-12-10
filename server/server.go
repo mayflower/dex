@@ -184,6 +184,7 @@ func newServer(ctx context.Context, c Config) (*Server, error) {
 		DPoP:            s.dpop,
 
 		ClientMetadataEnabled: c.ClientMetadata != nil,
+		Storage:               c.Storage,
 	}
 
 	if err := s.openConnectors(ctx, c); err != nil {

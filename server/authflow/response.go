@@ -99,6 +99,8 @@ func (h *Handler) writeResponse(w http.ResponseWriter, r *http.Request, authReq 
 		Principal:     &audit.Principal{Subject: authReq.Claims.UserID, Connector: authReq.ConnectorID},
 		GrantedScopes: authReq.Scopes,
 		Resource:      authReq.Resource,
+
+		GrantedDetailTypes: storage.DetailTypes(authReq.AuthorizationDetails),
 	})
 
 	// "state" is returned only if the client sent one (RFC 6749 sections
@@ -208,21 +210,23 @@ func (h *Handler) issueCode(ctx context.Context, w http.ResponseWriter, r *http.
 		return true
 	}
 	resp.code = storage.AuthCode{
-		ID:            storage.NewID(),
-		SessionID:     resp.sessionID,
-		ClientID:      authReq.ClientID,
-		ConnectorID:   authReq.ConnectorID,
-		Nonce:         authReq.Nonce,
-		Scopes:        authReq.Scopes,
-		Resource:      authReq.Resource,
-		DPoPJKT:       authReq.DPoPJKT,
-		ClientSource:  authReq.ClientSource,
-		Claims:        authReq.Claims,
-		Expiry:        h.Now().Add(tokens.AuthCodeLifetime),
-		RedirectURI:   authReq.RedirectURI,
-		ConnectorData: authReq.ConnectorData,
-		PKCE:          authReq.PKCE,
-		AuthTime:      authReq.AuthTime,
+		ID:           storage.NewID(),
+		SessionID:    resp.sessionID,
+		ClientID:     authReq.ClientID,
+		ConnectorID:  authReq.ConnectorID,
+		Nonce:        authReq.Nonce,
+		Scopes:       authReq.Scopes,
+		Resource:     authReq.Resource,
+		DPoPJKT:      authReq.DPoPJKT,
+		ClientSource: authReq.ClientSource,
+
+		AuthorizationDetails: authReq.AuthorizationDetails,
+		Claims:               authReq.Claims,
+		Expiry:               h.Now().Add(tokens.AuthCodeLifetime),
+		RedirectURI:          authReq.RedirectURI,
+		ConnectorData:        authReq.ConnectorData,
+		PKCE:                 authReq.PKCE,
+		AuthTime:             authReq.AuthTime,
 	}
 	// What is issued to a metadata client is recorded in shared storage, so
 	// that any replica can revoke it if the client's document later names

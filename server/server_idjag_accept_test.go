@@ -370,11 +370,17 @@ func TestIDJAGAcceptanceRejections(t *testing.T) {
 		{name: "no permitted scope", raw: func() string { return tok(func(c map[string]any) { c["scope"] = "orders.admin" }) }, status: 400, errCode: "access_denied"},
 		{name: "client not entitled", client: "other", secret: "other-secret", raw: func() string { return tok(func(c map[string]any) { c["client_id"] = "other" }) }, status: 400, errCode: "access_denied"},
 		{name: "unsupported cnf", raw: func() string { return tok(func(c map[string]any) { c["cnf"] = map[string]any{"jkt": "abc"} }) }, status: 400, errCode: "invalid_grant"},
-		{name: "authorization_details claim", raw: func() string {
+		{name: "malformed authorization_details claim", raw: func() string {
 			return tok(func(c map[string]any) { c["authorization_details"] = []any{map[string]any{"type": "orders"}} })
 		}, status: 400, errCode: "invalid_grant"},
+		{name: "authorization_details claim the resource cannot enforce", raw: func() string {
+			return tok(func(c map[string]any) {
+				c["authorization_details"] = []any{map[string]any{"type": "orders", "actions": []any{"read"}, "identifier": "o-1"}}
+			})
+		}, status: 400, errCode: "invalid_grant"},
 		{name: "malformed DPoP proof", raw: func() string { return tok(nil) }, header: http.Header{"Dpop": {"eyJ.x.y"}}, status: 400, errCode: "invalid_dpop_proof"},
-		{name: "authorization_details parameter", raw: func() string { return tok(nil) }, extra: url.Values{"authorization_details": {`[{"type":"orders"}]`}}, status: 400, errCode: "invalid_request"},
+		{name: "malformed authorization_details parameter", raw: func() string { return tok(nil) }, extra: url.Values{"authorization_details": {`[{"type":"orders"}]`}}, status: 400, errCode: "invalid_authorization_details"},
+		{name: "authorization_details parameter beyond the ID-JAG", raw: func() string { return tok(nil) }, extra: url.Values{"authorization_details": {`[{"type":"orders","actions":["read"],"identifier":"o-1"}]`}}, status: 400, errCode: "invalid_authorization_details"},
 		{name: "expired", raw: func() string {
 			return tok(func(c map[string]any) {
 				c["iat"] = time.Now().Add(-time.Hour).Unix()

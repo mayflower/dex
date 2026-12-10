@@ -204,6 +204,12 @@ func (_c *AuthCodeCreate) SetNillableDpopJkt(v *string) *AuthCodeCreate {
 	return _c
 }
 
+// SetAuthorizationDetails sets the "authorization_details" field.
+func (_c *AuthCodeCreate) SetAuthorizationDetails(v []byte) *AuthCodeCreate {
+	_c.mutation.SetAuthorizationDetails(v)
+	return _c
+}
+
 // SetID sets the "id" field.
 func (_c *AuthCodeCreate) SetID(v string) *AuthCodeCreate {
 	_c.mutation.SetID(v)
@@ -461,6 +467,10 @@ func (_c *AuthCodeCreate) createSpec() (*AuthCode, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.DpopJkt(); ok {
 		_spec.SetField(authcode.FieldDpopJkt, field.TypeString, value)
 		_node.DpopJkt = value
+	}
+	if value, ok := _c.mutation.AuthorizationDetails(); ok {
+		_spec.SetField(authcode.FieldAuthorizationDetails, field.TypeBytes, value)
+		_node.AuthorizationDetails = value
 	}
 	return _node, _spec
 }

@@ -34,13 +34,24 @@ resources:
   - id: https://tasks.example.com/api
     name: Tasks API
     scopes: [tasks.read, tasks.write]
+    # A task detail grants actions on one task: it narrows tasks.write, which
+    # grants them on every task (docs/agent-identity/rar.md).
+    authorizationDetailTypes:
+      - type: https://tasks.example.com/task
+        description: Task
+        scope: tasks.write
+        actions: [read, update, close]
     grants:
       - clientID: agent-at-tasks
         grantTypes: ["urn:ietf:params:oauth:grant-type:jwt-bearer"]
-        scopes: [tasks.read]
+        scopes: [tasks.read, tasks.write]
         idJAG:
+          # The IdP's ID-JAGs may carry task details, which narrow
+          # tasks.write; the IdP's own policy issues tasks.write itself to
+          # nobody.
           - issuer: http://127.0.0.1:5556/dex
-            scopes: [tasks.read]
+            scopes: [tasks.read, tasks.write]
+            authorizationDetailTypes: [https://tasks.example.com/task]
 
 staticClients:
   - id: agent-at-tasks

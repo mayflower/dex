@@ -357,11 +357,11 @@ func init() {
 	// refreshtoken.DefaultDpopJkt holds the default value on creation for the dpop_jkt field.
 	refreshtoken.DefaultDpopJkt = refreshtokenDescDpopJkt.Default.(string)
 	// refreshtokenDescCreatedAt is the schema descriptor for created_at field.
-	refreshtokenDescCreatedAt := refreshtokenFields[18].Descriptor()
+	refreshtokenDescCreatedAt := refreshtokenFields[19].Descriptor()
 	// refreshtoken.DefaultCreatedAt holds the default value on creation for the created_at field.
 	refreshtoken.DefaultCreatedAt = refreshtokenDescCreatedAt.Default.(func() time.Time)
 	// refreshtokenDescLastUsed is the schema descriptor for last_used field.
-	refreshtokenDescLastUsed := refreshtokenFields[19].Descriptor()
+	refreshtokenDescLastUsed := refreshtokenFields[20].Descriptor()
 	// refreshtoken.DefaultLastUsed holds the default value on creation for the last_used field.
 	refreshtoken.DefaultLastUsed = refreshtokenDescLastUsed.Default.(func() time.Time)
 	// refreshtokenDescID is the schema descriptor for id field.

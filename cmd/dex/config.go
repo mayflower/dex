@@ -307,6 +307,8 @@ type staticResource struct {
 	Grants              []storage.ResourceGrant `json:"grants"`
 	RequireDPoP         bool                    `json:"requireDPoP"`
 	Workloads           []storage.WorkloadGrant `json:"workloads"`
+	// AuthorizationDetailTypes are the RFC 9396 types the resource accepts.
+	AuthorizationDetailTypes []storage.AuthorizationDetailType `json:"authorizationDetailTypes"`
 }
 
 // storageResources converts and validates the configured resources.
@@ -314,7 +316,10 @@ func (c Config) storageResources() ([]storage.Resource, error) {
 	resources := make([]storage.Resource, 0, len(c.Resources))
 	seen := map[string]bool{}
 	for _, sr := range c.Resources {
-		r := storage.Resource{ID: sr.ID, Name: sr.Name, Scopes: sr.Scopes, Grants: sr.Grants, RequireDPoP: sr.RequireDPoP, Workloads: sr.Workloads}
+		r := storage.Resource{
+			ID: sr.ID, Name: sr.Name, Scopes: sr.Scopes, Grants: sr.Grants, RequireDPoP: sr.RequireDPoP, Workloads: sr.Workloads,
+			AuthorizationDetailTypes: sr.AuthorizationDetailTypes,
+		}
 		if sr.AccessTokenLifetime != "" {
 			d, err := time.ParseDuration(sr.AccessTokenLifetime)
 			if err != nil {

@@ -28,8 +28,10 @@ type OAuthResource struct {
 	// RequireDpop holds the value of the "require_dpop" field.
 	RequireDpop bool `json:"require_dpop,omitempty"`
 	// Workloads holds the value of the "workloads" field.
-	Workloads    []byte `json:"workloads,omitempty"`
-	selectValues sql.SelectValues
+	Workloads []byte `json:"workloads,omitempty"`
+	// AuthorizationDetailTypes holds the value of the "authorization_detail_types" field.
+	AuthorizationDetailTypes []byte `json:"authorization_detail_types,omitempty"`
+	selectValues             sql.SelectValues
 }
 
 // scanValues returns the types for scanning values from sql.Rows.
@@ -37,7 +39,7 @@ func (*OAuthResource) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case oauthresource.FieldScopes, oauthresource.FieldGrants, oauthresource.FieldWorkloads:
+		case oauthresource.FieldScopes, oauthresource.FieldGrants, oauthresource.FieldWorkloads, oauthresource.FieldAuthorizationDetailTypes:
 			values[i] = new([]byte)
 		case oauthresource.FieldRequireDpop:
 			values[i] = new(sql.NullBool)
@@ -104,6 +106,12 @@ func (_m *OAuthResource) assignValues(columns []string, values []any) error {
 			} else if value != nil {
 				_m.Workloads = *value
 			}
+		case oauthresource.FieldAuthorizationDetailTypes:
+			if value, ok := values[i].(*[]byte); !ok {
+				return fmt.Errorf("unexpected type %T for field authorization_detail_types", values[i])
+			} else if value != nil {
+				_m.AuthorizationDetailTypes = *value
+			}
 		default:
 			_m.selectValues.Set(columns[i], values[i])
 		}
@@ -157,6 +165,9 @@ func (_m *OAuthResource) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("workloads=")
 	builder.WriteString(fmt.Sprintf("%v", _m.Workloads))
+	builder.WriteString(", ")
+	builder.WriteString("authorization_detail_types=")
+	builder.WriteString(fmt.Sprintf("%v", _m.AuthorizationDetailTypes))
 	builder.WriteByte(')')
 	return builder.String()
 }

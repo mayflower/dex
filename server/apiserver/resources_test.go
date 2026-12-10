@@ -113,6 +113,27 @@ func TestResourceAPI(t *testing.T) {
 	_, err = client.UpdateResource(ctx, &api.UpdateResourceReq{Resource: r})
 	require.NoError(t, err)
 
+	// Authorization details types (RFC 9396) and the ID-JAG sources that
+	// may grant them round-trip.
+	const orderType = "https://orders.example.com/order"
+	r.AuthorizationDetailTypes = []*api.AuthorizationDetailType{{Type: orderType, Description: "Order", Scope: "orders.write", Actions: []string{"read", "cancel"}}}
+	r.Grants = []*api.ResourceGrant{{
+		ClientId: "agent", GrantTypes: []string{storage.JWTBearerGrantType}, Scopes: []string{"orders.write"},
+		IdJag: []*api.IDJAGSource{{Issuer: "https://idp.example.com", Scopes: []string{"orders.write"}, AuthorizationDetailTypes: []string{orderType}}},
+	}}
+	_, err = client.UpdateResource(ctx, &api.UpdateResourceReq{Resource: r})
+	require.NoError(t, err)
+	got, err = client.GetResource(ctx, &api.GetResourceReq{Id: r.Id})
+	require.NoError(t, err)
+	require.True(t, proto.Equal(r, got.Resource), "round trip: %v", got.Resource)
+	stored, err = s.GetResource(ctx, r.Id)
+	require.NoError(t, err)
+	require.Equal(t, []storage.AuthorizationDetailType{{Type: orderType, Description: "Order", Scope: "orders.write", Actions: []string{"read", "cancel"}}}, stored.AuthorizationDetailTypes)
+	require.Equal(t, []string{orderType}, stored.Grants[0].IDJAG[0].AuthorizationDetailTypes)
+	r.AuthorizationDetailTypes, r.Grants = nil, nil
+	_, err = client.UpdateResource(ctx, &api.UpdateResourceReq{Resource: r})
+	require.NoError(t, err)
+
 	// Invalid resources never reach storage.
 	for name, bad := range map[string]*api.Resource{
 		"nil":                           nil,
@@ -127,6 +148,8 @@ func TestResourceAPI(t *testing.T) {
 		"bearer without ID-JAG sources": {Id: "https://a.example", Scopes: []string{"x"}, Grants: []*api.ResourceGrant{{ClientId: "c", GrantTypes: []string{storage.JWTBearerGrantType}, Scopes: []string{"x"}}}},
 		"nil ID-JAG source":             {Id: "https://a.example", Scopes: []string{"x"}, Grants: []*api.ResourceGrant{{ClientId: "c", GrantTypes: []string{storage.JWTBearerGrantType}, Scopes: []string{"x"}, IdJag: []*api.IDJAGSource{nil}}}},
 		"nil workload grant":            {Id: "https://a.example", Scopes: []string{"x"}, Workloads: []*api.WorkloadGrant{nil}},
+		"nil detail type":               {Id: "https://a.example", Scopes: []string{"x"}, AuthorizationDetailTypes: []*api.AuthorizationDetailType{nil}},
+		"detail type of no scope":       {Id: "https://a.example", Scopes: []string{"x"}, AuthorizationDetailTypes: []*api.AuthorizationDetailType{{Type: "t", Scope: "y", Actions: []string{"read"}}}},
 		"nil workload claim":            {Id: "https://a.example", Scopes: []string{"x"}, Workloads: []*api.WorkloadGrant{{Issuer: "https://w.example", Scopes: []string{"x"}, Claims: []*api.WorkloadClaim{nil}}}},
 		"workload nickname condition":   {Id: "https://a.example", Scopes: []string{"x"}, Workloads: []*api.WorkloadGrant{{Issuer: "https://w.example", Scopes: []string{"x"}, Claims: []*api.WorkloadClaim{{Name: "nickname", Values: []string{"n"}}}}}},
 		"connector without audiences": {Id: "https://a.example", Scopes: []string{"x"}, Grants: []*api.ResourceGrant{{

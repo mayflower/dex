@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/http/cookiejar"
 	"net/url"
 	"os"
 	"os/exec"
@@ -41,6 +42,7 @@ const (
 	exampleTasksAPI  = "https://tasks.example.com/api"
 	exampleCallback  = "http://127.0.0.1:5555/callback"
 	exampleTokenType = "urn:ietf:params:oauth:token-type:"
+	exampleTaskType  = "https://tasks.example.com/task"
 )
 
 // buildDex builds the dex binary into a directory removed after the test.
@@ -204,7 +206,9 @@ func signIn(t *testing.T, issuer, clientID, secret string, params url.Values) ma
 	for k, v := range params {
 		q[k] = v
 	}
-	c := &http.Client{CheckRedirect: func(req *http.Request, _ []*http.Request) error {
+	jar, err := cookiejar.New(nil)
+	require.NoError(t, err)
+	c := &http.Client{Jar: jar, CheckRedirect: func(req *http.Request, _ []*http.Request) error {
 		if strings.HasPrefix(req.URL.String(), exampleCallback) {
 			return http.ErrUseLastResponse
 		}
@@ -213,6 +217,13 @@ func signIn(t *testing.T, issuer, clientID, secret string, params url.Values) ma
 	resp, err := c.Get(issuer + "/auth?" + q.Encode())
 	require.NoError(t, err)
 	resp.Body.Close()
+	if resp.StatusCode == http.StatusOK && resp.Request.URL.Path == "/dex/approval" {
+		// A request with authorization details is always shown for
+		// approval; the user approves it.
+		resp, err = c.PostForm(resp.Request.URL.String(), url.Values{"req": {resp.Request.URL.Query().Get("req")}, "approval": {"approve"}})
+		require.NoError(t, err)
+		resp.Body.Close()
+	}
 	require.Equal(t, http.StatusSeeOther, resp.StatusCode, "redirect to the callback")
 	loc, err := url.Parse(resp.Header.Get("Location"))
 	require.NoError(t, err)
@@ -285,6 +296,39 @@ func TestAgentIdentityExamples(t *testing.T) {
 		require.Equal(t, true, in["active"])
 		require.Equal(t, exampleTasksAPI, in["aud"])
 		require.Equal(t, "agent-at-tasks", in["client_id"])
+
+		// 5. Authorization details: the agent asks the IdP for an ID-JAG that
+		// lets it update one task; the IdP carries them in the ID-JAG, the
+		// tasks AS enforces them, and the API sees them on introspection.
+		task := []any{map[string]any{"type": exampleTaskType, "locations": []any{exampleTasksAPI}, "actions": []any{"read", "update"}, "identifier": "task-1"}}
+		status, jag = postToken(t, idpIssuer+"/token", "agent", "agent-secret", url.Values{
+			"grant_type":           {"urn:ietf:params:oauth:grant-type:token-exchange"},
+			"requested_token_type": {exampleTokenType + "id-jag"},
+			"subject_token":        {idToken}, "subject_token_type": {exampleTokenType + "id_token"},
+			"audience": {asIssuer}, "resource": {exampleTasksAPI}, "scope": {"tasks.read"},
+			"authorization_details": {`[{"type":"` + exampleTaskType + `","actions":["update","read"],"identifier":"task-1"}]`},
+		})
+		require.Equal(t, http.StatusOK, status, jag)
+		require.Equal(t, task, jag["authorization_details"])
+		status, at = postToken(t, asIssuer+"/token", "agent-at-tasks", "agent-at-tasks-secret", url.Values{
+			"grant_type": {"urn:ietf:params:oauth:grant-type:jwt-bearer"}, "assertion": {jag["access_token"].(string)},
+		})
+		require.Equal(t, http.StatusOK, status, at)
+		require.Equal(t, task, at["authorization_details"])
+		require.Equal(t, "tasks.read", at["scope"], "the ID-JAG's scope and the detail, not tasks.write")
+		in = introspect(t, asIssuer, at["access_token"].(string))
+		require.Equal(t, task, in["authorization_details"])
+
+		// An action the IdP does not permit is refused there.
+		status, jag = postToken(t, idpIssuer+"/token", "agent", "agent-secret", url.Values{
+			"grant_type":           {"urn:ietf:params:oauth:grant-type:token-exchange"},
+			"requested_token_type": {exampleTokenType + "id-jag"},
+			"subject_token":        {idToken}, "subject_token_type": {exampleTokenType + "id_token"},
+			"audience": {asIssuer}, "resource": {exampleTasksAPI}, "scope": {"tasks.read"},
+			"authorization_details": {`[{"type":"` + exampleTaskType + `","actions":["close"],"identifier":"task-1"}]`},
+		})
+		require.Equal(t, http.StatusBadRequest, status, jag)
+		require.Equal(t, "invalid_authorization_details", jag["error"])
 	})
 
 	t.Run("workload agents and user delegation", func(t *testing.T) {
@@ -311,6 +355,16 @@ func TestAgentIdentityExamples(t *testing.T) {
 		user := signIn(t, issuer, "assistant-app", "assistant-app-secret", url.Values{"scope": {"tasks.read"}, "resource": {exampleTasksAPI}})
 		userToken := user["access_token"].(string)
 		sub := introspect(t, issuer, userToken)["sub"].(string)
+
+		// The user lets the assistant update one task, approving it on the
+		// consent screen.
+		narrow := signIn(t, issuer, "assistant-app", "assistant-app-secret", url.Values{
+			"resource":              {exampleTasksAPI},
+			"authorization_details": {`[{"type":"` + exampleTaskType + `","actions":["update"],"identifier":"task-7"}]`},
+		})
+		task := []any{map[string]any{"type": exampleTaskType, "locations": []any{exampleTasksAPI}, "actions": []any{"update"}, "identifier": "task-7"}}
+		require.Equal(t, task, narrow["authorization_details"])
+		require.Equal(t, task, introspect(t, issuer, narrow["access_token"].(string))["authorization_details"])
 
 		// The user's consent is recorded as a delegation through the gRPC API.
 		conn, err := grpc.NewClient(grpcAddr, grpc.WithTransportCredentials(insecure.NewCredentials()))
