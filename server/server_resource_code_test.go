@@ -13,6 +13,7 @@ import (
 	"net/http/cookiejar"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -381,6 +382,12 @@ func replicaBackends(t *testing.T) map[string]func(t *testing.T) (storage.Storag
 	}
 	// Kubernetes, when a cluster is configured as for its storage tests.
 	if path := os.Getenv("DEX_KUBERNETES_CONFIG_PATH"); path != "" {
+		// CI names it as ~/.kube/config.
+		if rest, ok := strings.CutPrefix(path, "~/"); ok {
+			home, err := os.UserHomeDir()
+			require.NoError(t, err)
+			path = filepath.Join(home, rest)
+		}
 		backends["kubernetes"] = twice(func() (storage.Storage, error) {
 			return (&kubernetes.Config{KubeConfigFile: path}).Open(logger)
 		})
