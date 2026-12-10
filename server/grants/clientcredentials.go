@@ -91,6 +91,7 @@ func (g *clientCredentials) Authorize(ctx context.Context, req *Request, client 
 			Resource: req.Target.Resource.ID,
 			Scopes:   req.Target.Scopes,
 			Lifetime: req.Target.Lifetime(),
+			DPoPJKT:  proofJKT(req),
 
 			AuthorizationDetails: req.Target.Details,
 		}, audit.Principal{Subject: client.ID})
@@ -127,6 +128,7 @@ func (g *clientCredentials) Authorize(ctx context.Context, req *Request, client 
 		// connectors with an empty ID via the config and API is prohibited.
 		ConnectorID: "",
 		Nonce:       req.Nonce,
+		DPoPJKT:     proofJKT(req),
 	}
 	return issueTokens(ctx, g.logger, g.issuer, auth, "", false)
 }

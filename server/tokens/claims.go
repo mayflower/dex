@@ -94,7 +94,9 @@ type IDTokenClaims struct {
 	FederatedIDClaims *FederatedIDClaims `json:"federated_claims,omitempty"`
 
 	// Confirmation binds an access token to a DPoP key (RFC 9449 §6.1).
-	// ID tokens never carry it.
+	// An ID token issued together with DPoP-bound tokens carries the same
+	// key, so Dex never accepts it as a bearer credential where it takes ID
+	// tokens as access tokens (introspection, UserInfo).
 	Confirmation *Confirmation `json:"cnf,omitempty"`
 }
 

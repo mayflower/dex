@@ -384,7 +384,7 @@ func TestDPoPRequirements(t *testing.T) {
 	}}))
 	resources := crmResources("crm-app")
 	resources[0].RequireDPoP = true
-	resources[0].Grants[0].GrantTypes = append(resources[0].Grants[0].GrantTypes, "client_credentials", "urn:ietf:params:oauth:grant-type:device_code")
+	resources[0].Grants[0].GrantTypes = append(resources[0].Grants[0].GrantTypes, "client_credentials")
 	for _, r := range resources {
 		require.NoError(t, r.Validate())
 		require.NoError(t, e.server.storage.CreateResource(ctx, r))
@@ -401,10 +401,14 @@ func TestDPoPRequirements(t *testing.T) {
 		require.Equal(t, http.StatusOK, r.status, r.body)
 		require.Equal(t, "DPoP", r.str("token_type"))
 
-		// A grant that cannot bind tokens is refused rather than issuing a
-		// bearer token.
-		r = dpopPostToken(t, e.client, e.issuer, url.Values{"grant_type": {"client_credentials"}, "scope": {"openid"}}, "strict-app", "strict-secret", key.proof(t, http.MethodPost, tokenURL, nil))
-		requireError(t, r, http.StatusBadRequest, "invalid_request")
+		// Every grant binds (RFC 9449 §5): client_credentials too, and
+		// only with a proof.
+		cc := url.Values{"grant_type": {"client_credentials"}, "scope": {"openid"}}
+		requireError(t, dpopPostToken(t, e.client, e.issuer, cc, "strict-app", "strict-secret"), http.StatusBadRequest, dpop.ErrInvalidProof)
+		r = dpopPostToken(t, e.client, e.issuer, cc, "strict-app", "strict-secret", key.proof(t, http.MethodPost, tokenURL, nil))
+		require.Equal(t, http.StatusOK, r.status, r.body)
+		require.Equal(t, "DPoP", r.str("token_type"))
+		require.Equal(t, key.jkt, cnfJKT(t, r.str("access_token")))
 	})
 
 	t.Run("resource", func(t *testing.T) {
@@ -425,20 +429,16 @@ func TestDPoPRequirements(t *testing.T) {
 		require.Equal(t, "DPoP", in["token_type"])
 		require.Equal(t, map[string]any{"jkt": key.jkt}, in["cnf"])
 
-		// client_credentials cannot bind tokens yet: the resource refuses
-		// a bearer token for it, with or without a proof.
-		r = dpopPostToken(t, e.client, e.issuer, url.Values{"grant_type": {"client_credentials"}, "resource": {crmResource}, "scope": {"crm.read"}}, "crm-app", "crm-secret")
-		requireError(t, r, http.StatusBadRequest, "invalid_request")
-		r = dpopPostToken(t, e.client, e.issuer, url.Values{"grant_type": {"client_credentials"}, "resource": {crmResource}, "scope": {"crm.read"}}, "crm-app", "crm-secret", key.proof(t, http.MethodPost, tokenURL, nil))
-		requireError(t, r, http.StatusBadRequest, "invalid_request")
-
-		// Neither can the device flow: refused at the device endpoint.
-		resp, err := e.client.PostForm(e.issuer+"/device/code", url.Values{"client_id": {"crm-app"}, "client_secret": {"crm-secret"}, "resource": {crmResource}, "scope": {"crm.read"}})
+		// client_credentials binds its resource token to a proof, and is
+		// refused a bearer token for the resource.
+		cc := url.Values{"grant_type": {"client_credentials"}, "resource": {crmResource}, "scope": {"crm.read"}}
+		requireError(t, dpopPostToken(t, e.client, e.issuer, cc, "crm-app", "crm-secret"), http.StatusBadRequest, dpop.ErrInvalidProof)
+		r = dpopPostToken(t, e.client, e.issuer, cc, "crm-app", "crm-secret", key.proof(t, http.MethodPost, tokenURL, nil))
+		require.Equal(t, http.StatusOK, r.status, r.body)
+		require.Equal(t, "DPoP", r.str("token_type"))
+		claims, err = v.Validate(ctx, r.str("access_token"), crmResource)
 		require.NoError(t, err)
-		var body map[string]any
-		require.NoError(t, json.NewDecoder(resp.Body).Decode(&body))
-		resp.Body.Close()
-		require.Equal(t, "invalid_request", body["error"], body)
+		require.Equal(t, key.jkt, claims.JKT())
 
 		// Another resource without the requirement still takes bearer tokens.
 		params, verifier = authorizeResource(t, c, conf, billingResource, []string{"read"})
@@ -628,4 +628,150 @@ func TestDPoPCORSHeaders(t *testing.T) {
 	require.Equal(t, []string{"Authorization", "DPoP"}, corsHeaders([]string{"Authorization"}, true))
 	require.Equal(t, []string{"Authorization", "dpop"}, corsHeaders([]string{"Authorization", "dpop"}, true))
 	require.Equal(t, []string{"Authorization"}, corsHeaders([]string{"Authorization"}, false))
+}
+
+// TestDPoPEveryGrant: DPoP applies to every access token request,
+// regardless of grant type (RFC 9449 §5). Each grant verifies a proof it is
+// sent (an invalid one is invalid_dpop_proof) and binds what it issues to
+// the proof's key; a public client's refresh token is bound, too.
+func TestDPoPEveryGrant(t *testing.T) {
+	e := newInteropEnv(t, func(c *Config) { c.PasswordConnector = "test" })
+	ctx := t.Context()
+	mockConnectorDataTestStorage(t, e.server.storage)
+	deviceCallback := e.server.issuerURL.AbsPath("/device/callback")
+	for _, c := range []storage.Client{
+		{ID: "cc-app", Secret: "cc-secret"},
+		{ID: "pw-pub", Public: true},
+		{ID: "tv-pub", Public: true, RedirectURIs: []string{"/device/callback", deviceCallback}},
+		{ID: "te-app", Secret: "te-secret"},
+	} {
+		require.NoError(t, e.server.storage.CreateClient(ctx, c))
+	}
+	tokenURL := e.issuer + "/token"
+	key, other := newDPoPKey(t), newDPoPKey(t)
+	badProof := func() string { return key.proof(t, http.MethodPost, e.issuer+"/userinfo", nil) }
+	requireBound := func(r tokenResult, tokenFields ...string) {
+		t.Helper()
+		require.Equal(t, http.StatusOK, r.status, r.body)
+		require.Equal(t, "DPoP", r.str("token_type"))
+		for _, f := range tokenFields {
+			require.Equal(t, key.jkt, cnfJKT(t, r.str(f)), f)
+		}
+	}
+	// requireBoundRefresh: the refresh token is redeemed only with a proof
+	// of the same key, and a refresh without one rotates nothing.
+	requireBoundRefresh := func(refreshToken, clientID, secret string) {
+		t.Helper()
+		require.NotEmpty(t, refreshToken)
+		requireError(t, dpopPostToken(t, e.client, e.issuer, dpopRefreshForm(refreshToken), clientID, secret), http.StatusBadRequest, dpop.ErrInvalidProof)
+		requireError(t, dpopPostToken(t, e.client, e.issuer, dpopRefreshForm(refreshToken), clientID, secret, other.proof(t, http.MethodPost, tokenURL, nil)), http.StatusBadRequest, "invalid_grant")
+		requireBound(dpopPostToken(t, e.client, e.issuer, dpopRefreshForm(refreshToken), clientID, secret, key.proof(t, http.MethodPost, tokenURL, nil)), "access_token")
+	}
+
+	t.Run("client_credentials", func(t *testing.T) {
+		form := url.Values{"grant_type": {"client_credentials"}, "scope": {"openid"}}
+		requireError(t, dpopPostToken(t, e.client, e.issuer, form, "cc-app", "cc-secret", badProof()), http.StatusBadRequest, dpop.ErrInvalidProof)
+		requireBound(dpopPostToken(t, e.client, e.issuer, form, "cc-app", "cc-secret", key.proof(t, http.MethodPost, tokenURL, nil)), "access_token", "id_token")
+		r := dpopPostToken(t, e.client, e.issuer, form, "cc-app", "cc-secret")
+		require.Equal(t, http.StatusOK, r.status, r.body)
+		require.Equal(t, "bearer", r.str("token_type"), "no proof: a bearer token, as before")
+		require.Empty(t, cnfJKT(t, r.str("access_token")))
+	})
+
+	t.Run("password", func(t *testing.T) {
+		form := url.Values{"grant_type": {"password"}, "username": {"test"}, "password": {"test"}, "scope": {"openid offline_access"}}
+		requireError(t, dpopPostToken(t, e.client, e.issuer, form, "pw-pub", "", badProof()), http.StatusBadRequest, dpop.ErrInvalidProof)
+		r := dpopPostToken(t, e.client, e.issuer, form, "pw-pub", "", key.proof(t, http.MethodPost, tokenURL, nil))
+		requireBound(r, "access_token", "id_token")
+		requireBoundRefresh(r.str("refresh_token"), "pw-pub", "")
+	})
+
+	t.Run("device_code", func(t *testing.T) {
+		code := startDevice(t, e.client, e.issuer, url.Values{"client_id": {"tv-pub"}, "scope": {"openid offline_access"}})
+		_, page, _ := approveDevice(t, e.client.Transport, e.issuer, code.UserCode, "mock")
+		deviceSuccess(t, page)
+		form := url.Values{"grant_type": {"urn:ietf:params:oauth:grant-type:device_code"}, "device_code": {code.DeviceCode}}
+		requireError(t, dpopPostToken(t, e.client, e.issuer, form, "tv-pub", "", badProof()), http.StatusBadRequest, dpop.ErrInvalidProof)
+		r := dpopPostToken(t, e.client, e.issuer, form, "tv-pub", "", key.proof(t, http.MethodPost, tokenURL, nil))
+		requireBound(r, "access_token", "id_token")
+		requireBoundRefresh(r.str("refresh_token"), "tv-pub", "")
+	})
+
+	t.Run("token_exchange", func(t *testing.T) {
+		for _, requested := range []string{"urn:ietf:params:oauth:token-type:access_token", "urn:ietf:params:oauth:token-type:id_token"} {
+			form := url.Values{
+				"grant_type": {"urn:ietf:params:oauth:grant-type:token-exchange"}, "connector_id": {"mock"}, "scope": {"openid"},
+				"subject_token": {"foobar"}, "subject_token_type": {"urn:ietf:params:oauth:token-type:id_token"}, "requested_token_type": {requested},
+			}
+			requireError(t, dpopPostToken(t, e.client, e.issuer, form, "te-app", "te-secret", badProof()), http.StatusBadRequest, dpop.ErrInvalidProof)
+			r := dpopPostToken(t, e.client, e.issuer, form, "te-app", "te-secret", key.proof(t, http.MethodPost, tokenURL, nil))
+			requireBound(r, "access_token")
+			require.Equal(t, requested, r.str("issued_token_type"))
+		}
+	})
+}
+
+// TestDPoPDeviceFlowResource: a resource that admits only DPoP-bound tokens
+// is served through the device flow; the poll that releases the tokens
+// must carry a proof, and gets bound tokens.
+func TestDPoPDeviceFlowResource(t *testing.T) {
+	e := newInteropEnv(t, nil)
+	ctx := t.Context()
+	require.NoError(t, e.server.storage.CreateClient(ctx, storage.Client{ID: "tv-pub", Public: true, RedirectURIs: []string{"/device/callback"}}))
+	res := storage.Resource{
+		ID: crmResource, Scopes: []string{"crm.read"}, RequireDPoP: true,
+		Grants: []storage.ResourceGrant{{ClientID: "tv-pub", GrantTypes: []string{"urn:ietf:params:oauth:grant-type:device_code"}, Scopes: []string{"crm.read"}}},
+	}
+	require.NoError(t, res.Validate())
+	require.NoError(t, e.server.storage.CreateResource(ctx, res))
+	key := newDPoPKey(t)
+
+	code := startDevice(t, e.client, e.issuer, url.Values{"client_id": {"tv-pub"}, "resource": {crmResource}, "scope": {"crm.read"}})
+	c, page, _ := approveDevice(t, e.client.Transport, e.issuer, code.UserCode, "mock")
+	if strings.HasSuffix(page.Request.URL.Path, "/approval") {
+		page = approveConsent(t, c, page)
+	}
+	deviceSuccess(t, page)
+	form := url.Values{"grant_type": {"urn:ietf:params:oauth:grant-type:device_code"}, "device_code": {code.DeviceCode}}
+	requireError(t, dpopPostToken(t, e.client, e.issuer, form, "tv-pub", ""), http.StatusBadRequest, dpop.ErrInvalidProof)
+	r := dpopPostToken(t, e.client, e.issuer, form, "tv-pub", "", key.proof(t, http.MethodPost, e.issuer+"/token", nil))
+	require.Equal(t, http.StatusOK, r.status, r.body)
+	require.Equal(t, "DPoP", r.str("token_type"))
+	v := &tokens.APIAccessTokenValidator{Issuer: e.issuer, Keys: oidc.NewRemoteKeySet(e.ctx, e.issuer+"/keys")}
+	claims, err := v.Validate(ctx, r.str("access_token"), crmResource)
+	require.NoError(t, err)
+	require.Equal(t, key.jkt, claims.JKT())
+}
+
+// TestDPoPResourceExchange: the resource token exchange and its delegation
+// profile bind the issued access token to the request's proof.
+func TestDPoPResourceExchange(t *testing.T) {
+	key := newDPoPKey(t)
+
+	t.Run("exchange", func(t *testing.T) {
+		e := newExchangeEnv(t)
+		issuer := e.httpServer.URL
+		form := exchangeForm(e.sourceToken(t, "fe.orders"), exchangeLedger, "ledger.read")
+		requireError(t, postTokenTo(t, e.server, issuer, form, "gateway", "gateway-secret", key.proof(t, http.MethodPost, issuer+"/userinfo", nil)), http.StatusBadRequest, dpop.ErrInvalidProof)
+		r := postTokenTo(t, e.server, issuer, form, "gateway", "gateway-secret", key.proof(t, http.MethodPost, issuer+"/token", nil))
+		require.Equal(t, http.StatusOK, r.status, r.body)
+		require.Equal(t, "DPoP", r.str("token_type"))
+		claims, err := e.validator().Validate(t.Context(), r.str("access_token"), exchangeLedger)
+		require.NoError(t, err)
+		require.Equal(t, key.jkt, claims.JKT())
+	})
+
+	t.Run("delegation", func(t *testing.T) {
+		e := newDelegationEnv(t)
+		e.delegate("user-1", delegationClient, platformAgent("agent-1"), delegationAPI, []string{"tasks.read"}, false)
+		form := url.Values{
+			"grant_type": {"urn:ietf:params:oauth:grant-type:token-exchange"}, "subject_token": {e.userToken("user-1", delegationClient, nil)},
+			"subject_token_type": {"urn:ietf:params:oauth:token-type:access_token"}, "resource": {delegationAPI}, "scope": {"tasks.read"},
+			"actor_token": {e.agentWAG("agent-1", nil)}, "actor_token_type": {"urn:ietf:params:oauth:token-type:jwt"},
+		}
+		r := postTokenTo(t, e.server, e.url, form, delegationClient, delegationClient+"-secret", key.proof(t, http.MethodPost, e.url+"/token", nil))
+		require.Equal(t, http.StatusOK, r.status, r.body)
+		require.Equal(t, "DPoP", r.str("token_type"))
+		require.Equal(t, key.jkt, cnfJKT(t, r.str("access_token")))
+	})
 }

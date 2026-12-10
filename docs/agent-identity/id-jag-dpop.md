@@ -78,6 +78,13 @@ request refused by the policy (target, subject token, key mismatch) has used
 its proof, and a retry needs a fresh one, as every DPoP request does
 (RFC 9449 §11.1). A refused proof or a nonce challenge records nothing.
 
+The other branches of the token exchange grant bind their tokens to a proof
+as well: an identity exchange (`connector_id`) returns an access or ID token
+with `cnf.jkt`, and a resource exchange or delegation a bound access token
+for the resource, all with `token_type: DPoP` ([dpop.md](dpop.md#which-grants-bind-tokens)).
+Only the ID-JAG branch keeps `token_type: N_A`, since an ID-JAG is a grant,
+not an access token.
+
 ## Redeeming bound ID-JAGs (Dex as resource AS)
 
 ### The JWT-DPoP grant
@@ -227,7 +234,10 @@ assertionTrust:
 
 A single-use ID-JAG's `jti` is recorded only after every other check passed,
 together with the proof's `jti`. The setting applies to bound and unbound
-ID-JAGs of the issuer.
+ID-JAGs of the issuer. Both records are kept a grace period beyond their
+acceptance window, so garbage collection on a replica whose clock runs ahead
+cannot re-admit them on a slower one; replica clocks must differ by less than
+that grace ([replay-protection.md](replay-protection.md#clock-assumption)).
 
 ## Discovery
 

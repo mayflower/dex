@@ -53,13 +53,11 @@ func (g *tokenExchange) isIDJAG(req *Request) bool {
 	return g.idJAG != nil && req.RequestedTokenType == oauth2.TokenTypeIDJAG
 }
 
-// DPoPMode: an ID-JAG request with a proof gets an ID-JAG bound to its key
-// (draft-06 §9.11.1.1); other exchanges do not bind their tokens.
-func (g *tokenExchange) DPoPMode(req *Request) DPoPMode {
-	if g.isIDJAG(req) {
-		return DPoPOptional
-	}
-	return DPoPIgnored
+// DPoPMode: a request with a proof gets its token bound to the proof's key:
+// an ID-JAG (draft-06 §9.11.1.1), a resource access token, or a Dex
+// access or ID token (RFC 9449 §5).
+func (g *tokenExchange) DPoPMode(*Request) DPoPMode {
+	return DPoPOptional
 }
 
 // DPoPBinding: the subject token's binding is checked with the subject
@@ -220,6 +218,7 @@ func (g *tokenExchange) Authorize(ctx context.Context, req *Request, client stor
 		Claims:      tokens.ClaimsFromIdentity(identity),
 		Scopes:      req.Scopes,
 		ConnectorID: req.ConnectorID,
+		DPoPJKT:     proofJKT(req),
 	}
 
 	// RFC 8693 returns a single requested token plus issued_token_type, not the
@@ -246,6 +245,10 @@ func (g *tokenExchange) Authorize(ctx context.Context, req *Request, client stor
 		tokenType = "N_A"
 	}
 	audit.RecordIssuance(ctx, audit.Principal{Subject: auth.Claims.UserID, Connector: auth.ConnectorID}, auth.Scopes)
+	tokenType := "bearer"
+	if auth.DPoPJKT != "" {
+		tokenType = tokens.TokenTypeFor(auth.DPoPJKT)
+	}
 	return tokens.Response{
 		AccessToken:     token,
 		IssuedTokenType: reqType,

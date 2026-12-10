@@ -102,6 +102,7 @@ func (g *password) Authorize(ctx context.Context, req *Request, client storage.C
 		Nonce:         req.Nonce,
 		ConnectorData: identity.ConnectorData,
 		ClientSource:  req.ClientAuth.Binding(),
+		DPoPJKT:       proofJKT(req),
 	}
 	return issueTokens(ctx, g.logger, g.issuer, auth, "", shouldIssueRefreshToken(conn, req.Scopes))
 }

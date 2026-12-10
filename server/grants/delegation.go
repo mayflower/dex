@@ -198,6 +198,7 @@ func (g *tokenExchange) delegate(ctx context.Context, req *Request, client stora
 		Assertion:     subject.assertion,
 		Actor:         &act,
 		Delegations:   delegations,
+		DPoPJKT:       proofJKT(req),
 
 		AuthorizationDetails: target.Details,
 	}, audit.Principal{Subject: subject.userID, Connector: subject.connectorID})

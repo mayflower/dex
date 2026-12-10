@@ -79,6 +79,15 @@ var (
 	ProfileIDJAG = Profile{Namespace: NamespaceIDJAG, SingleUse: false, MaxRetention: time.Hour, ClockSkew: time.Minute}
 )
 
+// GCGrace is how long a replay record is kept beyond the end of the
+// window in which any replica could still accept its input. Garbage
+// collection deletes a record with the clock of whichever replica runs it;
+// without the grace a replica whose clock runs ahead could delete a record
+// that a replica running behind still needs, and re-admit the input there.
+// Replica clocks must therefore differ by less than GCGrace (see
+// docs/agent-identity/replay-protection.md).
+const GCGrace = 5 * time.Minute
+
 // Key is the validated replay key of an input. Every field must come from the
 // validated trust and proof context, never from an unchecked claim.
 type Key struct {
@@ -218,7 +227,9 @@ func (g *Guard) Consume(ctx context.Context, p Pending) error {
 		g.checks.WithLabelValues(ns, resultRejected).Inc()
 		return ErrExpired
 	}
-	err := g.storage.CreateReplayEntry(ctx, storage.ReplayEntry{ID: p.id, Expiry: p.expiry})
+	// The stored expiry is the GC deadline: the acceptance window plus a
+	// grace for the clock skew between replicas.
+	err := g.storage.CreateReplayEntry(ctx, storage.ReplayEntry{ID: p.id, Expiry: p.expiry.Add(GCGrace)})
 	switch {
 	case err == nil:
 		g.checks.WithLabelValues(ns, resultAccepted).Inc()

@@ -5,8 +5,10 @@ Tracking: [mayflower/dex#13](https://github.com/mayflower/dex/issues/13) · Part
 
 A DPoP-bound access token is useless without the private key of the client
 that obtained it. The client proves possession of the key with a signed
-*proof* (a `dpop+jwt`) on every request. Dex binds the tokens of the
-authorization-code and refresh flows to that key:
+*proof* (a `dpop+jwt`) on every request. DPoP applies to every access token
+request, regardless of grant type (RFC 9449 §5): whenever a token request
+carries a proof, Dex binds the tokens it issues to that key
+([which grants bind tokens](#which-grants-bind-tokens)):
 
 - the access token carries the key's RFC 7638 thumbprint as `cnf.jkt`;
 - the ID token issued with it carries the same `cnf.jkt`. Relying parties
@@ -79,14 +81,18 @@ Every proof is checked as RFC 9449 §4.3 prescribes:
 | Serialization | compact JWS only |
 | Signature | verifies with the embedded key |
 | `htm` | the request method, exactly |
-| `htu` | the endpoint URL Dex derives from its configured issuer, compared without query and fragment after normalizing scheme, host, default port and percent-encoding. Forwarded headers are never trusted. |
-| `iat` | not older than the proof lifetime (default 2 minutes), at most 1 minute in the future |
+| Claims | exactly one JSON object; anything after it is refused |
+| `htu` | the endpoint URL Dex derives from its configured issuer, compared without query and fragment after RFC 3986 syntax- and scheme-based normalization (RFC 9449 §4.3): case of scheme and host, percent-encoding, dot segments (`/dex/./token` and `/dex/x/../token` name `/dex/token`), default port and empty path. An encoded slash (`%2F`) stays data, never a separator. Forwarded headers are never trusted. |
+| `iat` | a NumericDate (RFC 7519 §2): a JSON number, also non-integer or in exponent notation (`1700000000.5`, `1.7e9`); a JSON string is refused. Not older than the proof lifetime (default 2 minutes), at most 1 minute in the future. |
 | `jti` | present, at most 256 characters, accepted **once** across all replicas ([replay-protection.md](replay-protection.md), profile `dpop`) |
 | `ath` | at resources (UserInfo): the base64url SHA-256 of the access token. The token endpoint does not use it. |
 | `nonce` | when nonces are required: a current Dex nonce |
 
 A refused proof answers `400 invalid_dpop_proof` at the token endpoint and
 `401` with `WWW-Authenticate: DPoP error="invalid_dpop_proof"` at a resource.
+When the proof cannot be judged because replay storage or Dex's signing keys
+(needed to check a nonce) are unavailable, the answer is `500 server_error`,
+never an invalid proof or a nonce challenge.
 **A refused proof consumes nothing**: the authorization code stays
 redeemable and the refresh token does not rotate. The proof's `jti` is
 recorded together with the client assertion, after the proof, client
@@ -104,8 +110,10 @@ fresh proof carrying the nonce. Successful responses carry the next nonce.
 A nonce is a short JWS (`typ: dpop-nonce+jwt`) signed with Dex's signing
 keys. Every replica accepts the nonces of the others without shared nonce
 state, and a client cannot predict one. Nonces are not single-use: the proof's
-`jti` already is. A nonce is valid for the configured `nonceLifetime`;
-shortening it applies to nonces already issued.
+`jti` already is. A nonce is valid for the configured `nonceLifetime`. After
+the lifetime is shortened, nonces issued under the longer lifetime are
+rejected outright (`use_dpop_nonce`), even if they are younger than the new
+lifetime; the client retries with the nonce of the challenge.
 
 ### Browser clients
 
@@ -149,20 +157,36 @@ Discovery advertises the accepted algorithms as
 
 ## Which grants bind tokens
 
+Every grant at the token endpoint verifies a proof it is sent; an invalid
+proof is `400 invalid_dpop_proof` (or `use_dpop_nonce`) for every grant.
+
 | Grant | With a proof | Client or resource requires DPoP |
 | --- | --- | --- |
 | `authorization_code` | bound tokens, `token_type: DPoP` | proof required (`invalid_dpop_proof`) |
 | `refresh_token` | bound tokens; key continuity | proof required |
-| `client_credentials`, device code, token exchange | the header is ignored; bearer tokens, `token_type: Bearer` | refused with `invalid_request`: the grant cannot bind |
+| `client_credentials` | bound access token (and ID token), also for a resource | proof required |
+| `password` | bound access, ID and refresh tokens; key continuity on refresh | proof required |
+| `urn:ietf:params:oauth:grant-type:device_code` | the poll that releases the tokens binds them, refresh token included; every poll needs a fresh proof | proof required on that poll; a resource with `requireDPoP` is served |
+| Token exchange: identity exchange (`connector_id`, no resource) | the issued access or ID token carries `cnf.jkt`, `token_type: DPoP` | proof required |
+| Token exchange: resource exchange and delegation | bound access token for the resource | proof required |
 | ID-JAG issuance (token exchange) | an ID-JAG bound to the key, for targets with `dpop: true` ([id-jag-dpop.md](id-jag-dpop.md)) | proof required |
 | JWT bearer (ID-JAG redemption) | bound access token; a bound ID-JAG is refused | proof required |
 | JWT-DPoP (bound ID-JAG redemption) | always: the proof must match the ID-JAG's `cnf.jkt` | met |
 | Implicit and hybrid (`response_type` with `token` or `id_token`) | not possible: refused with `invalid_request` when `dpop_jkt` is sent or the client requires DPoP | |
 
-A bearer token is never presented as sender-constrained: it has no `cnf` and
-its `token_type` stays `bearer`/`Bearer`. Requiring DPoP on a resource makes
-Dex refuse every token for it that it cannot bind. With DPoP disabled,
-`dpop_jkt` is refused, since such a code could never be redeemed.
+Without a proof every grant issues bearer tokens as before. A bearer token is
+never presented as sender-constrained: it has no `cnf` and its `token_type`
+stays `bearer`/`Bearer`. Requiring DPoP on a resource makes Dex refuse every
+token for it that it cannot bind. A grant that cannot bind its tokens refuses
+a request with a proof (`invalid_request`) rather than silently answer with a
+bearer token; every grant Dex serves at the token endpoint binds, so this is
+only the fail-closed default for a grant added later.
+
+With DPoP disabled, `dpop_jkt` is refused, since such a code could never be
+redeemed. A `DPoP` header on an ID-JAG exchange, a JWT bearer or WAG
+redemption is refused with `invalid_request`; the other grants ignore it, as a
+server without DPoP support does, and answer `token_type: Bearer`
+(RFC 9449 §5 makes the client check `token_type`).
 
 A bound token is never exchanged for an unbound one: resource token exchange
 refuses a DPoP-bound subject token (`invalid_request`), and ID-JAG issuance
@@ -179,7 +203,13 @@ Dex's UserInfo endpoint is a DPoP-aware resource (RFC 9449 §7):
   key for `GET`/`POST` on the UserInfo URL, including `ath`;
 - a bearer token is accepted only with the `Bearer` scheme;
 - `WWW-Authenticate` challenges name both schemes and the accepted
-  algorithms.
+  algorithms. An error (`invalid_token`) is put only on the challenge of the
+  scheme the request used; the other scheme is still offered, without an
+  error (RFC 9449 §7.2, Figure 18);
+- a request with more than one credential, that is several `Authorization`
+  header fields or several credentials folded into one, is ambiguous:
+  `400 invalid_request`, with the error on both challenges (RFC 9449 §7.2,
+  Figure 19).
 
 ### Your API
 
@@ -222,8 +252,6 @@ carries the reason `invalid_dpop_proof` or `use_dpop_nonce`.
 - Client ID Metadata Documents cannot yet declare
   `dpop_bound_access_tokens`; such clients can still use DPoP voluntarily,
   and resources can require it.
-- `client_credentials`, the device flow and resource token exchange do not
-  bind tokens yet.
 - `UpdateClient` and `UpdateResource` replace the whole record: a gRPC client
   built before these fields existed clears `dpop.required` and
   `require_dpop` when it updates the object.

@@ -245,20 +245,23 @@ type DPoPMode int
 // DPoP modes.
 const (
 	// DPoPIgnored: the header is not verified and the result is not bound.
+	// Only with DPoP disabled.
 	DPoPIgnored DPoPMode = iota
 	// DPoPOptional: a proof, when present, is verified and the result is
 	// bound to its key.
 	DPoPOptional
 	// DPoPRequired: a proof is required (the JWT-DPoP grant).
 	DPoPRequired
+	// DPoPRefused: the grant cannot bind what it issues; a request with a
+	// proof is refused rather than answered with a bearer token.
+	DPoPRefused
 )
 
 // DPoPGrant is a grant that binds what it issues to the key of a DPoP proof
 // (RFC 9449). The endpoint verifies the proof before the client is
-// authenticated and before the grant runs. For other grants, and requests a
-// grant's mode ignores, a DPoP header is not verified and the tokens are
-// bearer tokens (token_type Bearer); a client whose policy requires DPoP
-// cannot use them.
+// authenticated and before the grant runs. DPoP applies to every access
+// token request (RFC 9449 §5): a grant that does not implement DPoPGrant is
+// DPoPRefused, so a proof is never silently ignored while DPoP is enabled.
 type DPoPGrant interface {
 	Grant
 	// DPoPMode is the grant's treatment of DPoP for req.

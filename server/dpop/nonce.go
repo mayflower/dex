@@ -83,21 +83,23 @@ func (n *Nonces) Current(ctx context.Context) (string, error) {
 	return nonce, nil
 }
 
-// Valid reports whether nonce is a current nonce of this issuer.
-func (n *Nonces) Valid(ctx context.Context, nonce string) bool {
+// Valid reports whether nonce is a current nonce of this issuer. An error
+// means the signing keys could not be read: the nonce was not judged, and
+// the caller answers a server error, not a nonce challenge.
+func (n *Nonces) Valid(ctx context.Context, nonce string) (bool, error) {
 	if nonce == "" || len(nonce) > maxProofLength {
-		return false
+		return false, nil
 	}
 	jws, err := jose.ParseSignedCompact(nonce, []jose.SignatureAlgorithm{jose.RS256, jose.RS384, jose.RS512, jose.ES256, jose.ES384, jose.ES512, jose.EdDSA})
 	if err != nil || len(jws.Signatures) != 1 {
-		return false
+		return false, nil
 	}
 	if typ, _ := jws.Signatures[0].Protected.ExtraHeaders[jose.HeaderType].(string); !strings.EqualFold(typ, NonceType) {
-		return false
+		return false, nil
 	}
 	keys, err := n.Signer.ValidationKeys(ctx)
 	if err != nil {
-		return false
+		return false, fmt.Errorf("read DPoP nonce validation keys: %w", err)
 	}
 	kid := jws.Signatures[0].Protected.KeyID
 	for _, key := range keys {
@@ -110,11 +112,11 @@ func (n *Nonces) Valid(ctx context.Context, nonce string) bool {
 		}
 		var c nonceClaims
 		if json.Unmarshal(payload, &c) != nil || c.Issuer != n.Issuer {
-			return false
+			return false, nil
 		}
 		now := n.now()
 		iat, exp := time.Unix(c.IssuedAt, 0), time.Unix(c.Expiry, 0)
-		return !iat.After(now.Add(clockSkew)) && now.Before(exp) && exp.Sub(iat) <= n.lifetime()
+		return !iat.After(now.Add(clockSkew)) && now.Before(exp) && exp.Sub(iat) <= n.lifetime(), nil
 	}
-	return false
+	return false, nil
 }

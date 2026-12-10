@@ -553,10 +553,6 @@ func (h *Handler) validateResourceRequest(ctx context.Context, clientID, grantTy
 	if oerr != nil {
 		return nil, oerr
 	}
-	// The device flow cannot bind tokens to a DPoP key (RFC 9449).
-	if target.Resource.RequireDPoP && grantType == oauth2.GrantTypeDeviceCode {
-		return nil, invalid(oauth2.InvalidRequest, "The resource accepts only DPoP-bound access tokens, which the device flow cannot issue.")
-	}
 	return target, nil
 }
 

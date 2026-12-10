@@ -38,11 +38,24 @@ func (h *Handler) Mount(m router.Mux) {
 }
 
 // challenge is the WWW-Authenticate value for a request without a usable
-// token: both schemes when DPoP is enabled (RFC 9449 §7.1).
+// token: both schemes when DPoP is enabled (RFC 9449 §7.1). The error, if
+// any, is on both challenges: the request used no scheme, or an ambiguous
+// one (RFC 9449 §7.2, Figure 19).
 func (h *Handler) challenge(errorCode string) string {
+	return h.challengeFor("", errorCode)
+}
+
+// challengeFor is the WWW-Authenticate value for a request that used
+// scheme: the error is on that scheme's challenge only, and the other
+// scheme is still offered, without an error, so a client learns that DPoP
+// is supported and with which algorithms (RFC 9449 §7.2, Figure 18). An
+// empty scheme puts the error on both.
+func (h *Handler) challengeFor(scheme, errorCode string) string {
 	bearer, dpopScheme := "Bearer", "DPoP"
-	if errorCode != "" {
+	if errorCode != "" && scheme != "DPoP" {
 		bearer += ` error="` + errorCode + `"`
+	}
+	if errorCode != "" && scheme != "Bearer" {
 		dpopScheme += ` error="` + errorCode + `",`
 	}
 	if h.DPoP == nil {
@@ -51,8 +64,18 @@ func (h *Handler) challenge(errorCode string) string {
 	return bearer + ", " + dpopScheme + ` algs="` + strings.Join(h.DPoP.SupportedAlgorithms(), " ") + `"`
 }
 
+// ambiguousCredentials reports a request that presents more than one
+// credential: several Authorization header fields, or one field with
+// several credentials folded into it. Which token, and which scheme, the
+// client meant is unknown, so the request is invalid (RFC 6750 §2,
+// RFC 9449 §7.2 Figure 19).
+func ambiguousCredentials(r *http.Request) bool {
+	values := r.Header.Values("Authorization")
+	return len(values) > 1 || len(values) == 1 && strings.Contains(values[0], ",")
+}
+
 // credentials splits the Authorization header into its scheme (Bearer or
-// DPoP) and token.
+// DPoP) and token. The caller has refused ambiguous credentials.
 func credentials(r *http.Request) (scheme, token string) {
 	auth := r.Header.Get("authorization")
 	for _, s := range []string{"Bearer", "DPoP"} {
@@ -66,6 +89,11 @@ func credentials(r *http.Request) (scheme, token string) {
 func (h *Handler) handle(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
+	if ambiguousCredentials(r) {
+		w.Header().Set("WWW-Authenticate", h.challenge(oauth2.InvalidRequest))
+		h.writeError(w, oauth2.InvalidRequest, "Multiple methods used to include access token.", http.StatusBadRequest)
+		return
+	}
 	scheme, rawIDToken := credentials(r)
 	if scheme == "" || scheme == "DPoP" && h.DPoP == nil {
 		// No authentication information, or an unsupported method: RFC 6750
@@ -76,7 +104,7 @@ func (h *Handler) handle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	invalidToken := func() {
-		w.Header().Set("WWW-Authenticate", h.challenge(oauth2.InvalidToken))
+		w.Header().Set("WWW-Authenticate", h.challengeFor(scheme, oauth2.InvalidToken))
 		h.writeError(w, oauth2.InvalidToken, "Invalid bearer token.", http.StatusUnauthorized)
 	}
 

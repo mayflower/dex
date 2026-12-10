@@ -11,13 +11,23 @@ import (
 	"github.com/dexidp/dex/storage"
 )
 
-// dpopMode is the grant's DPoP treatment of req on this server.
+// dpopMode is the grant's DPoP treatment of req on this server. With DPoP
+// enabled every grant verifies a proof it is sent (RFC 9449 §5): a grant
+// that cannot bind refuses it.
 func (h *Handler) dpopMode(grant Grant, req *Request) DPoPMode {
-	g, ok := grant.(DPoPGrant)
-	if !ok || h.DPoP == nil {
+	if h.DPoP == nil {
 		return DPoPIgnored
 	}
+	g, ok := grant.(DPoPGrant)
+	if !ok {
+		return DPoPRefused
+	}
 	return g.DPoPMode(req)
+}
+
+// binds reports whether a mode binds the issued tokens to a proof.
+func (m DPoPMode) binds() bool {
+	return m == DPoPOptional || m == DPoPRequired
 }
 
 // verifyDPoP runs the shared DPoP phase (RFC 9449 §5): for a grant that
@@ -28,6 +38,12 @@ func (h *Handler) dpopMode(grant Grant, req *Request) DPoPMode {
 func (h *Handler) verifyDPoP(ctx context.Context, grant Grant, req *Request) *oauth2.Error {
 	mode := h.dpopMode(grant, req)
 	if mode == DPoPIgnored {
+		return nil
+	}
+	if mode == DPoPRefused {
+		if len(req.dpopProofs) > 0 {
+			return &oauth2.Error{Type: oauth2.InvalidRequest, Description: "This grant type cannot issue DPoP-bound tokens; send the request without a DPoP proof.", Status: http.StatusBadRequest}
+		}
 		return nil
 	}
 	if len(req.dpopProofs) == 0 {
@@ -49,7 +65,7 @@ func (h *Handler) verifyDPoP(ctx context.Context, grant Grant, req *Request) *oa
 
 // requireClientDPoP enforces the client's DPoP requirement for every grant.
 func (h *Handler) requireClientDPoP(grant Grant, req *Request, client storage.Client) *oauth2.Error {
-	supported := h.dpopMode(grant, req) != DPoPIgnored
+	supported := h.dpopMode(grant, req).binds()
 	if client.RequiresDPoP() {
 		if !supported {
 			return &oauth2.Error{Type: oauth2.InvalidRequest, Description: "This client must use DPoP, which this grant type does not support.", Status: http.StatusBadRequest}
@@ -65,7 +81,7 @@ func (h *Handler) requireClientDPoP(grant Grant, req *Request, client storage.Cl
 // request proves possession of that key.
 func (h *Handler) checkDPoPBinding(ctx context.Context, grant Grant, req *Request, client storage.Client) *oauth2.Error {
 	g, ok := grant.(DPoPGrant)
-	if !ok || h.dpopMode(grant, req) == DPoPIgnored {
+	if !ok || !h.dpopMode(grant, req).binds() {
 		return nil
 	}
 	bound, oerr := g.DPoPBinding(ctx, req, client)
@@ -109,7 +125,36 @@ func dpopUnavailable() *oauth2.Error {
 // bindsDPoP reports whether grant binds its tokens to DPoP proofs for req
 // here.
 func (h *Handler) bindsDPoP(grant Grant, req *Request) bool {
-	return h.dpopMode(grant, req) != DPoPIgnored
+	return h.dpopMode(grant, req).binds()
+}
+
+// DPoPMode: client_credentials binds its access tokens, resource-bound or
+// not, to a proof when one is sent (RFC 9449 §5).
+func (g *clientCredentials) DPoPMode(*Request) DPoPMode { return DPoPOptional }
+
+// DPoPBinding: the client presents no bound credential.
+func (g *clientCredentials) DPoPBinding(context.Context, *Request, storage.Client) (string, *oauth2.Error) {
+	return "", nil
+}
+
+// DPoPMode: the password grant binds its access and refresh tokens to a
+// proof when one is sent (RFC 9449 §5).
+func (g *password) DPoPMode(*Request) DPoPMode { return DPoPOptional }
+
+// DPoPBinding: a username and password are not bound to a key.
+func (g *password) DPoPBinding(context.Context, *Request, storage.Client) (string, *oauth2.Error) {
+	return "", nil
+}
+
+// DPoPMode: the device_code grant binds the tokens a poll releases to the
+// poll's proof (RFC 9449 §5), through the code redemption it shares with
+// the authorization_code grant. Each poll needs a fresh proof.
+func (g *deviceCode) DPoPMode(*Request) DPoPMode { return DPoPOptional }
+
+// DPoPBinding: a device code is not bound to a key; the approval code it
+// redeems is checked by the redemption.
+func (g *deviceCode) DPoPBinding(context.Context, *Request, storage.Client) (string, *oauth2.Error) {
+	return "", nil
 }
 
 // proofJKT is the thumbprint of the request's verified proof, empty without

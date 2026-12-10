@@ -19,8 +19,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -67,14 +69,18 @@ const (
 	maxRSABits           = 8192
 	maxProofLength       = 8 << 10
 	maxJTILength         = replay.MaxIDLength
+	// maxIAT bounds a proof's iat (the end of year 9999): a NumericDate
+	// beyond it cannot be a creation time and would overflow time
+	// arithmetic.
+	maxIAT = 253402300799
 )
 
 // Error is a refused proof. Code is ErrInvalidProof or ErrUseNonce.
 type Error struct {
 	Code        string
 	Description string
-	// Unavailable marks a failure of the replay storage, not of the proof:
-	// callers answer it as a server error.
+	// Unavailable marks a failure of the replay storage or the signing
+	// keys, not of the proof: callers answer it as a server error.
 	Unavailable bool
 }
 
@@ -130,7 +136,7 @@ type proofClaims struct {
 	JTI   string           `json:"jti"`
 	HTM   string           `json:"htm"`
 	HTU   string           `json:"htu"`
-	IAT   *json.Number     `json:"iat"`
+	IAT   json.RawMessage  `json:"iat"`
 	ATH   *string          `json:"ath"`
 	Nonce *json.RawMessage `json:"nonce"`
 }
@@ -164,10 +170,10 @@ func (v *Verifier) Verify(ctx context.Context, req Request) (*Proof, error) {
 	if err != nil {
 		return nil, invalid("The DPoP proof signature is invalid.")
 	}
+	// The payload is exactly one JSON object: json.Unmarshal refuses
+	// anything after it.
 	var c proofClaims
-	d := json.NewDecoder(strings.NewReader(string(payload)))
-	d.UseNumber()
-	if err := d.Decode(&c); err != nil {
+	if err := json.Unmarshal(payload, &c); err != nil {
 		return nil, invalid("The DPoP proof claims are malformed.")
 	}
 	if c.JTI == "" || c.HTM == "" || c.HTU == "" || c.IAT == nil {
@@ -186,11 +192,11 @@ func (v *Verifier) Verify(ctx context.Context, req Request) (*Proof, error) {
 	if htu, ok := NormalizeURI(c.HTU); !ok || htu != target {
 		return nil, invalid("The DPoP proof is for another URI.")
 	}
-	secs, err := c.IAT.Int64()
-	if err != nil {
-		return nil, invalid("The DPoP proof's iat is not a number.")
+	iat, ok := numericDate(c.IAT)
+	if !ok {
+		return nil, invalid("The DPoP proof's iat is not a valid NumericDate.")
 	}
-	iat, now := time.Unix(secs, 0), v.now()
+	now := v.now()
 	lifetime := v.ProofLifetime
 	if lifetime <= 0 {
 		lifetime = DefaultProofLifetime
@@ -204,9 +210,19 @@ func (v *Verifier) Verify(ctx context.Context, req Request) (*Proof, error) {
 		}
 	}
 	if req.RequireNonce {
+		useNonce := &Error{Code: ErrUseNonce, Description: "A current DPoP nonce is required."}
 		var nonce string
-		if c.Nonce == nil || json.Unmarshal(*c.Nonce, &nonce) != nil || v.Nonces == nil || !v.Nonces.Valid(ctx, nonce) {
-			return nil, &Error{Code: ErrUseNonce, Description: "A current DPoP nonce is required."}
+		if c.Nonce == nil || json.Unmarshal(*c.Nonce, &nonce) != nil || v.Nonces == nil {
+			return nil, useNonce
+		}
+		valid, err := v.Nonces.Valid(ctx, nonce)
+		if err != nil {
+			// The keys were unavailable: a nonce challenge would send the
+			// client into a retry loop it cannot win.
+			return nil, &Error{Code: ErrInvalidProof, Description: "DPoP nonce validation is unavailable.", Unavailable: true}
+		}
+		if !valid {
+			return nil, useNonce
 		}
 	}
 	jkt, err := Thumbprint(key)
@@ -239,6 +255,21 @@ func (v *Verifier) Consume(ctx context.Context, p *Proof) error {
 	default:
 		return &Error{Code: ErrInvalidProof, Description: "DPoP replay protection is unavailable.", Unavailable: true}
 	}
+}
+
+// numericDate parses an RFC 7519 §2 NumericDate: a JSON number of seconds
+// since the epoch, which may be non-integer (RFC 9449 §4.2 iat). A JSON
+// string is not a NumericDate, and values outside [0, maxIAT] are refused.
+func numericDate(raw json.RawMessage) (time.Time, bool) {
+	if len(raw) == 0 || raw[0] != '-' && (raw[0] < '0' || raw[0] > '9') {
+		return time.Time{}, false
+	}
+	f, err := strconv.ParseFloat(string(raw), 64)
+	if err != nil || math.IsNaN(f) || f < 0 || f > maxIAT {
+		return time.Time{}, false
+	}
+	secs, frac := math.Modf(f)
+	return time.Unix(int64(secs), int64(frac*1e9)), true
 }
 
 func (v *Verifier) algorithms() []jose.SignatureAlgorithm {
@@ -316,7 +347,9 @@ func ValidJKT(s string) bool {
 
 // NormalizeURI returns the comparison form of an htu or target URI
 // (RFC 9449 §4.3: RFC 3986 syntax- and scheme-based normalization, query
-// and fragment ignored). Only absolute http and https URIs are valid.
+// and fragment ignored): case (§6.2.2.1), percent-encoding (§6.2.2.2),
+// dot-segment removal (§6.2.2.3) and the default port and empty path
+// (§6.2.3). Only absolute http and https URIs are valid.
 func NormalizeURI(raw string) (string, bool) {
 	u, err := url.Parse(raw)
 	if err != nil || u.Opaque != "" || u.User != nil {
@@ -340,7 +373,9 @@ func NormalizeURI(raw string) (string, bool) {
 			host += ":" + port
 		}
 	}
-	path := normalizePercent(u.EscapedPath())
+	// Dot segments are removed after percent-encoding normalization, so
+	// "%2E" is a dot like "." while "%2F" stays data, never a separator.
+	path := removeDotSegments(normalizePercent(u.EscapedPath()))
 	if path == "" {
 		path = "/"
 	}
@@ -368,4 +403,44 @@ func normalizePercent(p string) string {
 		b.WriteByte(p[i])
 	}
 	return b.String()
+}
+
+// removeDotSegments is the remove_dot_segments algorithm of RFC 3986
+// §5.2.4. Unlike path.Clean it keeps empty segments ("//") and a trailing
+// slash, which are significant in a URI.
+func removeDotSegments(in string) string {
+	var out []string // segments, each with its leading "/" if it had one
+	pop := func() {
+		if len(out) > 0 {
+			out = out[:len(out)-1]
+		}
+	}
+	for in != "" {
+		switch {
+		case strings.HasPrefix(in, "../"):
+			in = in[3:]
+		case strings.HasPrefix(in, "./"):
+			in = in[2:]
+		case strings.HasPrefix(in, "/./"):
+			in = in[2:]
+		case in == "/.":
+			in = "/"
+		case strings.HasPrefix(in, "/../"):
+			in = in[3:]
+			pop()
+		case in == "/..":
+			in = "/"
+			pop()
+		case in == "." || in == "..":
+			in = ""
+		default:
+			end := len(in)
+			if i := strings.IndexByte(in[1:], '/'); i >= 0 {
+				end = i + 1
+			}
+			out = append(out, in[:end])
+			in = in[end:]
+		}
+	}
+	return strings.Join(out, "")
 }

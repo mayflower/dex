@@ -73,7 +73,7 @@ func TestStoredIdentifierIsBoundedDigest(t *testing.T) {
 	require.Len(t, rec.entries, 1)
 	require.Len(t, rec.entries[0].ID, 64, "only a fixed-length digest is stored")
 	require.NotContains(t, rec.entries[0].ID, "issuer")
-	require.Equal(t, c.now().Add(time.Minute+ProfileClientAssertion.ClockSkew), rec.entries[0].Expiry)
+	require.Equal(t, c.now().Add(time.Minute+ProfileClientAssertion.ClockSkew+GCGrace), rec.entries[0].Expiry, "kept for the window plus the GC grace")
 }
 
 func TestNamespaces(t *testing.T) {
@@ -204,7 +204,7 @@ func TestCleanupNeverReadmits(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, g.Consume(ctx, p))
 
-	for step := 0; step < 60; step++ {
+	for step := 0; step < 120; step++ {
 		c.add(5 * time.Second)
 		_, err := s.GarbageCollect(ctx, c.now())
 		require.NoError(t, err)
@@ -221,6 +221,36 @@ func TestCleanupNeverReadmits(t *testing.T) {
 	require.Zero(t, result.ReplayEntries, "already collected during the walk")
 	_, err = g.Prepare(ProfileDPoP, wagKey, exp)
 	require.ErrorIs(t, err, ErrExpired)
+}
+
+// TestCleanupUnderReplicaClockSkew runs garbage collection on a replica
+// whose clock is ahead of the one accepting input: as long as the skew stays
+// below GCGrace, the record outlives every window in which the slower
+// replica still accepts the input.
+func TestCleanupUnderReplicaClockSkew(t *testing.T) {
+	ctx := t.Context()
+	s := memory.New(discard)
+	slow, c, _ := newGuard(t, s)
+	const skew = 4 * time.Minute
+	require.Less(t, skew, GCGrace)
+	exp := c.now().Add(2 * time.Minute)
+
+	p, err := slow.Prepare(ProfileDPoP, wagKey, exp)
+	require.NoError(t, err)
+	require.NoError(t, slow.Consume(ctx, p))
+
+	for step := 0; step < 120; step++ {
+		c.add(5 * time.Second)
+		// The fast replica collects with its own clock.
+		_, err := s.GarbageCollect(ctx, c.now().Add(skew))
+		require.NoError(t, err)
+		again, err := slow.Prepare(ProfileDPoP, wagKey, exp)
+		if err != nil {
+			require.ErrorIs(t, err, ErrExpired)
+			continue
+		}
+		require.ErrorIs(t, slow.Consume(ctx, again), ErrReplayed, "re-admitted at %s after a collection at %s", c.now(), c.now().Add(skew))
+	}
 }
 
 func TestConsumeAfterExpiry(t *testing.T) {

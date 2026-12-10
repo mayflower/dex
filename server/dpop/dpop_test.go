@@ -1,16 +1,19 @@
 package dpop
 
 import (
+	"context"
 	"crypto/ecdsa"
 	"crypto/ed25519"
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/rsa"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"math/big"
 	"net/http"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -72,6 +75,19 @@ func (k testKey) proof(t *testing.T, claims map[string]any, header map[jose.Head
 	return raw
 }
 
+// rawProof signs payload as is, so tests can send payloads json.Marshal
+// would not produce.
+func (k testKey) rawProof(t *testing.T, payload string) string {
+	t.Helper()
+	s, err := jose.NewSigner(jose.SigningKey{Algorithm: k.alg, Key: k.priv}, (&jose.SignerOptions{}).WithType(ProofType).WithHeader("jwk", k.public()))
+	require.NoError(t, err)
+	jws, err := s.Sign([]byte(payload))
+	require.NoError(t, err)
+	raw, err := jws.CompactSerialize()
+	require.NoError(t, err)
+	return raw
+}
+
 func claims(mutate func(map[string]any)) map[string]any {
 	c := map[string]any{"jti": uuid.NewString(), "htm": "POST", "htu": tokenURL, "iat": time.Now().Unix()}
 	if mutate != nil {
@@ -100,12 +116,57 @@ func TestVerifyProof(t *testing.T) {
 		require.NoError(t, v.Consume(ctx, p))
 	}
 
-	// Equivalent target URIs: default port, case, query and fragment.
+	// Equivalent target URIs: default port, case, query and fragment,
+	// percent-encoding and dot segments (RFC 3986 §6.2.2).
 	k := newKey(t, jose.ES256)
-	for _, htu := range []string{"HTTPS://DEX.example.com:443/dex/token", "https://dex.example.com/dex/token?x=1#f", "https://dex.example.com/dex/%74oken"} {
+	for _, htu := range []string{
+		"HTTPS://DEX.example.com:443/dex/token", "https://dex.example.com/dex/token?x=1#f", "https://dex.example.com/dex/%74oken",
+		"https://dex.example.com/dex/./token", "https://dex.example.com/dex/keys/../token", "https://dex.example.com/./dex/x/y/../../token",
+		"https://dex.example.com/dex/%2E/token", "https://dex.example.com/dex/%2e%2E/dex/token", "https://dex.example.com/../dex/token",
+	} {
 		_, err := v.Verify(ctx, Request{Proofs: []string{k.proof(t, claims(func(c map[string]any) { c["htu"] = htu }), nil)}, Method: http.MethodPost, URI: tokenURL})
 		require.NoError(t, err, htu)
 	}
+
+	// iat is a NumericDate (RFC 9449 §4.2, RFC 7519 §2): any JSON number,
+	// also non-integer or in exponent notation.
+	now := float64(time.Now().Unix())
+	for _, iat := range []json.Number{
+		json.Number(strconv.FormatFloat(now+0.5, 'f', -1, 64)),
+		json.Number(strconv.FormatFloat(now, 'e', -1, 64)),
+		json.Number(strconv.FormatFloat(now, 'f', 3, 64)),
+	} {
+		_, err := v.Verify(ctx, Request{Proofs: []string{k.proof(t, claims(func(c map[string]any) { c["iat"] = iat }), nil)}, Method: http.MethodPost, URI: tokenURL})
+		require.NoError(t, err, iat)
+	}
+	// Trailing whitespace is part of a JSON text.
+	payload, err := json.Marshal(claims(nil))
+	require.NoError(t, err)
+	_, err = v.Verify(ctx, Request{Proofs: []string{k.rawProof(t, string(payload)+" \n")}, Method: http.MethodPost, URI: tokenURL})
+	require.NoError(t, err)
+}
+
+func TestRemoveDotSegments(t *testing.T) {
+	// RFC 3986 §5.2.4 and §5.4 examples, as paths.
+	for in, want := range map[string]string{
+		"/a/b/c/./../../g":   "/a/g",
+		"mid/content=5/../6": "mid/6",
+		"/a/b/c/.":           "/a/b/c/",
+		"/a/b/c/..":          "/a/b/",
+		"/../g":              "/g",
+		"/a//b/../c":         "/a//c",
+		"/a/b/":              "/a/b/",
+		"/a/.b/..c/g.":       "/a/.b/..c/g.",
+		"":                   "",
+		"/":                  "/",
+		"/..":                "/",
+	} {
+		require.Equal(t, want, removeDotSegments(in), in)
+	}
+	// An encoded slash is data, not a separator.
+	norm, ok := NormalizeURI("https://dex.example.com/dex%2F../token")
+	require.True(t, ok)
+	require.Equal(t, "https://dex.example.com/dex%2F../token", norm)
 }
 
 func TestVerifyProofRejections(t *testing.T) {
@@ -167,6 +228,17 @@ func TestVerifyProofRejections(t *testing.T) {
 		"too old":            {proofs: []string{k.proof(t, claims(func(c map[string]any) { c["iat"] = time.Now().Add(-3 * time.Minute).Unix() }), nil)}},
 		"from the future":    {proofs: []string{k.proof(t, claims(func(c map[string]any) { c["iat"] = time.Now().Add(2 * time.Minute).Unix() }), nil)}},
 		"non-numeric iat":    {proofs: []string{k.proof(t, claims(func(c map[string]any) { c["iat"] = "now" }), nil)}},
+		"string iat":         {proofs: []string{k.proof(t, claims(func(c map[string]any) { c["iat"] = strconv.FormatInt(time.Now().Unix(), 10) }), nil)}},
+		"null iat":           {proofs: []string{k.proof(t, claims(func(c map[string]any) { c["iat"] = nil }), nil)}},
+		"negative iat":       {proofs: []string{k.proof(t, claims(func(c map[string]any) { c["iat"] = -1 }), nil)}},
+		"huge iat":           {proofs: []string{k.proof(t, claims(func(c map[string]any) { c["iat"] = json.Number("1e300") }), nil)}},
+		"overflowing iat":    {proofs: []string{k.proof(t, claims(func(c map[string]any) { c["iat"] = json.Number("1e400") }), nil)}},
+		"trailing object":    {proofs: []string{k.rawProof(t, mustJSON(t, claims(nil))+`{"jti":"x"}`)}},
+		"trailing garbage":   {proofs: []string{k.rawProof(t, mustJSON(t, claims(nil))+"x")}},
+		"array payload":      {proofs: []string{k.rawProof(t, "["+mustJSON(t, claims(nil))+"]")}},
+		"dot segment escape": {proofs: []string{k.proof(t, claims(func(c map[string]any) { c["htu"] = "https://dex.example.com/dex/token/../userinfo" }), nil)}},
+		"trailing dot":       {proofs: []string{k.proof(t, claims(func(c map[string]any) { c["htu"] = "https://dex.example.com/dex/token/." }), nil)}},
+		"encoded slash":      {proofs: []string{k.proof(t, claims(func(c map[string]any) { c["htu"] = "https://dex.example.com/dex%2Ftoken" }), nil)}},
 		"missing ath":        {proofs: []string{k.proof(t, claims(nil), nil)}, token: "access-token"},
 		"wrong ath":          {proofs: []string{k.proof(t, claims(func(c map[string]any) { c["ath"] = TokenHash("other-token") }), nil)}, token: "access-token"},
 		"oversized jti":      {proofs: []string{k.proof(t, claims(func(c map[string]any) { c["jti"] = strings.Repeat("x", 300) }), nil)}},
@@ -253,6 +325,50 @@ func TestNonces(t *testing.T) {
 	require.NoError(t, verify(fresh))
 }
 
+func mustJSON(t *testing.T, v any) string {
+	t.Helper()
+	b, err := json.Marshal(v)
+	require.NoError(t, err)
+	return string(b)
+}
+
+// unavailableKeys is a signer whose key storage fails.
+type unavailableKeys struct{ signer.Signer }
+
+func (unavailableKeys) ValidationKeys(context.Context) ([]*jose.JSONWebKey, error) {
+	return nil, errors.New("storage unavailable")
+}
+
+// TestNonceKeysUnavailable: a nonce that cannot be checked because the
+// signing keys cannot be read is a server error, never a nonce challenge
+// the client would retry forever.
+func TestNonceKeysUnavailable(t *testing.T) {
+	ctx := t.Context()
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	sig, err := signer.NewMockSigner(key)
+	require.NoError(t, err)
+	nonce := mustNonce(t, &Nonces{Signer: sig, Issuer: "https://dex.example.com/dex"})
+	nonces := &Nonces{Signer: unavailableKeys{sig}, Issuer: "https://dex.example.com/dex"}
+	_, err = nonces.Valid(ctx, nonce)
+	require.Error(t, err)
+
+	v := newVerifier(t)
+	v.Nonces = nonces
+	k := newKey(t, jose.ES256)
+	_, err = v.Verify(ctx, Request{Proofs: []string{k.proof(t, claims(func(c map[string]any) { c["nonce"] = nonce }), nil)}, Method: http.MethodPost, URI: tokenURL, RequireNonce: true})
+	var derr *Error
+	require.ErrorAs(t, err, &derr)
+	require.True(t, derr.Unavailable, "a key storage failure is a server error")
+	require.NotEqual(t, ErrUseNonce, derr.Code)
+
+	// A proof without a nonce is still challenged: nothing needs the keys.
+	_, err = v.Verify(ctx, Request{Proofs: []string{k.proof(t, claims(nil), nil)}, Method: http.MethodPost, URI: tokenURL, RequireNonce: true})
+	require.ErrorAs(t, err, &derr)
+	require.Equal(t, ErrUseNonce, derr.Code)
+	require.False(t, derr.Unavailable)
+}
+
 func mustNonce(t *testing.T, n *Nonces) string {
 	nonce, err := n.Current(t.Context())
 	require.NoError(t, err)
@@ -300,7 +416,11 @@ func TestNonceLifetimeFollowsConfig(t *testing.T) {
 	long := &Nonces{Signer: sig, Issuer: "https://dex.example.com", Lifetime: 20 * time.Minute}
 	nonce, err := long.Current(t.Context())
 	require.NoError(t, err)
-	require.True(t, long.Valid(t.Context(), nonce))
+	valid, err := long.Valid(t.Context(), nonce)
+	require.NoError(t, err)
+	require.True(t, valid)
 	short := &Nonces{Signer: sig, Issuer: "https://dex.example.com", Lifetime: time.Minute}
-	require.False(t, short.Valid(t.Context(), nonce), "a shortened lifetime applies to nonces already issued")
+	valid, err = short.Valid(t.Context(), nonce)
+	require.NoError(t, err)
+	require.False(t, valid, "after shortening the lifetime, nonces issued under the longer one are rejected")
 }

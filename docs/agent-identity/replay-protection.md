@@ -64,14 +64,27 @@ issuer's ID-JAGs single use ([id-jag-dpop.md](id-jag-dpop.md#replay-policy)).
   secret, and an unkeyed digest needs no secret shared between replicas.
 - **Bounded input.** Identifiers over 256 bytes and issuer or context values
   over 2048 bytes are rejected.
-- **Bounded retention.** An entry is kept until the input's validity end plus the
-  profile's clock skew, which is exactly as long as a validator would still
-  accept it. An input that would have to be remembered longer than the
+- **Bounded retention.** A validator accepts an input until its validity end
+  plus the profile's clock skew. The entry is kept 5 minutes longer
+  (`replay.GCGrace`): its stored expiry is validity end + clock skew +
+  5 minutes. An input that would have to be remembered longer than the
   profile's maximum retention is rejected (`ErrLifetimeTooLong`) instead of being
   forgotten early. Garbage collection therefore can never re-admit a
   still-valid input, however often it runs.
 - Expired entries are removed by Dex's regular garbage collection, and the
   run's log line reports `replay_entries`.
+
+### Clock assumption
+
+Each replica decides with its own clock whether an input is still valid, and
+garbage collection deletes entries with the clock of whichever replica runs
+it. Without the grace, a replica whose clock runs ahead could delete an entry
+that a replica running behind still needs, and that replica would then accept
+the input a second time. The grace covers that: **the clocks of all replicas
+must differ by less than 5 minutes**. Keep them synchronized (NTP); a larger
+skew reopens the replay window on the slower replica. The grace only delays
+cleanup, so it costs storage for a few more minutes and never makes a
+validator accept anything it would otherwise refuse.
 
 ## Storage guarantees
 
@@ -103,6 +116,10 @@ namespace but without the identifier.
 
 - Storage conformance (`ReplayEntry`, `ReplayEntryConcurrentCreate`) runs on
   every backend's test suite.
+- `server/replay` `TestCleanupNeverReadmits` and
+  `TestCleanupUnderReplicaClockSkew` collect garbage at every step of an
+  input's window, the latter with the clock of a replica 4 minutes ahead; the
+  input is never accepted twice.
 - `server/replay` `TestMultiInstanceRace` opens two independent storage
   connections per real backend (Postgres, MySQL 8, ent/Postgres, etcd; enabled
   through the usual `DEX_*` test variables). They race 16 writers for the same

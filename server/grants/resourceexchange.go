@@ -212,6 +212,7 @@ func (g *tokenExchange) exchangeResource(ctx context.Context, req *Request, clie
 		AMR:           subject.amr,
 		ExchangedFrom: subject.provenance,
 		Assertion:     subject.assertion,
+		DPoPJKT:       proofJKT(req),
 
 		AuthorizationDetails: target.Details,
 	}, audit.Principal{Subject: subject.userID, Connector: subject.connectorID})

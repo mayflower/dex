@@ -11,9 +11,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-jose/go-jose/v4"
+	jose "github.com/go-jose/go-jose/v4"
 	"github.com/stretchr/testify/require"
 
+	"github.com/dexidp/dex/server/dpop"
+	"github.com/dexidp/dex/server/replay"
 	"github.com/dexidp/dex/server/signer"
 	"github.com/dexidp/dex/server/tokens"
 	"github.com/dexidp/dex/storage"
@@ -147,4 +149,56 @@ func TestUserInfoKeysUnavailable(t *testing.T) {
 	var body map[string]any
 	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &body))
 	require.Equal(t, "server_error", body["error"])
+}
+
+// TestUserInfoChallengeScheme: with DPoP enabled, an invalid token carries
+// the error only on the challenge of the scheme it was presented with; the
+// other scheme is offered without one (RFC 9449 §7.2, Figure 18).
+func TestUserInfoChallengeScheme(t *testing.T) {
+	h := testHandler(t)
+	logger := slog.New(slog.DiscardHandler)
+	h.DPoP = &dpop.Verifier{Replay: replay.New(memory.New(logger), logger, nil, nil), Algorithms: []jose.SignatureAlgorithm{jose.ES256}}
+
+	for _, tc := range []struct {
+		authorization    string
+		wantAuthenticate string
+	}{
+		{"Bearer not-a-jwt", `Bearer error="invalid_token", DPoP algs="ES256"`},
+		{"DPoP not-a-jwt", `Bearer, DPoP error="invalid_token", algs="ES256"`},
+	} {
+		req := httptest.NewRequest(http.MethodGet, testIssuer+"/userinfo", nil)
+		req.Header.Set("Authorization", tc.authorization)
+		rr := httptest.NewRecorder()
+		h.handle(rr, req)
+		require.Equal(t, http.StatusUnauthorized, rr.Code, tc.authorization)
+		require.Equal(t, tc.wantAuthenticate, rr.Header().Get("WWW-Authenticate"), tc.authorization)
+	}
+}
+
+// TestUserInfoAmbiguousCredentials: several credentials in one request are
+// an invalid request, with the error on both challenges (RFC 9449 §7.2,
+// Figure 19), never the first header's token.
+func TestUserInfoAmbiguousCredentials(t *testing.T) {
+	h := testHandler(t)
+	token := signAccessToken(t, testIssuerFor(t, h, time.Now))
+	logger := slog.New(slog.DiscardHandler)
+	h.DPoP = &dpop.Verifier{Replay: replay.New(memory.New(logger), logger, nil, nil), Algorithms: []jose.SignatureAlgorithm{jose.ES256}}
+
+	for name, headers := range map[string][]string{
+		"two bearer headers":     {"Bearer " + token, "Bearer " + token},
+		"bearer and dpop":        {"Bearer " + token, "DPoP " + token},
+		"folded into one header": {"Bearer " + token + ", DPoP " + token},
+	} {
+		req := httptest.NewRequest(http.MethodGet, testIssuer+"/userinfo", nil)
+		for _, v := range headers {
+			req.Header.Add("Authorization", v)
+		}
+		rr := httptest.NewRecorder()
+		h.handle(rr, req)
+		require.Equal(t, http.StatusBadRequest, rr.Code, name)
+		require.Equal(t, `Bearer error="invalid_request", DPoP error="invalid_request", algs="ES256"`, rr.Header().Get("WWW-Authenticate"), name)
+		var body map[string]any
+		require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &body))
+		require.Equal(t, "invalid_request", body["error"], name)
+	}
 }

@@ -158,8 +158,11 @@ Without `resource`, with `connector_id`, for an ID-JAG request
 - No refresh token and no ID token are issued. A delegated token is not a
   UserInfo credential.
 - **Sender binding is never removed.** A DPoP-bound subject token cannot be
-  exchanged, and a resource with `requireDPoP` refuses the exchange.
-  Delegated tokens are bearer tokens for resources that permit them.
+  exchanged. A request with a DPoP proof gets a delegated token bound to the
+  proof's key (`token_type: DPoP`, [dpop.md](dpop.md#which-grants-bind-tokens));
+  a resource with `requireDPoP` refuses an exchange without a proof
+  (`invalid_dpop_proof`). Without a proof, delegated tokens are bearer
+  tokens for resources that permit them.
 
 Introspection reports `sub`, `client_id`, `scope`, `aud` and `act`. A
 delegated token is active only while:
