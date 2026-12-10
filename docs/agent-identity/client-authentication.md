@@ -55,6 +55,11 @@ rejected.
 | A client polls a device code issued to another client | Accepted | `invalid_grant` | — |
 | A single-valued token-endpoint parameter (`grant_type`, `scope`, `code`, `subject_token`, …) is repeated | First value used | `400 invalid_request` | Send each parameter once; only `resource` and `audience` may repeat |
 
+A public client without a secret that sends `Authorization: Basic` with an
+empty password (as `golang.org/x/oauth2` does with `AuthStyleInHeader` and no
+secret) is still accepted: like `client_id` alone, it identifies the client
+and proves nothing.
+
 Parameters sent without a value are treated as if they were omitted, as
 RFC 6749 §3.1 and §3.2 require: `client_secret=` next to Basic credentials,
 or an empty `client_assertion_type`, no longer counts as a second method. A

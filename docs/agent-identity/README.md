@@ -61,6 +61,19 @@ tokens, authorization codes live 10 minutes, a replayed code revokes the
 refresh token issued from it, and public clients' refresh tokens always
 rotate. `reuseInterval` defaults to `3s`. Each document states the details.
 
+**Upgrading from upstream Dex or an earlier version of this fork.** Every
+new field is optional and has a migration (SQL, ent) or is optional JSON
+(etcd, Kubernetes), so existing clients, tokens and sessions keep working.
+On **etcd and Kubernetes**, do not run old and new replicas side by side:
+those backends store whole objects, and an old replica that updates one
+writes it back without the fields it does not know. A refresh token rotated
+by an old replica loses its DPoP binding, resource, authorization details and
+authentication context; a client updated by one loses `authorization` and
+`authentication`. Stop the old replicas before the new ones start (for
+example the Kubernetes `Recreate` strategy), and do not roll back once
+the new fields are in use. The SQL and ent backends update only the columns
+an old replica knows, so a rolling upgrade keeps the new fields there.
+
 Dex signs every ID token with its signer's single key and algorithm. With an
 ES256 signer (`signer.config.algorithm: ES256`, or a Vault EC key), RS256 is
 missing from `id_token_signing_alg_values_supported`, which OIDC Discovery

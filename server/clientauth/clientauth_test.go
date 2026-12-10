@@ -208,6 +208,9 @@ func TestAuthenticate(t *testing.T) {
 		req      Requirement
 		wantAuth bool
 		wantErr  string
+		// wantMethod is the result's method when it differs from the
+		// credentials'.
+		wantMethod Method
 	}{
 		{name: "confidential basic", creds: Credentials{ClientID: "confidential", Secret: "secret", Method: MethodSecretBasic}, req: Required, wantAuth: true},
 		{name: "confidential post", creds: Credentials{ClientID: "confidential", Secret: "secret", Method: MethodSecretPost}, req: PublicAllowed, wantAuth: true},
@@ -217,6 +220,9 @@ func TestAuthenticate(t *testing.T) {
 		{name: "confidential without registered secret, empty-ish secret", creds: Credentials{ClientID: "confidential-no-secret", Secret: "", Method: MethodSecretBasic}, req: PublicAllowed, wantErr: oauth2.InvalidClient},
 		{name: "public identified", creds: Credentials{ClientID: "public", Method: MethodNone}, req: PublicAllowed, wantAuth: false},
 		{name: "public on confidential-only operation", creds: Credentials{ClientID: "public", Method: MethodNone}, req: Required, wantErr: oauth2.InvalidClient},
+		{name: "public with Basic and an empty password is identified", creds: Credentials{ClientID: "public", Secret: "", Method: MethodSecretBasic}, req: PublicAllowed, wantAuth: false, wantMethod: MethodNone},
+		{name: "public with Basic and an empty password on confidential-only operation", creds: Credentials{ClientID: "public", Secret: "", Method: MethodSecretBasic}, req: Required, wantErr: oauth2.InvalidClient},
+		{name: "public with a secret and Basic with an empty password", creds: Credentials{ClientID: "public-with-secret", Secret: "", Method: MethodSecretBasic}, req: PublicAllowed, wantErr: oauth2.InvalidClient},
 		{name: "public presenting a secret it does not have", creds: Credentials{ClientID: "public", Secret: "x", Method: MethodSecretPost}, req: PublicAllowed, wantErr: oauth2.InvalidClient},
 		{name: "public with matching secret is only identified", creds: Credentials{ClientID: "public-with-secret", Secret: "psecret", Method: MethodSecretBasic}, req: PublicAllowed, wantAuth: false},
 		{name: "public with matching secret on confidential-only operation", creds: Credentials{ClientID: "public-with-secret", Secret: "psecret", Method: MethodSecretBasic}, req: Required, wantErr: oauth2.InvalidClient},
@@ -236,7 +242,11 @@ func TestAuthenticate(t *testing.T) {
 			require.Nil(t, oerr)
 			require.Equal(t, tc.creds.ClientID, res.Client.ID)
 			require.Equal(t, tc.wantAuth, res.Authenticated)
-			require.Equal(t, tc.creds.Method, res.Method)
+			want := tc.creds.Method
+			if tc.wantMethod != "" {
+				want = tc.wantMethod
+			}
+			require.Equal(t, want, res.Method)
 		})
 	}
 

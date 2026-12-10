@@ -331,9 +331,10 @@ Subject tokens, issued ID-JAGs and client secrets are never logged
   them as RFC 9068 tokens must use UserInfo or introspection, or a
   resource-bound token ([resources.md](resources.md)).
 - `authorization.idJAG` is stored in the client's authorization (JSON in every
-  backend); no migration is needed. Earlier versions ignore the field, and a
-  client with only that policy cannot obtain ID-JAGs from them. Finish a
-  rolling upgrade before relying on it.
+  backend); no migration is needed. Earlier versions do not know the field:
+  a client with only that policy cannot obtain ID-JAGs from them, and on etcd
+  and Kubernetes they erase it when they update the client. See
+  [upgrading](README.md#status-and-limitations).
 
 ## Boundaries
 
