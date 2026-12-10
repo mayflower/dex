@@ -485,6 +485,7 @@ type AuthRequest struct {
 	AuthTime     time.Time `json:"authTime,omitempty"`
 	Resource     string    `json:"resource,omitempty"`
 	ClientSource string    `json:"clientSource,omitempty"`
+	DPoPJKT      string    `json:"dpopJKT,omitempty"`
 }
 
 // AuthRequestList is a list of AuthRequests.
@@ -521,6 +522,7 @@ func toStorageAuthRequest(req AuthRequest) storage.AuthRequest {
 		AuthTime:            req.AuthTime,
 		Resource:            req.Resource,
 		ClientSource:        req.ClientSource,
+		DPoPJKT:             req.DPoPJKT,
 	}
 	return a
 }
@@ -557,6 +559,7 @@ func (cli *client) fromStorageAuthRequest(a storage.AuthRequest) AuthRequest {
 		AuthTime:            a.AuthTime,
 		Resource:            a.Resource,
 		ClientSource:        a.ClientSource,
+		DPoPJKT:             a.DPoPJKT,
 	}
 	return req
 }
@@ -651,6 +654,7 @@ type AuthCode struct {
 	SessionID    string `json:"sessionID,omitempty"`
 	Resource     string `json:"resource,omitempty"`
 	ClientSource string `json:"clientSource,omitempty"`
+	DPoPJKT      string `json:"dpopJKT,omitempty"`
 }
 
 // AuthCodeList is a list of AuthCodes.
@@ -684,6 +688,7 @@ func (cli *client) fromStorageAuthCode(a storage.AuthCode) AuthCode {
 		SessionID:           a.SessionID,
 		Resource:            a.Resource,
 		ClientSource:        a.ClientSource,
+		DPoPJKT:             a.DPoPJKT,
 	}
 }
 
@@ -706,6 +711,7 @@ func toStorageAuthCode(a AuthCode) storage.AuthCode {
 		SessionID:    a.SessionID,
 		Resource:     a.Resource,
 		ClientSource: a.ClientSource,
+		DPoPJKT:      a.DPoPJKT,
 	}
 }
 
@@ -732,6 +738,7 @@ type RefreshToken struct {
 
 	Resource     string `json:"resource,omitempty"`
 	ClientSource string `json:"clientSource,omitempty"`
+	DPoPJKT      string `json:"dpopJKT,omitempty"`
 
 	ResourceGrantType string `json:"resourceGrantType,omitempty"`
 }
@@ -757,6 +764,7 @@ func toStorageRefreshToken(r RefreshToken) storage.RefreshToken {
 		Nonce:         r.Nonce,
 		Resource:      r.Resource,
 		ClientSource:  r.ClientSource,
+		DPoPJKT:       r.DPoPJKT,
 		Claims:        toStorageClaims(r.Claims),
 
 		ResourceGrantType: r.ResourceGrantType,
@@ -784,6 +792,7 @@ func (cli *client) fromStorageRefreshToken(r storage.RefreshToken) RefreshToken 
 		Nonce:         r.Nonce,
 		Resource:      r.Resource,
 		ClientSource:  r.ClientSource,
+		DPoPJKT:       r.DPoPJKT,
 		Claims:        fromStorageClaims(r.Claims),
 
 		ResourceGrantType: r.ResourceGrantType,
@@ -1225,6 +1234,7 @@ type OAuthResource struct {
 	Scopes              []string                `json:"scopes,omitempty"`
 	AccessTokenLifetime int64                   `json:"accessTokenLifetime,omitempty"`
 	Grants              []storage.ResourceGrant `json:"grants,omitempty"`
+	RequireDPoP         bool                    `json:"requireDPoP,omitempty"`
 }
 
 // OAuthResourceList is a list of OAuthResources.
@@ -1249,6 +1259,7 @@ func (cli *client) fromStorageResource(r storage.Resource) OAuthResource {
 		Scopes:              r.Scopes,
 		AccessTokenLifetime: int64(r.AccessTokenLifetime),
 		Grants:              r.Grants,
+		RequireDPoP:         r.RequireDPoP,
 	}
 }
 
@@ -1259,6 +1270,7 @@ func toStorageResource(r OAuthResource) storage.Resource {
 		Scopes:              r.Scopes,
 		AccessTokenLifetime: time.Duration(r.AccessTokenLifetime),
 		Grants:              r.Grants,
+		RequireDPoP:         r.RequireDPoP,
 	}
 }
 

@@ -49,6 +49,8 @@ const (
 	FieldResource = "resource"
 	// FieldClientSource holds the string denoting the client_source field in the database.
 	FieldClientSource = "client_source"
+	// FieldDpopJkt holds the string denoting the dpop_jkt field in the database.
+	FieldDpopJkt = "dpop_jkt"
 	// Table holds the table name of the authcode in the database.
 	Table = "auth_codes"
 )
@@ -75,6 +77,7 @@ var Columns = []string{
 	FieldSessionID,
 	FieldResource,
 	FieldClientSource,
+	FieldDpopJkt,
 }
 
 // ValidColumn reports if the column name is valid (part of the table columns).
@@ -108,6 +111,8 @@ var (
 	DefaultResource string
 	// DefaultClientSource holds the default value on creation for the "client_source" field.
 	DefaultClientSource string
+	// DefaultDpopJkt holds the default value on creation for the "dpop_jkt" field.
+	DefaultDpopJkt string
 	// IDValidator is a validator for the "id" field. It is called by the builders before save.
 	IDValidator func(string) error
 )
@@ -198,4 +203,9 @@ func ByResource(opts ...sql.OrderTermOption) OrderOption {
 // ByClientSource orders the results by the client_source field.
 func ByClientSource(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldClientSource, opts...).ToFunc()
+}
+
+// ByDpopJkt orders the results by the dpop_jkt field.
+func ByDpopJkt(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldDpopJkt, opts...).ToFunc()
 }

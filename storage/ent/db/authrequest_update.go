@@ -420,6 +420,20 @@ func (_u *AuthRequestUpdate) SetNillableClientSource(v *string) *AuthRequestUpda
 	return _u
 }
 
+// SetDpopJkt sets the "dpop_jkt" field.
+func (_u *AuthRequestUpdate) SetDpopJkt(v string) *AuthRequestUpdate {
+	_u.mutation.SetDpopJkt(v)
+	return _u
+}
+
+// SetNillableDpopJkt sets the "dpop_jkt" field if the given value is not nil.
+func (_u *AuthRequestUpdate) SetNillableDpopJkt(v *string) *AuthRequestUpdate {
+	if v != nil {
+		_u.SetDpopJkt(*v)
+	}
+	return _u
+}
+
 // Mutation returns the AuthRequestMutation object of the builder.
 func (_u *AuthRequestUpdate) Mutation() *AuthRequestMutation {
 	return _u.mutation
@@ -577,6 +591,9 @@ func (_u *AuthRequestUpdate) sqlSave(ctx context.Context) (_node int, err error)
 	}
 	if value, ok := _u.mutation.ClientSource(); ok {
 		_spec.SetField(authrequest.FieldClientSource, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.DpopJkt(); ok {
+		_spec.SetField(authrequest.FieldDpopJkt, field.TypeString, value)
 	}
 	if _node, err = sqlgraph.UpdateNodes(ctx, _u.driver, _spec); err != nil {
 		if _, ok := err.(*sqlgraph.NotFoundError); ok {
@@ -989,6 +1006,20 @@ func (_u *AuthRequestUpdateOne) SetNillableClientSource(v *string) *AuthRequestU
 	return _u
 }
 
+// SetDpopJkt sets the "dpop_jkt" field.
+func (_u *AuthRequestUpdateOne) SetDpopJkt(v string) *AuthRequestUpdateOne {
+	_u.mutation.SetDpopJkt(v)
+	return _u
+}
+
+// SetNillableDpopJkt sets the "dpop_jkt" field if the given value is not nil.
+func (_u *AuthRequestUpdateOne) SetNillableDpopJkt(v *string) *AuthRequestUpdateOne {
+	if v != nil {
+		_u.SetDpopJkt(*v)
+	}
+	return _u
+}
+
 // Mutation returns the AuthRequestMutation object of the builder.
 func (_u *AuthRequestUpdateOne) Mutation() *AuthRequestMutation {
 	return _u.mutation
@@ -1176,6 +1207,9 @@ func (_u *AuthRequestUpdateOne) sqlSave(ctx context.Context) (_node *AuthRequest
 	}
 	if value, ok := _u.mutation.ClientSource(); ok {
 		_spec.SetField(authrequest.FieldClientSource, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.DpopJkt(); ok {
+		_spec.SetField(authrequest.FieldDpopJkt, field.TypeString, value)
 	}
 	_node = &AuthRequest{config: _u.config}
 	_spec.Assign = _node.assignValues

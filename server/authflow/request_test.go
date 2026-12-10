@@ -380,6 +380,67 @@ func TestParseAuthorizationRequest(t *testing.T) {
 				"scope":                 "openid email profile",
 			},
 		},
+		{
+			name:                   "dpop_jkt binds the code",
+			clients:                []storage.Client{{ID: "bar", RedirectURIs: []string{"https://example.com/bar"}}},
+			supportedResponseTypes: []string{"code", "id_token", "token"},
+			queryParams: map[string]string{
+				"client_id": "bar", "redirect_uri": "https://example.com/bar", "response_type": "code", "scope": "openid",
+				"dpop_jkt": "0ZcOCORZNYy-DWpqq30jZyJGHTN0d2HglBV3uiguA4I",
+			},
+		},
+		{
+			name:                   "malformed dpop_jkt",
+			clients:                []storage.Client{{ID: "bar", RedirectURIs: []string{"https://example.com/bar"}}},
+			supportedResponseTypes: []string{"code"},
+			queryParams: map[string]string{
+				"client_id": "bar", "redirect_uri": "https://example.com/bar", "response_type": "code", "scope": "openid",
+				"dpop_jkt": "0ZcOCORZNYy-DWpqq30jZyJGHTN0d2HglBV3uiguA4I=",
+			},
+			expectedError: &redirectedAuthErr{Type: oauth2.InvalidRequest},
+		},
+		{
+			name:                   "dpop_jkt with an access token from the authorization endpoint",
+			clients:                []storage.Client{{ID: "bar", RedirectURIs: []string{"https://example.com/bar"}}},
+			supportedResponseTypes: []string{"code", "id_token", "token"},
+			queryParams: map[string]string{
+				"client_id": "bar", "redirect_uri": "https://example.com/bar", "response_type": "code token", "scope": "openid", "nonce": "n",
+				"dpop_jkt": "0ZcOCORZNYy-DWpqq30jZyJGHTN0d2HglBV3uiguA4I",
+			},
+			expectedError: &redirectedAuthErr{Type: oauth2.InvalidRequest},
+		},
+		{
+			name: "DPoP client with an access token from the authorization endpoint",
+			clients: []storage.Client{{ID: "bar", RedirectURIs: []string{"https://example.com/bar"}, Authorization: &storage.ClientAuthorization{
+				DPoP: &storage.DPoPPolicy{Required: true},
+			}}},
+			supportedResponseTypes: []string{"code", "id_token", "token"},
+			queryParams: map[string]string{
+				"client_id": "bar", "redirect_uri": "https://example.com/bar", "response_type": "id_token token", "scope": "openid", "nonce": "n",
+			},
+			expectedError: &redirectedAuthErr{Type: oauth2.InvalidRequest},
+		},
+		{
+			name: "DPoP client with a front-channel ID token",
+			clients: []storage.Client{{ID: "bar", RedirectURIs: []string{"https://example.com/bar"}, Authorization: &storage.ClientAuthorization{
+				DPoP: &storage.DPoPPolicy{Required: true},
+			}}},
+			supportedResponseTypes: []string{"code", "id_token", "token"},
+			queryParams: map[string]string{
+				"client_id": "bar", "redirect_uri": "https://example.com/bar", "response_type": "code id_token", "scope": "openid", "nonce": "n",
+			},
+			expectedError: &redirectedAuthErr{Type: oauth2.InvalidRequest},
+		},
+		{
+			name: "DPoP client with the code flow",
+			clients: []storage.Client{{ID: "bar", RedirectURIs: []string{"https://example.com/bar"}, Authorization: &storage.ClientAuthorization{
+				DPoP: &storage.DPoPPolicy{Required: true},
+			}}},
+			supportedResponseTypes: []string{"code", "id_token", "token"},
+			queryParams: map[string]string{
+				"client_id": "bar", "redirect_uri": "https://example.com/bar", "response_type": "code", "scope": "openid",
+			},
+		},
 	}
 
 	for _, tc := range tests {

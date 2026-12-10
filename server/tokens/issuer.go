@@ -60,7 +60,7 @@ func (i *Issuer) Issue(ctx context.Context, auth Authorization, code string, wit
 		return TokenSet{}, fmt.Errorf("create access token: %w", err)
 	}
 
-	ts := TokenSet{AccessToken: accessToken, Expiry: expiry}
+	ts := TokenSet{AccessToken: accessToken, Expiry: expiry, DPoPJKT: auth.DPoPJKT}
 
 	if HasOpenID(auth.Scopes) {
 		ts.IDToken, ts.Expiry, err = i.SignIDToken(ctx, auth, accessToken, code)
@@ -97,11 +97,13 @@ func (i *Issuer) SignAccessToken(ctx context.Context, auth Authorization) (strin
 	if i.TypedAccessTokenClients[auth.Client.ID] {
 		typ = signer.TypeAccessToken
 	}
-	return i.signToken(ctx, auth, storage.NewID(), "", typ)
+	return i.signToken(ctx, auth, storage.NewID(), "", typ, auth.DPoPJKT)
 }
 
 // SignIDToken mints an ID token. accessToken/code, when set, contribute
-// at_hash/c_hash.
+// at_hash/c_hash. An ID token issued with DPoP-bound tokens carries the same
+// cnf.jkt: it is never a bearer credential where Dex accepts ID tokens as
+// access tokens (introspection, UserInfo).
 //
 // ID tokens carry the JOSE typ "JWT" (RFC 7519 §5.1), which access tokens
 // never do (they are untyped or at+jwt). The typ is the verifiable
@@ -110,7 +112,7 @@ func (i *Issuer) SignAccessToken(ctx context.Context, auth Authorization) (strin
 // an ID-JAG policy: ID tokens signed before this marker existed carry no typ
 // and are refused as well.
 func (i *Issuer) SignIDToken(ctx context.Context, auth Authorization, accessToken, code string) (string, time.Time, error) {
-	return i.signToken(ctx, auth, accessToken, code, TypeIDToken)
+	return i.signToken(ctx, auth, accessToken, code, TypeIDToken, auth.DPoPJKT)
 }
 
 // URL returns the issuer identifier.
@@ -121,7 +123,7 @@ const TypeIDToken = "JWT"
 
 // signToken mints a JWT with ID token claims and the given typ header, omitted
 // when typ is empty.
-func (i *Issuer) signToken(ctx context.Context, auth Authorization, accessToken, code, typ string) (string, time.Time, error) {
+func (i *Issuer) signToken(ctx context.Context, auth Authorization, accessToken, code, typ, jkt string) (string, time.Time, error) {
 	issuedAt := i.now()
 	expiry := issuedAt.Add(i.idTokensValidFor)
 
@@ -139,6 +141,7 @@ func (i *Issuer) signToken(ctx context.Context, auth Authorization, accessToken,
 		IssuedAt: issuedAt.Unix(),
 		JWTID:    uuid.New().String(),
 	}
+	tok.Confirmation = ConfirmationFor(jkt)
 
 	if !auth.AuthTime.IsZero() {
 		tok.AuthTime = auth.AuthTime.Unix()

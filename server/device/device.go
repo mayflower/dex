@@ -318,8 +318,15 @@ func (h *Handler) authorizeResource(ctx context.Context, clientID, resource stri
 	if len(identity) > 0 && !tokens.HasOpenID(identity) {
 		return &oauth2.Error{Type: oauth2.InvalidScope, Description: "Identity scopes require the openid scope.", Status: http.StatusBadRequest}
 	}
-	_, oerr := resources.Authorize(ctx, h.Storage, h.Logger, resource, clientID, oauth2.GrantTypeDeviceCode, resourceScopes)
-	return oerr
+	target, oerr := resources.Authorize(ctx, h.Storage, h.Logger, resource, clientID, oauth2.GrantTypeDeviceCode, resourceScopes)
+	if oerr != nil {
+		return oerr
+	}
+	// The device flow cannot bind tokens to a DPoP key (RFC 9449).
+	if target.Resource.RequireDPoP {
+		return &oauth2.Error{Type: oauth2.InvalidRequest, Description: "The resource accepts only DPoP-bound access tokens, which the device flow cannot issue.", Status: http.StatusBadRequest}
+	}
+	return nil
 }
 
 // newVerifier returns a PKCE code verifier (RFC 7636 §4.1): 32 random bytes,

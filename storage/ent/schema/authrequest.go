@@ -98,6 +98,8 @@ func (AuthRequest) Fields() []ent.Field {
 		field.Time("auth_time").SchemaType(timeSchema).Optional(),
 		field.Text("resource").SchemaType(textSchema).Default(""),
 		field.Text("client_source").SchemaType(textSchema).Default(""),
+		// JWK SHA-256 thumbprint of the DPoP key from dpop_jkt (RFC 9449 §10).
+		field.Text("dpop_jkt").SchemaType(textSchema).Default(""),
 	}
 }
 

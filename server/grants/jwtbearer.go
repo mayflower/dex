@@ -314,6 +314,11 @@ func (g *jwtBearer) Authorize(ctx context.Context, req *Request, client storage.
 	}
 	e := entitled[0]
 	audit.RecordResource(ctx, e.resource.ID)
+	// DPoP-bound ID-JAG redemption is #24; until then a resource that
+	// admits only bound tokens is not served.
+	if e.resource.RequireDPoP {
+		return nil, dpopUnavailable()
+	}
 
 	var ceiling []string
 	if s, present := v.Claims["scope"]; present {

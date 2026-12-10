@@ -16,6 +16,7 @@ import (
 	"github.com/dexidp/dex/server/clientauth"
 	"github.com/dexidp/dex/server/clientlookup"
 	"github.com/dexidp/dex/server/connectors"
+	"github.com/dexidp/dex/server/dpop"
 	"github.com/dexidp/dex/server/internal"
 	"github.com/dexidp/dex/server/lifecycle"
 	"github.com/dexidp/dex/server/oauth2"
@@ -62,11 +63,17 @@ type Request struct {
 	ActorToken         string
 	ActorTokenType     string
 
-	// Constrained marks a request for a constrained grant Dex does not
+	// Constrained marks a request for a constraint a grant may not
 	// implement: RAR authorization_details (RFC 9396) or a DPoP proof
 	// (RFC 9449). A grant that cannot honor the constraint refuses the
 	// request rather than issue an unconstrained grant.
 	Constrained bool
+
+	// dpopProofs are the request's DPoP header values.
+	dpopProofs []string
+	// DPoP is the request's verified DPoP proof (RFC 9449), set by the
+	// shared DPoP phase for grants that bind tokens to it (DPoPGrant).
+	DPoP *dpop.Proof
 
 	// refresh holds the refresh token the refresh grant looks up while resolving
 	// the connector, so it is fetched and decoded once and reused in Authorize.
@@ -117,7 +124,8 @@ func parseRequest(r *http.Request) (*Request, *oauth2.Error) {
 		Resource:           r.PostForm["resource"],
 		ActorToken:         r.PostFormValue("actor_token"),
 		ActorTokenType:     r.PostFormValue("actor_token_type"),
-		Constrained:        r.PostForm.Has("authorization_details") || r.Header.Get("DPoP") != "",
+		Constrained:        r.PostForm.Has("authorization_details") || len(r.Header.Values(dpop.HeaderName)) > 0,
+		dpopProofs:         r.Header.Values(dpop.HeaderName),
 	}
 
 	var oerr *oauth2.Error
@@ -200,6 +208,21 @@ type ProfileGrant interface {
 	SelectProfile(req *Request) (ClientAuthPolicy, *oauth2.Error)
 }
 
+// DPoPGrant is a grant that binds the tokens it issues to the key of a DPoP
+// proof (RFC 9449). The endpoint verifies the proof before the grant runs.
+// For other grants a DPoP header is not verified and their tokens are
+// bearer tokens (token_type Bearer); a client whose policy requires DPoP
+// cannot use them.
+type DPoPGrant interface {
+	Grant
+	// DPoPBinding returns the DPoP key thumbprint the presented credential
+	// (an authorization code, a refresh token) is bound to, empty when it
+	// is unbound or unknown. The endpoint checks it against the proof
+	// before any single-use state is consumed; the grant checks it again
+	// where it consumes the credential.
+	DPoPBinding(ctx context.Context, req *Request, client storage.Client) (string, *oauth2.Error)
+}
+
 // ScopePolicy configures the shared scope-validation phase for a grant. It is
 // the single place scope rules are enforced, so no grant re-implements the
 // cross-client trust check or scope filtering.
@@ -251,6 +274,13 @@ type Handler struct {
 	// Assertions is the trust store for external assertions. Non-nil enables
 	// the JWT bearer grant for the profiles it serves (ID-JAG).
 	Assertions *assertion.Store
+	// DPoP verifies DPoP proofs for the grants that bind tokens to them
+	// (DPoPGrant). Nil disables DPoP: every token is a bearer token.
+	DPoP *dpop.Verifier
+	// TokenURL is the token endpoint's URL as configured (issuer URL plus
+	// path), the target URI DPoP proofs must name. Request headers never
+	// set it.
+	TokenURL string
 
 	grants map[string]Grant
 }
@@ -390,6 +420,12 @@ func (h *Handler) dispatch(w http.ResponseWriter, r *http.Request, grantType str
 		return fail(&oauth2.Error{Type: oauth2.ServerError, Status: http.StatusInternalServerError})
 	}
 
+	// 1b. Verify a DPoP proof and the client's DPoP requirement, before any
+	// state is consumed.
+	if oerr := h.verifyDPoP(ctx, grant, req, client); oerr != nil {
+		return fail(oerr)
+	}
+
 	// 2. Authorize the requested resource (RFC 8707) and its scopes, or
 	// validate the ordinary scopes.
 	if handled, oerr := h.authorizeResource(ctx, grant, req, client, ev); oerr != nil {
@@ -415,11 +451,25 @@ func (h *Handler) dispatch(w http.ResponseWriter, r *http.Request, grantType str
 		return fail(oerr)
 	}
 
-	// The request is authorized as far as the pipeline decides: complete the
-	// client authentication (consume a client assertion's replay state)
-	// before the grant changes any state, so a replayed assertion, or
-	// unavailable replay protection, never redeems a code or rotates a
-	// refresh token.
+	// A credential bound to a DPoP key is redeemed only with a proof of
+	// that key; checked before any single-use state is consumed.
+	if oerr := h.checkDPoPBinding(ctx, grant, req, client); oerr != nil {
+		return fail(oerr)
+	}
+
+	// The request is authorized as far as the pipeline decides: consume the
+	// DPoP proof's and the client assertion's replay state before the grant
+	// changes any state, so a replayed proof or assertion, or unavailable
+	// replay protection, never redeems a code or rotates a refresh token.
+	// The proof goes first: a replayed proof is an invalid proof, which must
+	// not finalize the client assertion.
+	if req.DPoP != nil {
+		if err := h.DPoP.Consume(ctx, req.DPoP); err != nil {
+			return fail(dpopError(err))
+		}
+		// Only a proof that passed every check names its key.
+		audit.RecordDPoP(ctx, req.DPoP.JKT)
+	}
 	if oerr := req.ClientAuth.Finalize(ctx); oerr != nil {
 		return fail(oerr)
 	}
@@ -431,7 +481,13 @@ func (h *Handler) dispatch(w http.ResponseWriter, r *http.Request, grantType str
 	}
 
 	// 5. Write the response. Success is recorded only once the response that
-	// carries the tokens was written.
+	// carries the tokens was written. A client using nonces gets the
+	// current one with every bound response (RFC 9449 §8.2).
+	if req.DPoP != nil && h.DPoP.RequireNonce && h.DPoP.Nonces != nil {
+		if nonce, err := h.DPoP.Nonces.Current(ctx); err == nil {
+			w.Header().Set(dpop.NonceHeader, nonce)
+		}
+	}
 	if err := resp.Write(w); err != nil {
 		h.Logger.ErrorContext(ctx, "failed to write token response", "err", err)
 		ev.Reason = audit.ReasonWriteFailed
@@ -554,6 +610,9 @@ func (h *Handler) writeError(ctx context.Context, w http.ResponseWriter, err err
 	}
 	if oerr.RetryAfter > 0 {
 		w.Header().Set("Retry-After", strconv.Itoa(int(oerr.RetryAfter.Seconds())))
+	}
+	if oerr.DPoPNonce != "" {
+		w.Header().Set(dpop.NonceHeader, oerr.DPoPNonce)
 	}
 	oauth2.WriteErrorResponse(h.Logger, w, oerr.Type, oerr.Description, oerr.Status)
 }

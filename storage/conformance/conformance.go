@@ -352,6 +352,7 @@ func testClientCRUD(t *testing.T, s storage.Storage) {
 					Resources: []string{"https://chat.example/api"}, Scopes: []string{"chat.read"}, Claims: []string{"groups"},
 				}},
 			},
+			DPoP: &storage.DPoPPolicy{Required: true},
 		},
 	}
 	err := s.DeleteClient(ctx, id1)
@@ -1903,6 +1904,7 @@ func testResourceCRUD(t *testing.T, s storage.Storage) {
 		Name:                "Orders API",
 		Scopes:              []string{"orders.read", "orders.write"},
 		AccessTokenLifetime: 5 * time.Minute,
+		RequireDPoP:         true,
 		Grants: []storage.ResourceGrant{
 			{ClientID: "svc-a", GrantTypes: []string{"client_credentials"}, Scopes: []string{"orders.read"}},
 			{ClientID: "svc-b", GrantTypes: []string{"client_credentials"}, Scopes: []string{"orders.read", "orders.write"}},
@@ -1983,11 +1985,12 @@ func testResourceCRUD(t *testing.T, s storage.Storage) {
 func testResourceAuthorizationContext(t *testing.T, s storage.Storage) {
 	ctx := t.Context()
 	const resource = "https://crm.example.com/api"
+	const dpopJKT = "0ZcOCORZNYy-DWpqq30jZyJGHTN0d2HglBV3uiguA4I"
 	req := storage.AuthRequest{
 		ID: storage.NewID(), ClientID: "client1", ResponseTypes: []string{"code"},
 		Scopes: []string{"crm.read"}, RedirectURI: "https://localhost/cb", Expiry: neverExpire,
 		PKCE: storage.PKCE{CodeChallenge: "c", CodeChallengeMethod: "S256"}, HMACKey: []byte("k"),
-		Resource: resource, ClientSource: "metadata_document",
+		Resource: resource, ClientSource: "metadata_document", DPoPJKT: dpopJKT,
 	}
 	require.NoError(t, s.CreateAuthRequest(ctx, req))
 	got, err := s.GetAuthRequest(ctx, req.ID)
@@ -2002,6 +2005,7 @@ func testResourceAuthorizationContext(t *testing.T, s storage.Storage) {
 	require.NoError(t, err)
 	require.Equal(t, resource, got.Resource, "login does not drop the resource")
 	require.Equal(t, "metadata_document", got.ClientSource, "login does not drop the client source")
+	require.Equal(t, dpopJKT, got.DPoPJKT, "login does not drop the DPoP binding")
 	require.True(t, got.LoggedIn)
 	require.NoError(t, s.DeleteAuthRequest(ctx, req.ID))
 
@@ -2010,12 +2014,14 @@ func testResourceAuthorizationContext(t *testing.T, s storage.Storage) {
 		Scopes: []string{"openid", "crm.read"}, Expiry: neverExpire, ConnectorID: "ldap",
 		ConnectorData: []byte(`{}`), Claims: storage.Claims{UserID: "u1"}, Resource: resource,
 		PKCE: storage.PKCE{CodeChallenge: "c", CodeChallengeMethod: "S256"}, ClientSource: "metadata_document",
+		DPoPJKT: dpopJKT,
 	}
 	require.NoError(t, s.CreateAuthCode(ctx, code))
 	gotCode, err := s.GetAuthCode(ctx, code.ID)
 	require.NoError(t, err)
 	require.Equal(t, resource, gotCode.Resource)
 	require.Equal(t, "metadata_document", gotCode.ClientSource)
+	require.Equal(t, dpopJKT, gotCode.DPoPJKT)
 	require.NoError(t, s.DeleteAuthCode(ctx, code.ID))
 
 	userID := "resource-consent-" + storage.NewID()
@@ -2046,6 +2052,7 @@ func testResourceAuthorizationContext(t *testing.T, s storage.Storage) {
 		Scopes: []string{"openid", "offline_access", "crm.read"}, Claims: storage.Claims{UserID: userID},
 		ConnectorData: []byte(`{}`), CreatedAt: now, LastUsed: now, Resource: resource, ClientSource: "metadata_document",
 		ResourceGrantType: "urn:ietf:params:oauth:grant-type:device_code",
+		DPoPJKT:           dpopJKT,
 	}
 	legacy := storage.RefreshToken{
 		ID: storage.NewID(), Token: "t2", ClientID: "client2", ConnectorID: "conn1",
@@ -2064,11 +2071,13 @@ func testResourceAuthorizationContext(t *testing.T, s storage.Storage) {
 	require.Equal(t, resource, gotRefresh.Resource, "rotation keeps the resource")
 	require.Equal(t, "metadata_document", gotRefresh.ClientSource, "rotation keeps the client source")
 	require.Equal(t, refresh.ResourceGrantType, gotRefresh.ResourceGrantType, "rotation keeps the approving grant")
+	require.Equal(t, dpopJKT, gotRefresh.DPoPJKT, "rotation keeps the DPoP binding")
 	require.Equal(t, refresh.Scopes, gotRefresh.Scopes)
 	gotLegacy, err := s.GetRefresh(ctx, legacy.ID)
 	require.NoError(t, err)
 	require.Empty(t, gotLegacy.Resource)
 	require.Empty(t, gotLegacy.ClientSource)
+	require.Empty(t, gotLegacy.DPoPJKT)
 
 	offline := storage.OfflineSessions{
 		UserID: userID, ConnID: "conn1",

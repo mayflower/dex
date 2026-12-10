@@ -16,6 +16,7 @@ import (
 
 	"github.com/dexidp/dex/server/clientlookup"
 	conns "github.com/dexidp/dex/server/connectors"
+	"github.com/dexidp/dex/server/dpop"
 	"github.com/dexidp/dex/server/oauth2"
 	"github.com/dexidp/dex/server/resources"
 	"github.com/dexidp/dex/server/signer"
@@ -405,6 +406,20 @@ func (h *Handler) parseAuthorizationRequest(r *http.Request) (*storage.AuthReque
 		}
 	}
 
+	// dpop_jkt binds the code to a DPoP key (RFC 9449 §10). Tokens returned
+	// from this endpoint cannot be bound, so a DPoP client or binding uses
+	// response_type=code only: no implicit or hybrid access or ID token.
+	dpopJKT := q.Get("dpop_jkt")
+	if q.Has("dpop_jkt") && h.DPoPDisabled {
+		return nil, "", newredirectedAuthErr(oauth2.InvalidRequest, "DPoP is not supported by this server.")
+	}
+	if q.Has("dpop_jkt") && !dpop.ValidJKT(dpopJKT) {
+		return nil, "", newredirectedAuthErr(oauth2.InvalidRequest, "Invalid dpop_jkt: a base64url SHA-256 JWK thumbprint is required.")
+	}
+	if (rt.token || rt.idToken) && (dpopJKT != "" || client.RequiresDPoP()) {
+		return nil, "", newredirectedAuthErr(oauth2.InvalidRequest, "DPoP-bound tokens require response_type=code.")
+	}
+
 	if resource != "" {
 		grantType := oauth2.GrantTypeAuthorizationCode
 		if deviceCallback {
@@ -455,6 +470,7 @@ func (h *Handler) parseAuthorizationRequest(r *http.Request) (*storage.AuthReque
 		RedirectURI:         redirectURI,
 		ResponseTypes:       responseTypes,
 		Resource:            resource,
+		DPoPJKT:             dpopJKT,
 		ClientSource:        clientlookup.Binding(resolved.Provenance, resolved.Public),
 		ConnectorID:         connectorID,
 		PKCE: storage.PKCE{
@@ -485,8 +501,15 @@ func (h *Handler) validateResourceRequest(ctx context.Context, clientID, grantTy
 	if len(identity) > 0 && !tokens.HasOpenID(identity) {
 		return invalid(oauth2.InvalidScope, "Identity scopes require the openid scope.")
 	}
-	_, oerr := resources.Authorize(ctx, h.Storage, h.Logger, resource, clientID, grantType, resourceScopes)
-	return oerr
+	target, oerr := resources.Authorize(ctx, h.Storage, h.Logger, resource, clientID, grantType, resourceScopes)
+	if oerr != nil {
+		return oerr
+	}
+	// The device flow cannot bind tokens to a DPoP key (RFC 9449).
+	if target.Resource.RequireDPoP && grantType == oauth2.GrantTypeDeviceCode {
+		return invalid(oauth2.InvalidRequest, "The resource accepts only DPoP-bound access tokens, which the device flow cannot issue.")
+	}
+	return nil
 }
 
 // loopbackPortMatch reports whether redirectURI equals the registered

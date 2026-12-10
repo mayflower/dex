@@ -461,6 +461,10 @@ func runServe(options serveOptions) error {
 		}}
 		logger.Info("config client ID metadata documents enabled", "confidential_clients", len(m.ConfidentialClients))
 	}
+	if serverConfig.DPoP, err = c.OAuth2.DPoP.serverConfig(); err != nil {
+		return err
+	}
+	logger.Info("config DPoP", "enabled", !c.OAuth2.DPoP.Disabled, "require_nonce", c.OAuth2.DPoP.RequireNonce)
 	if c.AssertionTrust != nil {
 		serverConfig.AssertionTrust = c.AssertionTrust
 		logger.Info("config assertion trust", "issuers", len(c.AssertionTrust.Issuers))

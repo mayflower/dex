@@ -215,6 +215,7 @@ func (h *Handler) issueCode(ctx context.Context, w http.ResponseWriter, r *http.
 		Nonce:         authReq.Nonce,
 		Scopes:        authReq.Scopes,
 		Resource:      authReq.Resource,
+		DPoPJKT:       authReq.DPoPJKT,
 		ClientSource:  authReq.ClientSource,
 		Claims:        authReq.Claims,
 		Expiry:        h.Now().Add(tokens.AuthCodeLifetime),

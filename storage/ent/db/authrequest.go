@@ -72,6 +72,8 @@ type AuthRequest struct {
 	Resource string `json:"resource,omitempty"`
 	// ClientSource holds the value of the "client_source" field.
 	ClientSource string `json:"client_source,omitempty"`
+	// DpopJkt holds the value of the "dpop_jkt" field.
+	DpopJkt      string `json:"dpop_jkt,omitempty"`
 	selectValues sql.SelectValues
 }
 
@@ -86,7 +88,7 @@ func (*AuthRequest) scanValues(columns []string) ([]any, error) {
 			values[i] = new(sql.NullBool)
 		case authrequest.FieldMaxAge:
 			values[i] = new(sql.NullInt64)
-		case authrequest.FieldID, authrequest.FieldClientID, authrequest.FieldRedirectURI, authrequest.FieldNonce, authrequest.FieldState, authrequest.FieldClaimsUserID, authrequest.FieldClaimsUsername, authrequest.FieldClaimsEmail, authrequest.FieldClaimsPreferredUsername, authrequest.FieldConnectorID, authrequest.FieldCodeChallenge, authrequest.FieldCodeChallengeMethod, authrequest.FieldPrompt, authrequest.FieldResource, authrequest.FieldClientSource:
+		case authrequest.FieldID, authrequest.FieldClientID, authrequest.FieldRedirectURI, authrequest.FieldNonce, authrequest.FieldState, authrequest.FieldClaimsUserID, authrequest.FieldClaimsUsername, authrequest.FieldClaimsEmail, authrequest.FieldClaimsPreferredUsername, authrequest.FieldConnectorID, authrequest.FieldCodeChallenge, authrequest.FieldCodeChallengeMethod, authrequest.FieldPrompt, authrequest.FieldResource, authrequest.FieldClientSource, authrequest.FieldDpopJkt:
 			values[i] = new(sql.NullString)
 		case authrequest.FieldExpiry, authrequest.FieldAuthTime:
 			values[i] = new(sql.NullTime)
@@ -279,6 +281,12 @@ func (_m *AuthRequest) assignValues(columns []string, values []any) error {
 			} else if value.Valid {
 				_m.ClientSource = value.String
 			}
+		case authrequest.FieldDpopJkt:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field dpop_jkt", values[i])
+			} else if value.Valid {
+				_m.DpopJkt = value.String
+			}
 		default:
 			_m.selectValues.Set(columns[i], values[i])
 		}
@@ -399,6 +407,9 @@ func (_m *AuthRequest) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("client_source=")
 	builder.WriteString(_m.ClientSource)
+	builder.WriteString(", ")
+	builder.WriteString("dpop_jkt=")
+	builder.WriteString(_m.DpopJkt)
 	builder.WriteByte(')')
 	return builder.String()
 }

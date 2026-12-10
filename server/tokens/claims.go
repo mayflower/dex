@@ -90,6 +90,34 @@ type IDTokenClaims struct {
 	PreferredUsername string `json:"preferred_username,omitempty"`
 
 	FederatedIDClaims *FederatedIDClaims `json:"federated_claims,omitempty"`
+
+	// Confirmation binds an access token to a DPoP key (RFC 9449 §6.1).
+	// ID tokens never carry it.
+	Confirmation *Confirmation `json:"cnf,omitempty"`
+}
+
+// Confirmation is the cnf claim of a sender-constrained token: the JWK
+// SHA-256 thumbprint of its DPoP key (RFC 9449 §6.1).
+type Confirmation struct {
+	JKT string `json:"jkt"`
+}
+
+// ConfirmationFor returns the cnf claim for a DPoP key thumbprint, nil for
+// an unbound token.
+func ConfirmationFor(jkt string) *Confirmation {
+	if jkt == "" {
+		return nil
+	}
+	return &Confirmation{JKT: jkt}
+}
+
+// TokenTypeFor is the token_type of an access token bound to jkt: DPoP for
+// a bound token, Bearer otherwise (RFC 9449 §5).
+func TokenTypeFor(jkt string) string {
+	if jkt != "" {
+		return "DPoP"
+	}
+	return "Bearer"
 }
 
 // FederatedIDClaims carries the upstream connector's identity for the

@@ -40,6 +40,9 @@ func (OAuthResource) Fields() []ent.Field {
 		// JSON-encoded []storage.ResourceGrant.
 		field.Bytes("grants").
 			Optional(),
+		// Only DPoP-bound access tokens (RFC 9449) for this resource.
+		field.Bool("require_dpop").
+			Default(false),
 	}
 }
 

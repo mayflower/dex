@@ -77,6 +77,11 @@ func Grants(v []byte) predicate.OAuthResource {
 	return predicate.OAuthResource(sql.FieldEQ(FieldGrants, v))
 }
 
+// RequireDpop applies equality check predicate on the "require_dpop" field. It's identical to RequireDpopEQ.
+func RequireDpop(v bool) predicate.OAuthResource {
+	return predicate.OAuthResource(sql.FieldEQ(FieldRequireDpop, v))
+}
+
 // NameEQ applies the EQ predicate on the "name" field.
 func NameEQ(v string) predicate.OAuthResource {
 	return predicate.OAuthResource(sql.FieldEQ(FieldName, v))
@@ -240,6 +245,16 @@ func GrantsIsNil() predicate.OAuthResource {
 // GrantsNotNil applies the NotNil predicate on the "grants" field.
 func GrantsNotNil() predicate.OAuthResource {
 	return predicate.OAuthResource(sql.FieldNotNull(FieldGrants))
+}
+
+// RequireDpopEQ applies the EQ predicate on the "require_dpop" field.
+func RequireDpopEQ(v bool) predicate.OAuthResource {
+	return predicate.OAuthResource(sql.FieldEQ(FieldRequireDpop, v))
+}
+
+// RequireDpopNEQ applies the NEQ predicate on the "require_dpop" field.
+func RequireDpopNEQ(v bool) predicate.OAuthResource {
+	return predicate.OAuthResource(sql.FieldNEQ(FieldRequireDpop, v))
 }
 
 // And groups predicates with the AND operator between them.

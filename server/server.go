@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -27,6 +28,7 @@ import (
 	"github.com/dexidp/dex/server/consent"
 	"github.com/dexidp/dex/server/device"
 	"github.com/dexidp/dex/server/discovery"
+	"github.com/dexidp/dex/server/dpop"
 	"github.com/dexidp/dex/server/grants"
 	"github.com/dexidp/dex/server/home"
 	"github.com/dexidp/dex/server/introspection"
@@ -46,6 +48,9 @@ import (
 // Server is the top level object.
 type Server struct {
 	issuerURL oauth2.IssuerURL
+
+	// dpop verifies DPoP proofs (RFC 9449); nil when DPoP is disabled.
+	dpop *dpop.Verifier
 
 	// In-memory cache of opened connectors.
 	connectors *connectors.Cache
@@ -141,6 +146,9 @@ func newServer(ctx context.Context, c Config) (*Server, error) {
 	}
 	s.audit = audit.New(s.logger, registerer(c.PrometheusRegistry), c.AuditPolicyRevision)
 	s.replay = replay.New(s.storage, s.logger, registerer(c.PrometheusRegistry), rc.now)
+	if s.dpop, err = dpopVerifier(c, s.issuerURL.String(), s.replay, rc.now); err != nil {
+		return nil, fmt.Errorf("server: %w", err)
+	}
 	if c.AssertionTrust != nil {
 		specs := c.AssertionProfiles
 		if specs == nil {
@@ -172,6 +180,7 @@ func newServer(ctx context.Context, c Config) (*Server, error) {
 		SessionsEnabled: c.SessionConfig != nil,
 		IDJAGEnabled:    c.IDJAG != nil,
 		IDJAGAccepted:   slices.Contains(rc.grantTypes, oauth2.GrantTypeJWTBearer),
+		DPoP:            s.dpop,
 
 		ClientMetadataEnabled: c.ClientMetadata != nil,
 	}
@@ -194,7 +203,7 @@ func newServer(ctx context.Context, c Config) (*Server, error) {
 		Instrument:   instrumentHandler(c.PrometheusRegistry),
 		RealIP:       router.ParseRealIP(c.RealIPHeader, c.TrustedRealIPCIDRs),
 		CORSOrigins:  c.AllowedOrigins,
-		CORSHeaders:  c.AllowedHeaders,
+		CORSHeaders:  corsHeaders(c.AllowedHeaders, s.dpop != nil),
 	}), c, rc)
 	s.mux = r
 
@@ -379,12 +388,16 @@ func (s *Server) mount(routes router.Mux, c Config, rc resolvedConfig) {
 			IDJAGMetrics:        idJAGMetrics(c),
 			Replay:              s.replay,
 			Assertions:          s.assertions,
+			DPoP:                s.dpop,
+			TokenURL:            s.issuerURL.AbsURL("/token"),
 		},
 		&userinfo.Handler{
 			Lifecycle: lc,
 			Issuer:    s.issuerURL.String(),
 			Signer:    c.Signer,
 			Logger:    s.logger,
+			DPoP:      s.dpop,
+			URL:       s.issuerURL.AbsURL("/userinfo"),
 		},
 		&introspection.Handler{
 			Clients:       clients,
@@ -418,6 +431,7 @@ func (s *Server) mount(routes router.Mux, c Config, rc resolvedConfig) {
 			Sessions:  sessions,
 		},
 		&authflow.Handler{
+			DPoPDisabled:           s.dpop == nil,
 			Clients:                clients,
 			Lifecycle:              lc,
 			Audit:                  s.audit,
@@ -576,4 +590,13 @@ func revokeMismatchedClient(ctx context.Context, st storage.Storage, logger *slo
 		return
 	}
 	logger.WarnContext(ctx, "client metadata names another client: outstanding grants revoked", "client_id", clientID)
+}
+
+// corsHeaders adds the DPoP request header (RFC 9449 §4.1) to the allowed
+// CORS headers, so that browser clients can send proofs.
+func corsHeaders(allowed []string, dpopEnabled bool) []string {
+	if !dpopEnabled || slices.ContainsFunc(allowed, func(h string) bool { return strings.EqualFold(h, dpop.HeaderName) }) {
+		return allowed
+	}
+	return append(slices.Clone(allowed), dpop.HeaderName)
 }

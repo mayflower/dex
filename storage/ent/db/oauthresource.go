@@ -24,7 +24,9 @@ type OAuthResource struct {
 	// AccessTokenLifetime holds the value of the "access_token_lifetime" field.
 	AccessTokenLifetime int64 `json:"access_token_lifetime,omitempty"`
 	// Grants holds the value of the "grants" field.
-	Grants       []byte `json:"grants,omitempty"`
+	Grants []byte `json:"grants,omitempty"`
+	// RequireDpop holds the value of the "require_dpop" field.
+	RequireDpop  bool `json:"require_dpop,omitempty"`
 	selectValues sql.SelectValues
 }
 
@@ -35,6 +37,8 @@ func (*OAuthResource) scanValues(columns []string) ([]any, error) {
 		switch columns[i] {
 		case oauthresource.FieldScopes, oauthresource.FieldGrants:
 			values[i] = new([]byte)
+		case oauthresource.FieldRequireDpop:
+			values[i] = new(sql.NullBool)
 		case oauthresource.FieldAccessTokenLifetime:
 			values[i] = new(sql.NullInt64)
 		case oauthresource.FieldID, oauthresource.FieldName:
@@ -86,6 +90,12 @@ func (_m *OAuthResource) assignValues(columns []string, values []any) error {
 			} else if value != nil {
 				_m.Grants = *value
 			}
+		case oauthresource.FieldRequireDpop:
+			if value, ok := values[i].(*sql.NullBool); !ok {
+				return fmt.Errorf("unexpected type %T for field require_dpop", values[i])
+			} else if value.Valid {
+				_m.RequireDpop = value.Bool
+			}
 		default:
 			_m.selectValues.Set(columns[i], values[i])
 		}
@@ -133,6 +143,9 @@ func (_m *OAuthResource) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("grants=")
 	builder.WriteString(fmt.Sprintf("%v", _m.Grants))
+	builder.WriteString(", ")
+	builder.WriteString("require_dpop=")
+	builder.WriteString(fmt.Sprintf("%v", _m.RequireDpop))
 	builder.WriteByte(')')
 	return builder.String()
 }

@@ -25,6 +25,7 @@ func TestResourceAPI(t *testing.T) {
 		Id: "https://orders.example.com/api", Name: "Orders", Scopes: []string{"orders.read", "orders.write"},
 		AccessTokenLifetimeSeconds: 300,
 		Grants:                     []*api.ResourceGrant{{ClientId: "svc", GrantTypes: []string{"client_credentials"}, Scopes: []string{"orders.read"}}},
+		RequireDpop:                true,
 	}
 	created, err := client.CreateResource(ctx, &api.CreateResourceReq{Resource: r})
 	require.NoError(t, err)
@@ -36,6 +37,7 @@ func TestResourceAPI(t *testing.T) {
 	stored, err := s.GetResource(ctx, r.Id)
 	require.NoError(t, err)
 	require.Equal(t, 5*time.Minute, stored.AccessTokenLifetime)
+	require.True(t, stored.RequireDPoP)
 	require.Equal(t, []storage.ResourceGrant{{ClientID: "svc", GrantTypes: []string{"client_credentials"}, Scopes: []string{"orders.read"}}}, stored.Grants)
 
 	got, err := client.GetResource(ctx, &api.GetResourceReq{Id: r.Id})

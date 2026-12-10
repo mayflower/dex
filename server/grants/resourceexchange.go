@@ -205,6 +205,12 @@ func (g *tokenExchange) accessTokenAuthority(ctx context.Context, req *Request, 
 			return nil, oerr
 		}
 	}
+	// A DPoP-bound token is useless without its key (RFC 9449); exchanging
+	// it would launder it into a token without the binding.
+	if claims.JKT() != "" {
+		g.logger.InfoContext(ctx, "resource token exchange refused: DPoP-bound subject token")
+		return nil, exchangeInvalid("DPoP-bound subject tokens cannot be exchanged.")
+	}
 	src, ok := grant.ExchangeSource(claims.Audience, "")
 	if !ok {
 		g.logger.InfoContext(ctx, "resource token exchange refused: no exchange source for the subject token's resource", "subject_resource", claims.Audience)

@@ -93,6 +93,20 @@ func (_u *OAuthResourceUpdate) ClearGrants() *OAuthResourceUpdate {
 	return _u
 }
 
+// SetRequireDpop sets the "require_dpop" field.
+func (_u *OAuthResourceUpdate) SetRequireDpop(v bool) *OAuthResourceUpdate {
+	_u.mutation.SetRequireDpop(v)
+	return _u
+}
+
+// SetNillableRequireDpop sets the "require_dpop" field if the given value is not nil.
+func (_u *OAuthResourceUpdate) SetNillableRequireDpop(v *bool) *OAuthResourceUpdate {
+	if v != nil {
+		_u.SetRequireDpop(*v)
+	}
+	return _u
+}
+
 // Mutation returns the OAuthResourceMutation object of the builder.
 func (_u *OAuthResourceUpdate) Mutation() *OAuthResourceMutation {
 	return _u.mutation
@@ -159,6 +173,9 @@ func (_u *OAuthResourceUpdate) sqlSave(ctx context.Context) (_node int, err erro
 	}
 	if _u.mutation.GrantsCleared() {
 		_spec.ClearField(oauthresource.FieldGrants, field.TypeBytes)
+	}
+	if value, ok := _u.mutation.RequireDpop(); ok {
+		_spec.SetField(oauthresource.FieldRequireDpop, field.TypeBool, value)
 	}
 	if _node, err = sqlgraph.UpdateNodes(ctx, _u.driver, _spec); err != nil {
 		if _, ok := err.(*sqlgraph.NotFoundError); ok {
@@ -242,6 +259,20 @@ func (_u *OAuthResourceUpdateOne) SetGrants(v []byte) *OAuthResourceUpdateOne {
 // ClearGrants clears the value of the "grants" field.
 func (_u *OAuthResourceUpdateOne) ClearGrants() *OAuthResourceUpdateOne {
 	_u.mutation.ClearGrants()
+	return _u
+}
+
+// SetRequireDpop sets the "require_dpop" field.
+func (_u *OAuthResourceUpdateOne) SetRequireDpop(v bool) *OAuthResourceUpdateOne {
+	_u.mutation.SetRequireDpop(v)
+	return _u
+}
+
+// SetNillableRequireDpop sets the "require_dpop" field if the given value is not nil.
+func (_u *OAuthResourceUpdateOne) SetNillableRequireDpop(v *bool) *OAuthResourceUpdateOne {
+	if v != nil {
+		_u.SetRequireDpop(*v)
+	}
 	return _u
 }
 
@@ -341,6 +372,9 @@ func (_u *OAuthResourceUpdateOne) sqlSave(ctx context.Context) (_node *OAuthReso
 	}
 	if _u.mutation.GrantsCleared() {
 		_spec.ClearField(oauthresource.FieldGrants, field.TypeBytes)
+	}
+	if value, ok := _u.mutation.RequireDpop(); ok {
+		_spec.SetField(oauthresource.FieldRequireDpop, field.TypeBool, value)
 	}
 	_node = &OAuthResource{config: _u.config}
 	_spec.Assign = _node.assignValues

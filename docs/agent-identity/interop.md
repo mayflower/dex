@@ -17,7 +17,8 @@ been exercised are listed as **untested**, never as passed.
   resource authorization and consent (#2), resource-bound refresh tokens (#3),
   `private_key_jwt` client authentication (#6), the CIMD metadata resolver
   (#7), authorization lifecycle controls (#8), the interactive CIMD flow (#21),
-  the client-bound device flow (#22), resource token exchange (#23).
+  the client-bound device flow (#22), resource token exchange (#23), ID-JAG
+  issuance (#9) and redemption (#10), DPoP (#13).
 - Independent clients: `golang.org/x/oauth2` v0.38.0 and
   `github.com/coreos/go-oidc/v3` v3.22.0 (pinned in `go.mod`; every run prints
   the versions it used).
@@ -95,7 +96,7 @@ Evidence types:
 | Issuance on two replicas racing a disablement: nothing issued after the commit on either replica; tokens issued during the race inactive and not revived by re-enabling | #8 | Dex-to-Dex | two replicas: memory (simulated), Postgres 16, MySQL 8.0, ent (Postgres), etcd 3.5 | `TestInteropAuthorizationControlAcrossReplicas` | pass |
 | Verified-principal contract: a disabled agent refused with fresh assertions, other agents of the issuer and the same subject in another tenant unaffected; tenant and issuer partitions | #4, #8 | Dex (generated keys) | n/a | `server/lifecycle` | pass (component level) |
 | Authorization control round trip and admin API | #8 | Dex | memory, SQLite, Postgres 16, MySQL 8.0, ent (SQLite/Postgres/MySQL 8.0), etcd 3.5, Kubernetes (kind) | `storage/conformance` `AuthorizationControlCRUD`, `TestAuthorizationControlAPI` | pass |
-| Discovery advertises only served grant types; disabled grant → `unsupported_grant_type`; no capability of unimplemented features | RFC 8414 | independent discovery + fixture probe | all grants / restricted grants | `TestInteropDiscoveryMatchesImplementation` | pass |
+| Discovery advertises only served grant types; disabled grant → `unsupported_grant_type`; no capability of unimplemented features; `dpop_signing_alg_values_supported` asymmetric only | RFC 8414, RFC 9449 | independent discovery + fixture probe | all grants / restricted grants | `TestInteropDiscoveryMatchesImplementation` | pass |
 | Per-client `allowedConnectors` | Dex | independent | single instance | `TestInteropUpstreamRestrictions` | pass |
 | Per-connector `grantTypes` (no refresh token without `refresh_token`) | Dex | independent | single instance | `TestInteropUpstreamRestrictions` | pass |
 | Two replicas behind a round-robin balancer: code flow, shared signing keys, refresh rotation, rotated token rejected on every replica | RFC 6749 | independent, Dex-to-Dex replicas | etcd (CI) / memory (simulated) | `TestInteropTwoReplicas` | pass |
@@ -110,6 +111,12 @@ Evidence types:
 | ID-JAG acceptance rules: typ routing (WAG, ID token, client assertion, untyped refused), RS256/ES256 and per-issuer algorithms, exact audience (string or one-element array), `client_id` binding, secret and `private_key_jwt`, `aud_tenant`, issuer tenants, resource claim and parameter, scope ceiling and local entitlement, `cnf`/`act`/`authorization_details` and DPoP refused, reuse within the lifetime, connector binding to the SSO user, principal/issuer/client controls at redemption and introspection, revocation retiring held ID-JAGs, provenance through token exchange, `tenant` and `auth_time` checks, discovery, audit | ID-JAG draft-06, RFC 7523, #10 | Dex | single instance | `TestIDJAGAcceptance`, `TestIDJAGAcceptanceResources`, `TestIDJAGAcceptanceRejections`, `TestIDJAGAcceptancePrincipals`, `TestIDJAGAcceptanceLifecycle`, `TestIDJAGAcceptanceRetiresHeldIDJAGs`, `TestIDJAGAcceptanceExchangedProvenance`, `TestIDJAGAcceptanceDiscovery`, `TestAuditIDJAGAcceptance` | pass |
 | Resource ID-JAG sources round trip | #10 | Dex | memory, SQLite, Postgres 16, MySQL 8.0, ent (SQLite/Postgres/MySQL 8.0), etcd 3.5, Kubernetes (kind) | `storage/conformance` `ResourceCRUD`, `TestResourceAPI` | pass |
 | Client ID-JAG policy round trip | #9 | Dex | memory, SQLite, Postgres 16, MySQL 8.0, ent (SQLite/Postgres/MySQL 8.0), etcd 3.5, Kubernetes (kind) | `storage/conformance` `ClientCRUD`, `TestClientIDJAGPolicyAPI` | pass |
+| DPoP code and refresh flows for a public and a secret-authenticated client: `token_type: DPoP`, `cnf.jkt` in the access and ID token (a bound ID token is no bearer credential at introspection or UserInfo), invalid proofs (method, URI, time window, malformed, two headers, replay) consume neither code nor refresh token, client authentication still required, key continuity on refresh, bearer refresh token bound by its first DPoP refresh, introspection `cnf`, UserInfo with the DPoP scheme (`ath`, key, method, replay) | RFC 9449 §4–§7, #13 | Dex (proofs from a test client, x/oauth2 front channel) | single instance | `TestInteropDPoPAuthorizationCode` | pass |
+| `dpop_jkt` code binding, server nonce challenge and retry, client and resource DPoP requirements (grants that cannot bind refused, implicit and hybrid refused), bound subject tokens refused by resource token exchange and ID-JAG issuance, refresh binding undone on a failed rotation, CORS headers, audit `dpop_jkt` only for proofs that passed every check | RFC 9449 §8, §10, #13 | Dex | single instance | `TestDPoPBoundCode`, `TestDPoPNonce`, `TestDPoPRequirements`, `TestAuditDPoP`, `TestDPoPCORSHeaders`, `TestParseAuthorizationRequest`, `TestResourceTokenExchangeRefusesDPoPBoundSubject`, `TestIDJAGClientBindingAndSubjects`, `TestRefreshStoreRotateBound`, `TestRefreshStoreRotateBoundUndo` | pass |
+| Reference resource: stolen access token refused as bearer, without proof, with the thief's key, with a replayed proof and with proofs for another token, method or URI, also after refresh; stolen refresh token useless without the key | RFC 9449 §7, #13 | Dex + fixture resource server (`server/dpop` verifier, RFC 9068 validator) | single instance | `TestDPoPReferenceResource` | pass |
+| DPoP across replicas: a nonce from one replica accepted by the other, a proof accepted by one replica rejected by the other without consuming the code, introspection on both replicas keeps `cnf` | RFC 9449, #5, #13 | Dex-to-Dex replicas | two replicas: memory (simulated), Postgres 16, MySQL 8.0, ent (Postgres), etcd 3.5 | `TestInteropDPoPAcrossReplicas` | pass |
+| DPoP proof verifier: algorithms, key types and sizes, `typ`, embedded private keys, signature, claims, `htu` normalization, `ath`, replay, nonce forgery/expiry/issuer/key; RFC 7638 example thumbprint | RFC 9449 §4.3, RFC 7638 | Dex (generated keys) | n/a | `server/dpop` | pass (component level) |
+| DPoP bindings round trip (request, code, refresh token, client policy, resource requirement) | #13 | Dex | memory, SQLite, Postgres 16, MySQL 8.0, ent (SQLite/Postgres/MySQL 8.0), etcd 3.5, Kubernetes (kind) | `storage/conformance`, `TestResourceAPI`, `TestClientAuthorizationAPI` | pass |
 
 ## Untested roles
 
@@ -120,7 +127,6 @@ untested until their issue adds passing rows.
 | --- | --- |
 | Workload identities / Anthropic WAG (draft-02, vendor beta) | #11 |
 | Agent acting under explicit user delegation (subject and actor) | #12 (resource exchange refuses actor tokens, #23) |
-| Sender-constrained tokens with DPoP (RFC 9449) | #13 |
 | Rich Authorization Requests, step-up | #16, #17 |
 | MCP authorization 2026-07-28 end-to-end with a maintained MCP SDK | #2, #7, #20 |
 

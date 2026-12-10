@@ -34,6 +34,9 @@ Tracking: [mayflower/dex#1](https://github.com/mayflower/dex/issues/1) · Implem
      `refreshTokenClients` only. `accessTokenResources` never reveals refresh
      tokens. The response adds `resource` and `scope`.
 
+   DPoP-bound tokens ([dpop.md](dpop.md#introspection)) add
+   `cnf: {"jkt": "…"}`, and bound access tokens report `token_type: DPoP`.
+
    A caller is **not** implicitly allowed to see its own tokens; list its own
    client ID if it needs that.
 

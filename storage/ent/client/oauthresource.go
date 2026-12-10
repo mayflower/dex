@@ -16,6 +16,7 @@ func toStorageResource(r *db.OAuthResource) (storage.Resource, error) {
 		Name:                r.Name,
 		Scopes:              r.Scopes,
 		AccessTokenLifetime: time.Duration(r.AccessTokenLifetime),
+		RequireDPoP:         r.RequireDpop,
 	}
 	if len(r.Grants) > 0 {
 		if err := json.Unmarshal(r.Grants, &res.Grants); err != nil {
@@ -48,6 +49,7 @@ func (d *Database) CreateResource(ctx context.Context, r storage.Resource) error
 		SetScopes(r.Scopes).
 		SetAccessTokenLifetime(int64(r.AccessTokenLifetime)).
 		SetGrants(grants).
+		SetRequireDpop(r.RequireDPoP).
 		Save(ctx)
 	if err != nil {
 		return convertDBError("create resource: %w", err)
@@ -116,6 +118,7 @@ func (d *Database) UpdateResource(ctx context.Context, id string, updater func(o
 		SetScopes(updated.Scopes).
 		SetAccessTokenLifetime(int64(updated.AccessTokenLifetime)).
 		SetGrants(grants).
+		SetRequireDpop(updated.RequireDPoP).
 		Save(ctx)
 	if err != nil {
 		return rollback(tx, "update resource uploading: %w", err)

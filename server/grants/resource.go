@@ -83,6 +83,12 @@ func (h *Handler) authorizeResource(ctx context.Context, grant Grant, req *Reque
 	if oerr != nil {
 		return true, oerr
 	}
+	if target.Resource.RequireDPoP && !h.bindsDPoP(grant) {
+		return true, dpopUnavailable()
+	}
+	if oerr := requireDPoPFor(target, proofJKT(req)); oerr != nil {
+		return true, oerr
+	}
 	req.Target = target
 	return true, nil
 }
@@ -98,7 +104,7 @@ func issueAPIAccessToken(ctx context.Context, issuer *tokens.Issuer, a tokens.AP
 	audit.RecordIssuance(ctx, principal, a.Scopes)
 	return tokens.Response{
 		AccessToken: token,
-		TokenType:   "Bearer",
+		TokenType:   tokens.TokenTypeFor(a.DPoPJKT),
 		ExpiresIn:   int(claims.Expiry - claims.IssuedAt),
 		Scope:       claims.Scope,
 	}, nil
@@ -113,6 +119,11 @@ func issueResourceTokens(ctx context.Context, logger *slog.Logger, issuer *token
 		logger.ErrorContext(ctx, msg, "err", err)
 		return nil, &oauth2.Error{Type: oauth2.ServerError, Status: http.StatusInternalServerError}
 	}
+	// Never an unbound token for a resource that admits only bound ones;
+	// the grants check this before they consume anything.
+	if oerr := requireDPoPFor(target, auth.DPoPJKT); oerr != nil {
+		return nil, oerr
+	}
 	subject, err := tokens.GenSubject(auth.Claims.UserID, auth.ConnectorID)
 	if err != nil {
 		return fail("failed to build subject", err)
@@ -124,13 +135,14 @@ func issueResourceTokens(ctx context.Context, logger *slog.Logger, issuer *token
 		Scopes:   target.Scopes,
 		Lifetime: target.Lifetime(),
 		AuthTime: auth.AuthTime,
+		DPoPJKT:  auth.DPoPJKT,
 	})
 	if err != nil {
 		return fail("failed to issue API access token", err)
 	}
 	resp := tokens.Response{
 		AccessToken:  accessToken,
-		TokenType:    "Bearer",
+		TokenType:    tokens.TokenTypeFor(auth.DPoPJKT),
 		ExpiresIn:    int(claims.Expiry - claims.IssuedAt),
 		Scope:        claims.Scope,
 		RefreshToken: refreshToken,

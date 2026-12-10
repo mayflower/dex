@@ -98,6 +98,10 @@ type Introspection struct {
 	// visibility stays with refreshTokenClients.
 	Resource string `json:"resource,omitempty"`
 
+	// Confirmation is the DPoP key a sender-constrained access token is
+	// bound to (RFC 9449 §6.2); TokenType is then DPoP.
+	Confirmation *tokens.Confirmation `json:"cnf,omitempty"`
+
 	// resource is the governed resource of a resource-bound access token,
 	// empty for other tokens. Visibility reads it; it is not serialized
 	// separately because the audience already carries it.
@@ -314,15 +318,16 @@ func (h *Handler) introspectRefreshToken(ctx context.Context, token string) (*In
 	}
 
 	return &Introspection{
-		Active:    true,
-		ClientID:  refresh.ClientID,
-		Resource:  refresh.Resource,
-		Scope:     scope,
-		IssuedAt:  refresh.CreatedAt.Unix(),
-		NotBefore: refresh.CreatedAt.Unix(),
-		Expiry:    expiry,
-		Subject:   subjectString,
-		Username:  refresh.Claims.PreferredUsername,
+		Active:       true,
+		ClientID:     refresh.ClientID,
+		Resource:     refresh.Resource,
+		Confirmation: tokens.ConfirmationFor(refresh.DPoPJKT),
+		Scope:        scope,
+		IssuedAt:     refresh.CreatedAt.Unix(),
+		NotBefore:    refresh.CreatedAt.Unix(),
+		Expiry:       expiry,
+		Subject:      subjectString,
+		Username:     refresh.Claims.PreferredUsername,
 		// Refresh-token introspection does not resolve scopes, so the audience is
 		// the token's own client only.
 		Audience: tokens.GetAudience(refresh.ClientID, nil),
@@ -416,19 +421,20 @@ func (h *Handler) introspectAPIAccessToken(ctx context.Context, token string) (*
 		}
 	}
 	return &Introspection{
-		Active:     true,
-		Scope:      claims.Scope,
-		ClientID:   claims.ClientID,
-		Subject:    claims.Subject,
-		Expiry:     claims.Expiry,
-		IssuedAt:   claims.IssuedAt,
-		NotBefore:  claims.IssuedAt,
-		Audience:   tokens.Audience{claims.Audience},
-		Issuer:     h.Issuer,
-		JwtTokenID: claims.JWTID,
-		TokenType:  "Bearer",
-		TokenUse:   "access_token",
-		resource:   claims.Audience,
+		Active:       true,
+		Scope:        claims.Scope,
+		ClientID:     claims.ClientID,
+		Subject:      claims.Subject,
+		Expiry:       claims.Expiry,
+		IssuedAt:     claims.IssuedAt,
+		NotBefore:    claims.IssuedAt,
+		Audience:     tokens.Audience{claims.Audience},
+		Issuer:       h.Issuer,
+		JwtTokenID:   claims.JWTID,
+		TokenType:    tokens.TokenTypeFor(claims.JKT()),
+		TokenUse:     "access_token",
+		Confirmation: claims.Confirmation,
+		resource:     claims.Audience,
 	}, true, nil
 }
 
@@ -443,9 +449,15 @@ func (h *Handler) introspectAccessToken(ctx context.Context, token string) (*Int
 	}
 
 	var claims IntrospectionExtra
+	var bound struct {
+		Confirmation *tokens.Confirmation `json:"cnf"`
+	}
 	if err := idToken.Claims(&claims); err != nil {
 		h.Logger.ErrorContext(ctx, "error while fetching token claims", "err", err.Error())
 		return nil, newIntrospectInternalServerError()
+	}
+	if err := idToken.Claims(&bound); err != nil || bound.Confirmation != nil && bound.Confirmation.JKT == "" {
+		return nil, newIntrospectInactiveTokenError()
 	}
 
 	clientID, err := tokens.GetClientID(idToken.Audience, claims.AuthorizingParty)
@@ -489,10 +501,18 @@ func (h *Handler) introspectAccessToken(ctx context.Context, token string) (*Int
 		Audience:  idToken.Audience,
 		Issuer:    h.Issuer,
 
-		Extra:     claims,
-		TokenType: "Bearer",
-		TokenUse:  "access_token",
+		Extra:        claims,
+		TokenType:    tokens.TokenTypeFor(jktOf(bound.Confirmation)),
+		TokenUse:     "access_token",
+		Confirmation: bound.Confirmation,
 	}, nil
+}
+
+func jktOf(c *tokens.Confirmation) string {
+	if c == nil {
+		return ""
+	}
+	return c.JKT
 }
 
 func (h *Handler) handle(w http.ResponseWriter, r *http.Request) {

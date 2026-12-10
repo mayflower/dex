@@ -129,6 +129,10 @@ type Event struct {
 	AssertionIssuer string
 	AssertionTenant string
 
+	// DPoPJKT is the thumbprint of the key of a DPoP proof (RFC 9449) that
+	// passed every check, replay included. A public-key digest, not a secret.
+	DPoPJKT string
+
 	// Started is when the decision began. It is used for the duration metric
 	// and is optional.
 	Started time.Time
@@ -255,6 +259,9 @@ func (e *Emitter) attrs(ctx context.Context, ev Event, op, action, outcome, reas
 	if ev.AssertionIssuer != "" {
 		attrs = append(attrs, slog.String("assertion_issuer", Clean(ev.AssertionIssuer)))
 	}
+	if ev.DPoPJKT != "" {
+		attrs = append(attrs, slog.String("dpop_jkt", Clean(ev.DPoPJKT)))
+	}
 	if ev.AssertionTenant != "" {
 		attrs = append(attrs, slog.String("assertion_tenant", Clean(ev.AssertionTenant)))
 	}
@@ -336,6 +343,13 @@ func WithEvent(ctx context.Context, ev *Event) context.Context {
 func RecordResource(ctx context.Context, resource string) {
 	if ev, ok := ctx.Value(eventKey{}).(*Event); ok && ev != nil {
 		ev.Resource = resource
+	}
+}
+
+// RecordDPoP records the key of a verified DPoP proof.
+func RecordDPoP(ctx context.Context, jkt string) {
+	if ev, ok := ctx.Value(eventKey{}).(*Event); ok && ev != nil {
+		ev.DPoPJKT = jkt
 	}
 }
 

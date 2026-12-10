@@ -46,6 +46,9 @@ type APIAuthorization struct {
 	// ID-JAG), the verified issuer and tenant it rests on, so that controls
 	// on that issuer partition retire the token too.
 	Assertion *AssertionProvenance
+	// DPoPJKT binds the token to a DPoP key (cnf.jkt, RFC 9449), empty for
+	// a bearer token.
+	DPoPJKT string
 }
 
 // AssertionProvenance is the verified trust context of an external
@@ -84,6 +87,17 @@ type APIAccessTokenClaims struct {
 	// Assertion is the issuer partition of the external assertion the token
 	// was issued on.
 	Assertion *AssertionProvenance `json:"assertion,omitempty"`
+	// Confirmation binds the token to a DPoP key (RFC 9449 §6.1).
+	Confirmation *Confirmation `json:"cnf,omitempty"`
+}
+
+// JKT returns the DPoP key thumbprint the token is bound to, empty for a
+// bearer token.
+func (c APIAccessTokenClaims) JKT() string {
+	if c.Confirmation == nil {
+		return ""
+	}
+	return c.Confirmation.JKT
 }
 
 // Partition returns the verified issuer and tenant of the assertion the
@@ -131,6 +145,7 @@ func (i *Issuer) SignAPIAccessToken(ctx context.Context, a APIAuthorization) (st
 	}
 	claims.ExchangedFrom = a.ExchangedFrom
 	claims.Assertion = a.Assertion
+	claims.Confirmation = ConfirmationFor(a.DPoPJKT)
 	if !a.AuthTime.IsZero() {
 		claims.AuthTime = a.AuthTime.Unix()
 	}

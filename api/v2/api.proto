@@ -56,6 +56,14 @@ message ClientAuthorization {
   IntrospectionPolicy introspection = 1;
   // Permission to obtain ID-JAGs for other authorization servers.
   IDJAGPolicy id_jag = 2;
+  // Sender-constraint (DPoP, RFC 9449) requirement.
+  DPoPPolicy dpop = 3;
+}
+
+// DPoPPolicy is a client's DPoP requirement.
+message DPoPPolicy {
+  // Admit only DPoP-bound tokens for the client.
+  bool required = 1;
 }
 
 // IDJAGPolicy permits a client to obtain Identity Assertion JWT
@@ -630,6 +638,8 @@ message Resource {
   int64 access_token_lifetime_seconds = 4;
   // Explicit permissions to obtain tokens for the resource.
   repeated ResourceGrant grants = 5;
+  // Admit only DPoP-bound access tokens (RFC 9449) for the resource.
+  bool require_dpop = 6;
 }
 
 // ResourceGrant permits one client to obtain tokens for a resource through

@@ -93,6 +93,8 @@ func (m mountMux) HandleCORS(p string, h http.HandlerFunc) {
 		cors := handlers.CORS(
 			handlers.AllowedOrigins(m.c.CORSOrigins),
 			handlers.AllowedHeaders(m.c.CORSHeaders),
+			// DPoP clients read the next nonce and the challenge.
+			handlers.ExposedHeaders([]string{"DPoP-Nonce", "WWW-Authenticate"}),
 		)
 		handler = cors(handler)
 	}

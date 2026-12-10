@@ -1947,7 +1947,7 @@ func TestClientAuthorizationAPI(t *testing.T) {
 		Enabled:             true,
 		AccessTokenClients:  []string{"app"},
 		RefreshTokenClients: []string{"app"},
-	}}
+	}, Dpop: &api.DPoPPolicy{Required: true}}
 	_, err := client.CreateClient(ctx, &api.CreateClientReq{Client: &api.Client{Id: "rs", Secret: "s", Authorization: policy}})
 	require.NoError(t, err)
 
@@ -1962,9 +1962,12 @@ func TestClientAuthorizationAPI(t *testing.T) {
 	require.Len(t, list.Clients, 1)
 	require.Equal(t, []string{"app"}, list.Clients[0].Authorization.Introspection.AccessTokenClients)
 
+	require.True(t, got.Client.Authorization.Dpop.Required)
+
 	stored, err := s.GetClient(ctx, "rs")
 	require.NoError(t, err)
 	require.True(t, stored.CanCallIntrospection())
+	require.True(t, stored.RequiresDPoP())
 
 	// Unrelated updates leave the policy alone.
 	_, err = client.UpdateClient(ctx, &api.UpdateClientReq{Id: "rs", Name: "renamed"})

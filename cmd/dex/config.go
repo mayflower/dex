@@ -210,6 +210,22 @@ func (c Config) Validate() error {
 		return err
 	}
 
+	if _, err := c.OAuth2.DPoP.serverConfig(); err != nil {
+		return err
+	}
+	if c.OAuth2.DPoP.Disabled {
+		for _, client := range c.StaticClients {
+			if client.RequiresDPoP() {
+				return fmt.Errorf("staticClients: client %q requires DPoP but oauth2.dpop.disabled is set", client.ID)
+			}
+		}
+		for _, r := range c.Resources {
+			if r.RequireDPoP {
+				return fmt.Errorf("resources: resource %q requires DPoP but oauth2.dpop.disabled is set", r.ID)
+			}
+		}
+	}
+
 	for _, t := range c.OAuth2.TokenExchange.TokenTypes {
 		switch t {
 		case oauth2.TokenTypeID, oauth2.TokenTypeAccess, oauth2.TokenTypeIDJAG:
@@ -273,6 +289,7 @@ type staticResource struct {
 	Scopes              []string                `json:"scopes"`
 	AccessTokenLifetime string                  `json:"accessTokenLifetime"`
 	Grants              []storage.ResourceGrant `json:"grants"`
+	RequireDPoP         bool                    `json:"requireDPoP"`
 }
 
 // storageResources converts and validates the configured resources.
@@ -280,7 +297,7 @@ func (c Config) storageResources() ([]storage.Resource, error) {
 	resources := make([]storage.Resource, 0, len(c.Resources))
 	seen := map[string]bool{}
 	for _, sr := range c.Resources {
-		r := storage.Resource{ID: sr.ID, Name: sr.Name, Scopes: sr.Scopes, Grants: sr.Grants}
+		r := storage.Resource{ID: sr.ID, Name: sr.Name, Scopes: sr.Scopes, Grants: sr.Grants, RequireDPoP: sr.RequireDPoP}
 		if sr.AccessTokenLifetime != "" {
 			d, err := time.ParseDuration(sr.AccessTokenLifetime)
 			if err != nil {
@@ -427,6 +444,50 @@ type OAuth2 struct {
 	// ClientIDMetadataDocuments enables clients identified by Client ID
 	// Metadata Document URLs.
 	ClientIDMetadataDocuments ClientIDMetadataDocuments `json:"clientIDMetadataDocuments"`
+	// DPoP configures RFC 9449 sender-constrained tokens.
+	DPoP DPoP `json:"dpop"`
+}
+
+// DPoP configures RFC 9449 sender-constrained tokens. DPoP is on by
+// default: a client that sends a proof gets DPoP-bound tokens.
+type DPoP struct {
+	// Disabled ignores DPoP proofs; every token is a bearer token.
+	Disabled bool `json:"disabled"`
+	// Algorithms are the accepted proof algorithms (asymmetric only);
+	// empty accepts all supported ones.
+	Algorithms []string `json:"algorithms"`
+	// ProofLifetime is how long after its iat a proof is accepted (default
+	// 2m, at most 5m).
+	ProofLifetime string `json:"proofLifetime"`
+	// RequireNonce demands server-provided nonces at the token endpoint.
+	RequireNonce bool `json:"requireNonce"`
+	// NonceLifetime is how long a nonce is valid (default 5m, at most 30m).
+	NonceLifetime string `json:"nonceLifetime"`
+}
+
+func (d DPoP) serverConfig() (server.DPoPConfig, error) {
+	cfg := server.DPoPConfig{Disabled: d.Disabled, Algorithms: d.Algorithms, RequireNonce: d.RequireNonce}
+	if d.Disabled && (len(d.Algorithms) > 0 || d.ProofLifetime != "" || d.RequireNonce || d.NonceLifetime != "") {
+		return cfg, errors.New("oauth2.dpop: settings given but disabled is true")
+	}
+	for name, raw := range map[string]string{"proofLifetime": d.ProofLifetime, "nonceLifetime": d.NonceLifetime} {
+		if raw == "" {
+			continue
+		}
+		v, err := time.ParseDuration(raw)
+		if err != nil || v <= 0 {
+			return cfg, fmt.Errorf("oauth2.dpop.%s: invalid duration %q", name, raw)
+		}
+		if name == "proofLifetime" {
+			cfg.ProofLifetime = v
+		} else {
+			cfg.NonceLifetime = v
+		}
+	}
+	if err := server.ValidateDPoPConfig(cfg); err != nil {
+		return cfg, fmt.Errorf("oauth2.%w", err)
+	}
+	return cfg, nil
 }
 
 // ClientIDMetadataDocuments configures clients identified by an https URL that

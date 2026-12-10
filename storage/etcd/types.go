@@ -29,6 +29,7 @@ type AuthCode struct {
 	SessionID    string    `json:"session_id,omitempty"`
 	Resource     string    `json:"resource,omitempty"`
 	ClientSource string    `json:"client_source,omitempty"`
+	DPoPJKT      string    `json:"dpop_jkt,omitempty"`
 }
 
 func toStorageAuthCode(a AuthCode) storage.AuthCode {
@@ -50,6 +51,7 @@ func toStorageAuthCode(a AuthCode) storage.AuthCode {
 		SessionID:    a.SessionID,
 		Resource:     a.Resource,
 		ClientSource: a.ClientSource,
+		DPoPJKT:      a.DPoPJKT,
 	}
 }
 
@@ -70,6 +72,7 @@ func fromStorageAuthCode(a storage.AuthCode) AuthCode {
 		SessionID:           a.SessionID,
 		Resource:            a.Resource,
 		ClientSource:        a.ClientSource,
+		DPoPJKT:             a.DPoPJKT,
 	}
 }
 
@@ -109,6 +112,7 @@ type AuthRequest struct {
 	AuthTime     time.Time `json:"auth_time"`
 	Resource     string    `json:"resource,omitempty"`
 	ClientSource string    `json:"client_source,omitempty"`
+	DPoPJKT      string    `json:"dpop_jkt,omitempty"`
 }
 
 func fromStorageAuthRequest(a storage.AuthRequest) AuthRequest {
@@ -136,6 +140,7 @@ func fromStorageAuthRequest(a storage.AuthRequest) AuthRequest {
 		AuthTime:            a.AuthTime,
 		Resource:            a.Resource,
 		ClientSource:        a.ClientSource,
+		DPoPJKT:             a.DPoPJKT,
 	}
 }
 
@@ -166,6 +171,7 @@ func toStorageAuthRequest(a AuthRequest) storage.AuthRequest {
 		AuthTime:            a.AuthTime,
 		Resource:            a.Resource,
 		ClientSource:        a.ClientSource,
+		DPoPJKT:             a.DPoPJKT,
 	}
 }
 
@@ -191,6 +197,7 @@ type RefreshToken struct {
 
 	Resource     string `json:"resource,omitempty"`
 	ClientSource string `json:"client_source,omitempty"`
+	DPoPJKT      string `json:"dpop_jkt,omitempty"`
 
 	ResourceGrantType string `json:"resource_grant_type,omitempty"`
 }
@@ -209,6 +216,7 @@ func toStorageRefreshToken(r RefreshToken) storage.RefreshToken {
 		Nonce:         r.Nonce,
 		Resource:      r.Resource,
 		ClientSource:  r.ClientSource,
+		DPoPJKT:       r.DPoPJKT,
 		Claims:        toStorageClaims(r.Claims),
 
 		ResourceGrantType: r.ResourceGrantType,
@@ -229,6 +237,7 @@ func fromStorageRefreshToken(r storage.RefreshToken) RefreshToken {
 		Nonce:         r.Nonce,
 		Resource:      r.Resource,
 		ClientSource:  r.ClientSource,
+		DPoPJKT:       r.DPoPJKT,
 		Claims:        fromStorageClaims(r.Claims),
 
 		ResourceGrantType: r.ResourceGrantType,

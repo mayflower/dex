@@ -61,6 +61,9 @@ type Handler struct {
 	// Clients is the shared client lookup (registered and metadata-document
 	// clients). Nil resolves registered clients only.
 	Clients *clientlookup.Lookup
+	// DPoPDisabled refuses dpop_jkt: with DPoP off a bound code could never
+	// be redeemed.
+	DPoPDisabled bool
 }
 
 // Mount registers the login routes. The /auth endpoint is both the entry

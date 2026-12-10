@@ -913,6 +913,8 @@ staticClients:
       enabled: true
       accessTokenClients: [example-app]
       refreshTokenClients: [example-app]
+    dpop:
+      required: true
 `)
 	var c Config
 	require.NoError(t, yaml.Unmarshal(rawConfig, &c))
@@ -920,7 +922,8 @@ staticClients:
 		Enabled:             true,
 		AccessTokenClients:  []string{"example-app"},
 		RefreshTokenClients: []string{"example-app"},
-	}}, c.StaticClients[0].Authorization)
+	}, DPoP: &storage.DPoPPolicy{Required: true}}, c.StaticClients[0].Authorization)
+	require.True(t, c.StaticClients[0].RequiresDPoP())
 	require.True(t, c.StaticClients[0].CanCallIntrospection())
 }
 
@@ -947,6 +950,7 @@ resources:
   name: Orders API
   scopes: [orders.read, orders.write]
   accessTokenLifetime: 5m
+  requireDPoP: true
   grants:
   - clientID: billing-service
     grantTypes: [client_credentials]
@@ -966,8 +970,8 @@ staticClients:
 	require.NoError(t, err)
 	require.Equal(t, []storage.Resource{{
 		ID: "https://orders.example.com/api", Name: "Orders API", Scopes: []string{"orders.read", "orders.write"},
-		AccessTokenLifetime: 5 * time.Minute,
-		Grants:              []storage.ResourceGrant{{ClientID: "billing-service", GrantTypes: []string{"client_credentials"}, Scopes: []string{"orders.read"}}},
+		AccessTokenLifetime: 5 * time.Minute, RequireDPoP: true,
+		Grants: []storage.ResourceGrant{{ClientID: "billing-service", GrantTypes: []string{"client_credentials"}, Scopes: []string{"orders.read"}}},
 	}}, resources)
 	require.Equal(t, []string{"https://orders.example.com/api"}, c.StaticClients[0].Authorization.Introspection.AccessTokenResources)
 }
@@ -1201,4 +1205,56 @@ func TestClientIDMetadataDocumentsConfig(t *testing.T) {
 	require.NoError(t, configUnmarshaller([]byte(`{"oauth2":{"clientIDMetadataDocuments":{"enabled":true,"confidentialClients":["https://agent.example.com/c.json"]}}}`), &c))
 	require.True(t, c.OAuth2.ClientIDMetadataDocuments.Enabled)
 	require.Equal(t, []string{"https://agent.example.com/c.json"}, c.OAuth2.ClientIDMetadataDocuments.ConfidentialClients)
+}
+
+func TestDPoPConfig(t *testing.T) {
+	for name, tc := range map[string]struct {
+		cfg     DPoP
+		want    server.DPoPConfig
+		wantErr string
+	}{
+		"default":  {DPoP{}, server.DPoPConfig{}, ""},
+		"disabled": {DPoP{Disabled: true}, server.DPoPConfig{Disabled: true}, ""},
+		"tuned": {
+			DPoP{Algorithms: []string{"ES256", "EdDSA"}, ProofLifetime: "1m", RequireNonce: true, NonceLifetime: "10m"},
+			server.DPoPConfig{Algorithms: []string{"ES256", "EdDSA"}, ProofLifetime: time.Minute, RequireNonce: true, NonceLifetime: 10 * time.Minute},
+			"",
+		},
+		"symmetric algorithm": {DPoP{Algorithms: []string{"HS256"}}, server.DPoPConfig{}, "not a supported asymmetric algorithm"},
+		"none algorithm":      {DPoP{Algorithms: []string{"none"}}, server.DPoPConfig{}, "not a supported asymmetric algorithm"},
+		"long proof lifetime": {DPoP{ProofLifetime: "10m"}, server.DPoPConfig{}, "at most"},
+		"long nonce lifetime": {DPoP{NonceLifetime: "1h"}, server.DPoPConfig{}, "at most"},
+		"bad duration":        {DPoP{ProofLifetime: "soon"}, server.DPoPConfig{}, "invalid duration"},
+		"negative duration":   {DPoP{NonceLifetime: "-1m"}, server.DPoPConfig{}, "invalid duration"},
+		"settings while off":  {DPoP{Disabled: true, RequireNonce: true}, server.DPoPConfig{}, "disabled is true"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, err := tc.cfg.serverConfig()
+			if tc.wantErr != "" {
+				require.ErrorContains(t, err, tc.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, tc.want, got)
+		})
+	}
+
+	var c Config
+	require.NoError(t, configUnmarshaller([]byte(`{"oauth2":{"dpop":{"algorithms":["ES256"],"proofLifetime":"90s","requireNonce":true}}}`), &c))
+	require.Equal(t, DPoP{Algorithms: []string{"ES256"}, ProofLifetime: "90s", RequireNonce: true}, c.OAuth2.DPoP)
+
+	// A requirement that cannot be met with DPoP disabled is a config error.
+	base := Config{
+		Issuer:  "http://127.0.0.1:5556/dex",
+		Storage: Storage{Type: "sqlite3", Config: &sql.SQLite3{File: "examples/dex.db"}},
+		Web:     Web{HTTP: "127.0.0.1:5556"},
+		OAuth2:  OAuth2{DPoP: DPoP{Disabled: true}},
+	}
+	strict := base
+	strict.StaticClients = []staticClient{{Client: storage.Client{ID: "app", Secret: "s", Authorization: &storage.ClientAuthorization{DPoP: &storage.DPoPPolicy{Required: true}}}}}
+	require.ErrorContains(t, strict.Validate(), `client "app" requires DPoP`)
+	resource := base
+	resource.Resources = []staticResource{{ID: "https://orders.example.com/api", Scopes: []string{"orders.read"}, RequireDPoP: true}}
+	require.ErrorContains(t, resource.Validate(), `resource "https://orders.example.com/api" requires DPoP`)
+	require.NoError(t, base.Validate())
 }

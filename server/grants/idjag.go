@@ -331,17 +331,22 @@ func (g *idJAG) subject(ctx context.Context, req *Request, client storage.Client
 		return nil, oerr
 	}
 	var c struct {
-		Email             string   `json:"email"`
-		EmailVerified     bool     `json:"email_verified"`
-		SessionID         string   `json:"sid"`
-		AuthTime          int64    `json:"auth_time"`
-		Name              string   `json:"name"`
-		PreferredUsername string   `json:"preferred_username"`
-		Groups            []string `json:"groups"`
+		Confirmation      *tokens.Confirmation `json:"cnf"`
+		Email             string               `json:"email"`
+		EmailVerified     bool                 `json:"email_verified"`
+		SessionID         string               `json:"sid"`
+		AuthTime          int64                `json:"auth_time"`
+		Name              string               `json:"name"`
+		PreferredUsername string               `json:"preferred_username"`
+		Groups            []string             `json:"groups"`
 	}
 	if err := idToken.Claims(&c); err != nil {
 		g.logger.ErrorContext(ctx, "failed to decode subject token claims", "err", err)
 		return nil, &oauth2.Error{Type: oauth2.ServerError, Status: http.StatusInternalServerError}
+	}
+	if c.Confirmation != nil {
+		// Bound to a DPoP key this grant cannot check (#24).
+		return nil, invalid("dpop_bound_subject_token")
 	}
 	// Same rule as introspection: ending the session revokes the tokens of a
 	// client bound to it.
@@ -392,6 +397,10 @@ func (g *idJAG) refreshSubject(ctx context.Context, req *Request, client storage
 	case rt.Resource != "":
 		// Approved for a Dex API resource only.
 		return nil, invalid("resource_bound_refresh_token")
+	case rt.DPoPJKT != "":
+		// Usable only with its DPoP key, which this grant cannot check
+		// (DPoP-bound ID-JAGs are #24).
+		return nil, invalid("dpop_bound_subject_token")
 	case req.ConnectorID != rt.ConnectorID:
 		// The connector restrictions were applied to req.ConnectorID.
 		return nil, invalid("connector_mismatch")

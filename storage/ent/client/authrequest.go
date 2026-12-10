@@ -39,6 +39,7 @@ func (d *Database) CreateAuthRequest(ctx context.Context, authRequest storage.Au
 		SetNillableAuthTime(nonZeroTime(authRequest.AuthTime)).
 		SetResource(authRequest.Resource).
 		SetClientSource(authRequest.ClientSource).
+		SetDpopJkt(authRequest.DPoPJKT).
 		Save(ctx)
 	if err != nil {
 		return convertDBError("create auth request: %w", err)
@@ -110,6 +111,7 @@ func (d *Database) UpdateAuthRequest(ctx context.Context, id string, updater fun
 		SetNillableAuthTime(nonZeroTime(newAuthRequest.AuthTime)).
 		SetResource(newAuthRequest.Resource).
 		SetClientSource(newAuthRequest.ClientSource).
+		SetDpopJkt(newAuthRequest.DPoPJKT).
 		Save(context.TODO())
 	if err != nil {
 		return rollback(tx, "update auth request uploading: %w", err)

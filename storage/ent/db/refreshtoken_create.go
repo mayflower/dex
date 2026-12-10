@@ -164,6 +164,20 @@ func (_c *RefreshTokenCreate) SetNillableResourceGrantType(v *string) *RefreshTo
 	return _c
 }
 
+// SetDpopJkt sets the "dpop_jkt" field.
+func (_c *RefreshTokenCreate) SetDpopJkt(v string) *RefreshTokenCreate {
+	_c.mutation.SetDpopJkt(v)
+	return _c
+}
+
+// SetNillableDpopJkt sets the "dpop_jkt" field if the given value is not nil.
+func (_c *RefreshTokenCreate) SetNillableDpopJkt(v *string) *RefreshTokenCreate {
+	if v != nil {
+		_c.SetDpopJkt(*v)
+	}
+	return _c
+}
+
 // SetCreatedAt sets the "created_at" field.
 func (_c *RefreshTokenCreate) SetCreatedAt(v time.Time) *RefreshTokenCreate {
 	_c.mutation.SetCreatedAt(v)
@@ -257,6 +271,10 @@ func (_c *RefreshTokenCreate) defaults() {
 		v := refreshtoken.DefaultResourceGrantType
 		_c.mutation.SetResourceGrantType(v)
 	}
+	if _, ok := _c.mutation.DpopJkt(); !ok {
+		v := refreshtoken.DefaultDpopJkt
+		_c.mutation.SetDpopJkt(v)
+	}
 	if _, ok := _c.mutation.CreatedAt(); !ok {
 		v := refreshtoken.DefaultCreatedAt()
 		_c.mutation.SetCreatedAt(v)
@@ -322,6 +340,9 @@ func (_c *RefreshTokenCreate) check() error {
 	}
 	if _, ok := _c.mutation.ResourceGrantType(); !ok {
 		return &ValidationError{Name: "resource_grant_type", err: errors.New(`db: missing required field "RefreshToken.resource_grant_type"`)}
+	}
+	if _, ok := _c.mutation.DpopJkt(); !ok {
+		return &ValidationError{Name: "dpop_jkt", err: errors.New(`db: missing required field "RefreshToken.dpop_jkt"`)}
 	}
 	if _, ok := _c.mutation.CreatedAt(); !ok {
 		return &ValidationError{Name: "created_at", err: errors.New(`db: missing required field "RefreshToken.created_at"`)}
@@ -432,6 +453,10 @@ func (_c *RefreshTokenCreate) createSpec() (*RefreshToken, *sqlgraph.CreateSpec)
 	if value, ok := _c.mutation.ResourceGrantType(); ok {
 		_spec.SetField(refreshtoken.FieldResourceGrantType, field.TypeString, value)
 		_node.ResourceGrantType = value
+	}
+	if value, ok := _c.mutation.DpopJkt(); ok {
+		_spec.SetField(refreshtoken.FieldDpopJkt, field.TypeString, value)
+		_node.DpopJkt = value
 	}
 	if value, ok := _c.mutation.CreatedAt(); ok {
 		_spec.SetField(refreshtoken.FieldCreatedAt, field.TypeTime, value)

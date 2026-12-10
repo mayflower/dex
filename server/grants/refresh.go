@@ -78,12 +78,27 @@ func (g *refresh) ConnectorID(ctx context.Context, req *Request, client storage.
 	return refreshToken.ConnectorID, nil
 }
 
+// DPoPBinding reports the DPoP key the refresh token is bound to. The
+// binding is fixed when the token is issued and kept across rotation: a
+// bound token is refreshed only with a proof of its key, for public and
+// confidential clients alike (stricter than RFC 9449 §5, which requires
+// it for public clients).
+func (g *refresh) DPoPBinding(_ context.Context, req *Request, _ storage.Client) (string, *oauth2.Error) {
+	if req.refresh == nil {
+		return "", nil
+	}
+	return req.refresh.DPoPJKT, nil
+}
+
 // Authorize rotates the refresh token, re-reads the identity against the resolved
 // connector, and returns the token set — reusing the rotated refresh token, so it
 // mints its own response rather than the standard set (which would mint a second
 // refresh token).
 func (g *refresh) Authorize(ctx context.Context, req *Request, client storage.Client, conn connectors.Connector) (Responder, error) {
 	refreshToken := req.refresh
+	if oerr := checkBinding(refreshToken.DPoPJKT, req); oerr != nil {
+		return nil, oerr
+	}
 
 	var (
 		scopes []string
@@ -169,7 +184,7 @@ func (g *refresh) Authorize(ctx context.Context, req *Request, client storage.Cl
 		return g.refreshWithConnector(ctx, conn, connectorData, scopes, tokens.IdentityFromClaims(refreshToken.Claims))
 	}
 
-	rawNewToken, ident, err := g.issuer.Refresh.Rotate(ctx, refreshToken, req.refreshID, g.policy, freshIdentity)
+	rawNewToken, ident, err := g.issuer.Refresh.RotateBound(ctx, refreshToken, req.refreshID, proofJKT(req), g.policy, freshIdentity)
 	if err != nil {
 		if upstreamRejected(err) {
 			g.logger.InfoContext(ctx, "failed to rotate refresh token", "err", err)
@@ -187,6 +202,8 @@ func (g *refresh) Authorize(ctx context.Context, req *Request, client storage.Cl
 		Nonce:       refreshToken.Nonce,
 		AuthTime:    authTime,
 		SessionID:   sessionID,
+		// Bound to the proof key; for a bound refresh token that is its key.
+		DPoPJKT: proofJKT(req),
 	}
 	if target != nil {
 		return issueResourceTokens(ctx, g.logger, g.issuer, auth, target, "", rawNewToken)
@@ -203,7 +220,7 @@ func (g *refresh) Authorize(ctx context.Context, req *Request, client storage.Cl
 		return nil, &oauth2.Error{Type: oauth2.InvalidRequest, Status: http.StatusInternalServerError}
 	}
 
-	ts := tokens.TokenSet{AccessToken: accessToken, IDToken: idToken, RefreshToken: rawNewToken, Expiry: expiry}
+	ts := tokens.TokenSet{AccessToken: accessToken, IDToken: idToken, RefreshToken: rawNewToken, Expiry: expiry, DPoPJKT: auth.DPoPJKT}
 	audit.RecordIssuance(ctx, audit.Principal{Subject: auth.Claims.UserID, Connector: auth.ConnectorID}, auth.Scopes)
 	return ts.Response(g.now()), nil
 }
@@ -334,6 +351,9 @@ func (g *refresh) resourceScopes(ctx context.Context, req *Request, client stora
 	if target == nil {
 		return nil, nil, &oauth2.Error{Type: oauth2.InvalidGrant, Description: "The authorization for this resource is no longer permitted.", Status: http.StatusBadRequest}
 	}
+	if oerr := requireDPoPFor(target, proofJKT(req)); oerr != nil {
+		return nil, nil, oerr
+	}
 	return identity, target, nil
 }
 
@@ -439,6 +459,9 @@ func refreshLookupError(err error) *oauth2.Error {
 // is a server error.
 // https://datatracker.ietf.org/doc/html/rfc6749#section-5.2
 func rotateError(err error) *oauth2.Error {
+	if errors.Is(err, tokens.ErrRefreshTokenBoundToOtherKey) {
+		return &oauth2.Error{Type: oauth2.InvalidGrant, Description: "The credential is bound to another DPoP key.", Status: http.StatusBadRequest}
+	}
 	if upstreamRejected(err) {
 		return &oauth2.Error{Type: oauth2.InvalidGrant, Description: "The upstream identity provider rejected the refresh token.", Status: http.StatusBadRequest}
 	}

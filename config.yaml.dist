@@ -158,6 +158,15 @@ web:
 #     # Only these may authenticate with private_key_jwt; all others are public.
 #     confidentialClients:
 #       - https://agent.example.com/oauth/client.json
+#
+#   # DPoP (RFC 9449) sender-constrained tokens; on by default. A client that
+#   # sends a DPoP proof gets tokens bound to its key (docs/agent-identity/dpop.md).
+#   dpop:
+#     disabled: false
+#     algorithms: ["ES256", "EdDSA"]   # default: all supported asymmetric ones
+#     proofLifetime: 2m                # at most 5m
+#     requireNonce: false              # demand server nonces at the token endpoint
+#     nonceLifetime: 5m                # at most 30m
 
 # Protected resources (APIs) Dex issues resource-bound access tokens for
 # (RFC 8707 resource indicators, RFC 9068 tokens). Only the listed grants give

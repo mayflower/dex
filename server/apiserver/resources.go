@@ -18,6 +18,7 @@ func toAPIResource(r storage.Resource) *api.Resource {
 		Name:                       r.Name,
 		Scopes:                     r.Scopes,
 		AccessTokenLifetimeSeconds: int64(r.AccessTokenLifetime / time.Second),
+		RequireDpop:                r.RequireDPoP,
 	}
 	for _, g := range r.Grants {
 		ag := &api.ResourceGrant{ClientId: g.ClientID, GrantTypes: g.GrantTypes, Scopes: g.Scopes}
@@ -47,6 +48,7 @@ func fromAPIResource(r *api.Resource) (storage.Resource, error) {
 		Name:                r.Name,
 		Scopes:              r.Scopes,
 		AccessTokenLifetime: time.Duration(r.AccessTokenLifetimeSeconds) * time.Second,
+		RequireDPoP:         r.RequireDpop,
 	}
 	for _, g := range r.Grants {
 		if g == nil {

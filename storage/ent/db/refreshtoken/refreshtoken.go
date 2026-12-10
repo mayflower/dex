@@ -45,6 +45,8 @@ const (
 	FieldClientSource = "client_source"
 	// FieldResourceGrantType holds the string denoting the resource_grant_type field in the database.
 	FieldResourceGrantType = "resource_grant_type"
+	// FieldDpopJkt holds the string denoting the dpop_jkt field in the database.
+	FieldDpopJkt = "dpop_jkt"
 	// FieldCreatedAt holds the string denoting the created_at field in the database.
 	FieldCreatedAt = "created_at"
 	// FieldLastUsed holds the string denoting the last_used field in the database.
@@ -72,6 +74,7 @@ var Columns = []string{
 	FieldResource,
 	FieldClientSource,
 	FieldResourceGrantType,
+	FieldDpopJkt,
 	FieldCreatedAt,
 	FieldLastUsed,
 }
@@ -105,6 +108,8 @@ var (
 	DefaultClientSource string
 	// DefaultResourceGrantType holds the default value on creation for the "resource_grant_type" field.
 	DefaultResourceGrantType string
+	// DefaultDpopJkt holds the default value on creation for the "dpop_jkt" field.
+	DefaultDpopJkt string
 	// DefaultCreatedAt holds the default value on creation for the "created_at" field.
 	DefaultCreatedAt func() time.Time
 	// DefaultLastUsed holds the default value on creation for the "last_used" field.
@@ -184,6 +189,11 @@ func ByClientSource(opts ...sql.OrderTermOption) OrderOption {
 // ByResourceGrantType orders the results by the resource_grant_type field.
 func ByResourceGrantType(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldResourceGrantType, opts...).ToFunc()
+}
+
+// ByDpopJkt orders the results by the dpop_jkt field.
+func ByDpopJkt(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldDpopJkt, opts...).ToFunc()
 }
 
 // ByCreatedAt orders the results by the created_at field.

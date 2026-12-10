@@ -69,6 +69,10 @@ func init() {
 	authcodeDescClientSource := authcodeFields[19].Descriptor()
 	// authcode.DefaultClientSource holds the default value on creation for the client_source field.
 	authcode.DefaultClientSource = authcodeDescClientSource.Default.(string)
+	// authcodeDescDpopJkt is the schema descriptor for dpop_jkt field.
+	authcodeDescDpopJkt := authcodeFields[20].Descriptor()
+	// authcode.DefaultDpopJkt holds the default value on creation for the dpop_jkt field.
+	authcode.DefaultDpopJkt = authcodeDescDpopJkt.Default.(string)
 	// authcodeDescID is the schema descriptor for id field.
 	authcodeDescID := authcodeFields[0].Descriptor()
 	// authcode.IDValidator is a validator for the "id" field. It is called by the builders before save.
@@ -107,6 +111,10 @@ func init() {
 	authrequestDescClientSource := authrequestFields[27].Descriptor()
 	// authrequest.DefaultClientSource holds the default value on creation for the client_source field.
 	authrequest.DefaultClientSource = authrequestDescClientSource.Default.(string)
+	// authrequestDescDpopJkt is the schema descriptor for dpop_jkt field.
+	authrequestDescDpopJkt := authrequestFields[28].Descriptor()
+	// authrequest.DefaultDpopJkt holds the default value on creation for the dpop_jkt field.
+	authrequest.DefaultDpopJkt = authrequestDescDpopJkt.Default.(string)
 	// authrequestDescID is the schema descriptor for id field.
 	authrequestDescID := authrequestFields[0].Descriptor()
 	// authrequest.IDValidator is a validator for the "id" field. It is called by the builders before save.
@@ -255,6 +263,10 @@ func init() {
 	oauthresourceDescAccessTokenLifetime := oauthresourceFields[3].Descriptor()
 	// oauthresource.DefaultAccessTokenLifetime holds the default value on creation for the access_token_lifetime field.
 	oauthresource.DefaultAccessTokenLifetime = oauthresourceDescAccessTokenLifetime.Default.(int64)
+	// oauthresourceDescRequireDpop is the schema descriptor for require_dpop field.
+	oauthresourceDescRequireDpop := oauthresourceFields[5].Descriptor()
+	// oauthresource.DefaultRequireDpop holds the default value on creation for the require_dpop field.
+	oauthresource.DefaultRequireDpop = oauthresourceDescRequireDpop.Default.(bool)
 	// oauthresourceDescID is the schema descriptor for id field.
 	oauthresourceDescID := oauthresourceFields[0].Descriptor()
 	// oauthresource.IDValidator is a validator for the "id" field. It is called by the builders before save.
@@ -333,12 +345,16 @@ func init() {
 	refreshtokenDescResourceGrantType := refreshtokenFields[16].Descriptor()
 	// refreshtoken.DefaultResourceGrantType holds the default value on creation for the resource_grant_type field.
 	refreshtoken.DefaultResourceGrantType = refreshtokenDescResourceGrantType.Default.(string)
+	// refreshtokenDescDpopJkt is the schema descriptor for dpop_jkt field.
+	refreshtokenDescDpopJkt := refreshtokenFields[17].Descriptor()
+	// refreshtoken.DefaultDpopJkt holds the default value on creation for the dpop_jkt field.
+	refreshtoken.DefaultDpopJkt = refreshtokenDescDpopJkt.Default.(string)
 	// refreshtokenDescCreatedAt is the schema descriptor for created_at field.
-	refreshtokenDescCreatedAt := refreshtokenFields[17].Descriptor()
+	refreshtokenDescCreatedAt := refreshtokenFields[18].Descriptor()
 	// refreshtoken.DefaultCreatedAt holds the default value on creation for the created_at field.
 	refreshtoken.DefaultCreatedAt = refreshtokenDescCreatedAt.Default.(func() time.Time)
 	// refreshtokenDescLastUsed is the schema descriptor for last_used field.
-	refreshtokenDescLastUsed := refreshtokenFields[18].Descriptor()
+	refreshtokenDescLastUsed := refreshtokenFields[19].Descriptor()
 	// refreshtoken.DefaultLastUsed holds the default value on creation for the last_used field.
 	refreshtoken.DefaultLastUsed = refreshtokenDescLastUsed.Default.(func() time.Time)
 	// refreshtokenDescID is the schema descriptor for id field.

@@ -313,6 +313,20 @@ func (_u *AuthCodeUpdate) SetNillableClientSource(v *string) *AuthCodeUpdate {
 	return _u
 }
 
+// SetDpopJkt sets the "dpop_jkt" field.
+func (_u *AuthCodeUpdate) SetDpopJkt(v string) *AuthCodeUpdate {
+	_u.mutation.SetDpopJkt(v)
+	return _u
+}
+
+// SetNillableDpopJkt sets the "dpop_jkt" field if the given value is not nil.
+func (_u *AuthCodeUpdate) SetNillableDpopJkt(v *string) *AuthCodeUpdate {
+	if v != nil {
+		_u.SetDpopJkt(*v)
+	}
+	return _u
+}
+
 // Mutation returns the AuthCodeMutation object of the builder.
 func (_u *AuthCodeUpdate) Mutation() *AuthCodeMutation {
 	return _u.mutation
@@ -463,6 +477,9 @@ func (_u *AuthCodeUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if value, ok := _u.mutation.ClientSource(); ok {
 		_spec.SetField(authcode.FieldClientSource, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.DpopJkt(); ok {
+		_spec.SetField(authcode.FieldDpopJkt, field.TypeString, value)
 	}
 	if _node, err = sqlgraph.UpdateNodes(ctx, _u.driver, _spec); err != nil {
 		if _, ok := err.(*sqlgraph.NotFoundError); ok {
@@ -768,6 +785,20 @@ func (_u *AuthCodeUpdateOne) SetNillableClientSource(v *string) *AuthCodeUpdateO
 	return _u
 }
 
+// SetDpopJkt sets the "dpop_jkt" field.
+func (_u *AuthCodeUpdateOne) SetDpopJkt(v string) *AuthCodeUpdateOne {
+	_u.mutation.SetDpopJkt(v)
+	return _u
+}
+
+// SetNillableDpopJkt sets the "dpop_jkt" field if the given value is not nil.
+func (_u *AuthCodeUpdateOne) SetNillableDpopJkt(v *string) *AuthCodeUpdateOne {
+	if v != nil {
+		_u.SetDpopJkt(*v)
+	}
+	return _u
+}
+
 // Mutation returns the AuthCodeMutation object of the builder.
 func (_u *AuthCodeUpdateOne) Mutation() *AuthCodeMutation {
 	return _u.mutation
@@ -948,6 +979,9 @@ func (_u *AuthCodeUpdateOne) sqlSave(ctx context.Context) (_node *AuthCode, err 
 	}
 	if value, ok := _u.mutation.ClientSource(); ok {
 		_spec.SetField(authcode.FieldClientSource, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.DpopJkt(); ok {
+		_spec.SetField(authcode.FieldDpopJkt, field.TypeString, value)
 	}
 	_node = &AuthCode{config: _u.config}
 	_spec.Assign = _node.assignValues

@@ -585,4 +585,13 @@ var migrations = []migration{
 			`alter table refresh_token add column resource_grant_type text not null default '';`,
 		},
 	},
+	{
+		stmts: []string{
+			// Empty: not bound to a DPoP key (RFC 9449).
+			`alter table auth_request add column dpop_jkt text not null default '';`,
+			`alter table auth_code add column dpop_jkt text not null default '';`,
+			`alter table refresh_token add column dpop_jkt text not null default '';`,
+			`alter table oauth_resource add column require_dpop boolean not null default false;`,
+		},
+	},
 }

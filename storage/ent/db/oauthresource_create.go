@@ -59,6 +59,20 @@ func (_c *OAuthResourceCreate) SetGrants(v []byte) *OAuthResourceCreate {
 	return _c
 }
 
+// SetRequireDpop sets the "require_dpop" field.
+func (_c *OAuthResourceCreate) SetRequireDpop(v bool) *OAuthResourceCreate {
+	_c.mutation.SetRequireDpop(v)
+	return _c
+}
+
+// SetNillableRequireDpop sets the "require_dpop" field if the given value is not nil.
+func (_c *OAuthResourceCreate) SetNillableRequireDpop(v *bool) *OAuthResourceCreate {
+	if v != nil {
+		_c.SetRequireDpop(*v)
+	}
+	return _c
+}
+
 // SetID sets the "id" field.
 func (_c *OAuthResourceCreate) SetID(v string) *OAuthResourceCreate {
 	_c.mutation.SetID(v)
@@ -108,6 +122,10 @@ func (_c *OAuthResourceCreate) defaults() {
 		v := oauthresource.DefaultAccessTokenLifetime
 		_c.mutation.SetAccessTokenLifetime(v)
 	}
+	if _, ok := _c.mutation.RequireDpop(); !ok {
+		v := oauthresource.DefaultRequireDpop
+		_c.mutation.SetRequireDpop(v)
+	}
 }
 
 // check runs all checks and user-defined validators on the builder.
@@ -117,6 +135,9 @@ func (_c *OAuthResourceCreate) check() error {
 	}
 	if _, ok := _c.mutation.AccessTokenLifetime(); !ok {
 		return &ValidationError{Name: "access_token_lifetime", err: errors.New(`db: missing required field "OAuthResource.access_token_lifetime"`)}
+	}
+	if _, ok := _c.mutation.RequireDpop(); !ok {
+		return &ValidationError{Name: "require_dpop", err: errors.New(`db: missing required field "OAuthResource.require_dpop"`)}
 	}
 	if v, ok := _c.mutation.ID(); ok {
 		if err := oauthresource.IDValidator(v); err != nil {
@@ -173,6 +194,10 @@ func (_c *OAuthResourceCreate) createSpec() (*OAuthResource, *sqlgraph.CreateSpe
 	if value, ok := _c.mutation.Grants(); ok {
 		_spec.SetField(oauthresource.FieldGrants, field.TypeBytes, value)
 		_node.Grants = value
+	}
+	if value, ok := _c.mutation.RequireDpop(); ok {
+		_spec.SetField(oauthresource.FieldRequireDpop, field.TypeBool, value)
+		_node.RequireDpop = value
 	}
 	return _node, _spec
 }

@@ -29,6 +29,10 @@ type Resource struct {
 	AccessTokenLifetime time.Duration `json:"accessTokenLifetime,omitempty"`
 	// Grants are the explicit permissions to obtain tokens for this resource.
 	Grants []ResourceGrant `json:"grants,omitempty"`
+	// RequireDPoP admits only DPoP-bound access tokens (RFC 9449) for this
+	// resource: a request that cannot bind its token to a DPoP key is
+	// refused, whatever the grant.
+	RequireDPoP bool `json:"requireDPoP,omitempty"`
 }
 
 // ResourceGrant permits one client to obtain access tokens for a resource

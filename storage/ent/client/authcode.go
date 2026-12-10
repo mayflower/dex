@@ -30,6 +30,7 @@ func (d *Database) CreateAuthCode(ctx context.Context, code storage.AuthCode) er
 		SetSessionID(code.SessionID).
 		SetResource(code.Resource).
 		SetClientSource(code.ClientSource).
+		SetDpopJkt(code.DPoPJKT).
 		Save(ctx)
 	if err != nil {
 		return convertDBError("create auth code: %w", err)

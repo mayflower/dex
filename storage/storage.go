@@ -259,6 +259,21 @@ type ClientAuthorization struct {
 	// IDJAG permits the client to obtain ID-JAGs for other authorization
 	// servers through token exchange.
 	IDJAG *IDJAGPolicy `json:"idJAG,omitempty"`
+	// DPoP is the client's sender-constraint policy (RFC 9449).
+	DPoP *DPoPPolicy `json:"dpop,omitempty"`
+}
+
+// DPoPPolicy is a client's DPoP (RFC 9449) requirement.
+type DPoPPolicy struct {
+	// Required admits only DPoP-bound tokens for the client: a token
+	// request without a valid proof, through a grant that cannot bind its
+	// tokens, or an implicit-flow authorization is refused.
+	Required bool `json:"required"`
+}
+
+// RequiresDPoP reports whether the client may obtain only DPoP-bound tokens.
+func (c Client) RequiresDPoP() bool {
+	return c.Authorization != nil && c.Authorization.DPoP != nil && c.Authorization.DPoP.Required
 }
 
 // IntrospectionPolicy is a client's permission at the introspection endpoint.
@@ -404,6 +419,10 @@ type AuthRequest struct {
 	Scopes        []string
 	RedirectURI   string
 
+	// DPoPJKT is the JWK SHA-256 thumbprint of the DPoP key the client bound
+	// the authorization code to (RFC 9449 §10, dpop_jkt), or empty.
+	DPoPJKT string
+
 	// Resource is the RFC 8707 resource the request was authorized for, or
 	// empty for an ordinary OIDC request. Scopes then hold the resource's
 	// API scopes next to any identity scopes.
@@ -499,6 +518,11 @@ type AuthCode struct {
 	// empty. Redemption can never select another resource.
 	Resource string
 
+	// DPoPJKT is the JWK SHA-256 thumbprint of the DPoP key the code is
+	// bound to (RFC 9449 §10), or empty. Only a token request with a proof
+	// of that key redeems it.
+	DPoPJKT string
+
 	// ClientSource is where the client was resolved from when this was
 	// issued: empty for a registered client, clientlookup's
 	// "metadata_document" for a Client ID Metadata Document. Redemption
@@ -574,6 +598,11 @@ type RefreshToken struct {
 	// Resource and governs its refreshes: empty for authorization_code, or
 	// the device flow's grant type.
 	ResourceGrantType string
+
+	// DPoPJKT is the JWK SHA-256 thumbprint of the DPoP key this refresh
+	// token is bound to (RFC 9449 §5), or empty for an unbound token. The
+	// binding never changes across rotation.
+	DPoPJKT string
 }
 
 // RefreshTokenRef is a reference object that contains metadata about refresh tokens.

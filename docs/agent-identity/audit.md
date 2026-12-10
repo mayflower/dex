@@ -33,6 +33,7 @@ group.
 | `client` | The client the decision applies to. `authenticated: true` only after the shared client authenticator verified it; browser flows only *identify* the client (`authenticated: false`). `source: "metadata_document"` marks a client resolved from a Client ID Metadata Document ([client-metadata.md](client-metadata.md)); registered clients have no `source`. |
 | `principal` | The verified subject (`subject`, `connector`), taken only from a connector, a stored grant or a verified token |
 | `actor` | A verified acting party other than client and principal. Today this is only the mTLS-verified gRPC caller (`mtls:<subject DN>`); without mTLS it is absent. |
+| `dpop_jkt` | The RFC 7638 thumbprint of the key of a DPoP proof that passed every check, including replay ([dpop.md](dpop.md#audit)); a public-key digest, never the proof |
 | `assertion_issuer` / `assertion_tenant` | The issuer and tenant of a **verified** assertion (ID-JAG redemption, [id-jag-acceptance.md](id-jag-acceptance.md#audit)); absent before verification succeeds |
 | `attempted_client_id` | The **unverified** client ID that a failed request named. It is kept apart from `client`, so it can never read as an authenticated identity. |
 | `requested_scopes` / `granted_scopes` | Requested and granted authority, kept separate |

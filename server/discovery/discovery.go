@@ -13,6 +13,7 @@ import (
 
 	jose "github.com/go-jose/go-jose/v4"
 
+	"github.com/dexidp/dex/server/dpop"
 	"github.com/dexidp/dex/server/oauth2"
 	"github.com/dexidp/dex/server/router"
 	"github.com/dexidp/dex/server/signer"
@@ -35,6 +36,9 @@ type Handler struct {
 	IDJAGEnabled    bool
 	// IDJAGAccepted advertises redeeming ID-JAGs (the JWT bearer grant).
 	IDJAGAccepted bool
+	// DPoP advertises the accepted DPoP proof algorithms; nil when DPoP is
+	// disabled.
+	DPoP *dpop.Verifier
 	// ClientMetadataEnabled advertises Client ID Metadata Documents.
 	ClientMetadataEnabled bool
 
@@ -91,6 +95,8 @@ type Document struct {
 	// (draft-ietf-oauth-identity-assertion-authz-grant §7.2). It names the
 	// profile only, never the trusted issuers.
 	AuthorizationGrantProfiles []string `json:"authorization_grant_profiles_supported,omitempty"`
+	// DPoPAlgorithms are the accepted DPoP proof algorithms (RFC 9449 §5.1).
+	DPoPAlgorithms []string `json:"dpop_signing_alg_values_supported,omitempty"`
 	// AuthorizationResponseIss advertises the iss parameter in every
 	// authorization response (RFC 9207 §3).
 	AuthorizationResponseIss bool `json:"authorization_response_iss_parameter_supported"`
@@ -281,6 +287,9 @@ func (h *Handler) construct(ctx context.Context) (Document, error) {
 	}
 	if h.IDJAGAccepted {
 		d.AuthorizationGrantProfiles = []string{"urn:ietf:params:oauth:grant-profile:id-jag"}
+	}
+	if h.DPoP != nil {
+		d.DPoPAlgorithms = h.DPoP.SupportedAlgorithms()
 	}
 
 	return d, err

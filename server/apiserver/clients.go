@@ -277,6 +277,9 @@ func toAPIAuthorization(a *storage.ClientAuthorization) *api.ClientAuthorization
 			})
 		}
 	}
+	if p := a.DPoP; p != nil {
+		out.Dpop = &api.DPoPPolicy{Required: p.Required}
+	}
 	return out
 }
 
@@ -305,6 +308,9 @@ func fromAPIAuthorization(a *api.ClientAuthorization) *storage.ClientAuthorizati
 				Resources: t.Resources, Scopes: t.Scopes, Claims: t.Claims,
 			})
 		}
+	}
+	if p := a.Dpop; p != nil {
+		out.DPoP = &storage.DPoPPolicy{Required: p.Required}
 	}
 	return out
 }

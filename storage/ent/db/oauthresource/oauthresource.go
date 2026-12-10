@@ -19,6 +19,8 @@ const (
 	FieldAccessTokenLifetime = "access_token_lifetime"
 	// FieldGrants holds the string denoting the grants field in the database.
 	FieldGrants = "grants"
+	// FieldRequireDpop holds the string denoting the require_dpop field in the database.
+	FieldRequireDpop = "require_dpop"
 	// Table holds the table name of the oauthresource in the database.
 	Table = "oauth_resources"
 )
@@ -30,6 +32,7 @@ var Columns = []string{
 	FieldScopes,
 	FieldAccessTokenLifetime,
 	FieldGrants,
+	FieldRequireDpop,
 }
 
 // ValidColumn reports if the column name is valid (part of the table columns).
@@ -47,6 +50,8 @@ var (
 	DefaultName string
 	// DefaultAccessTokenLifetime holds the default value on creation for the "access_token_lifetime" field.
 	DefaultAccessTokenLifetime int64
+	// DefaultRequireDpop holds the default value on creation for the "require_dpop" field.
+	DefaultRequireDpop bool
 	// IDValidator is a validator for the "id" field. It is called by the builders before save.
 	IDValidator func(string) error
 )
@@ -67,4 +72,9 @@ func ByName(opts ...sql.OrderTermOption) OrderOption {
 // ByAccessTokenLifetime orders the results by the access_token_lifetime field.
 func ByAccessTokenLifetime(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldAccessTokenLifetime, opts...).ToFunc()
+}
+
+// ByRequireDpop orders the results by the require_dpop field.
+func ByRequireDpop(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldRequireDpop, opts...).ToFunc()
 }

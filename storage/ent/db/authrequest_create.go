@@ -254,6 +254,20 @@ func (_c *AuthRequestCreate) SetNillableClientSource(v *string) *AuthRequestCrea
 	return _c
 }
 
+// SetDpopJkt sets the "dpop_jkt" field.
+func (_c *AuthRequestCreate) SetDpopJkt(v string) *AuthRequestCreate {
+	_c.mutation.SetDpopJkt(v)
+	return _c
+}
+
+// SetNillableDpopJkt sets the "dpop_jkt" field if the given value is not nil.
+func (_c *AuthRequestCreate) SetNillableDpopJkt(v *string) *AuthRequestCreate {
+	if v != nil {
+		_c.SetDpopJkt(*v)
+	}
+	return _c
+}
+
 // SetID sets the "id" field.
 func (_c *AuthRequestCreate) SetID(v string) *AuthRequestCreate {
 	_c.mutation.SetID(v)
@@ -327,6 +341,10 @@ func (_c *AuthRequestCreate) defaults() {
 		v := authrequest.DefaultClientSource
 		_c.mutation.SetClientSource(v)
 	}
+	if _, ok := _c.mutation.DpopJkt(); !ok {
+		v := authrequest.DefaultDpopJkt
+		_c.mutation.SetDpopJkt(v)
+	}
 }
 
 // check runs all checks and user-defined validators on the builder.
@@ -393,6 +411,9 @@ func (_c *AuthRequestCreate) check() error {
 	}
 	if _, ok := _c.mutation.ClientSource(); !ok {
 		return &ValidationError{Name: "client_source", err: errors.New(`db: missing required field "AuthRequest.client_source"`)}
+	}
+	if _, ok := _c.mutation.DpopJkt(); !ok {
+		return &ValidationError{Name: "dpop_jkt", err: errors.New(`db: missing required field "AuthRequest.dpop_jkt"`)}
 	}
 	if v, ok := _c.mutation.ID(); ok {
 		if err := authrequest.IDValidator(v); err != nil {
@@ -541,6 +562,10 @@ func (_c *AuthRequestCreate) createSpec() (*AuthRequest, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.ClientSource(); ok {
 		_spec.SetField(authrequest.FieldClientSource, field.TypeString, value)
 		_node.ClientSource = value
+	}
+	if value, ok := _c.mutation.DpopJkt(); ok {
+		_spec.SetField(authrequest.FieldDpopJkt, field.TypeString, value)
+		_node.DpopJkt = value
 	}
 	return _node, _spec
 }

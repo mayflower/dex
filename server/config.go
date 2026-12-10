@@ -14,14 +14,17 @@ import (
 	"time"
 
 	gosundheit "github.com/AppsFlyer/go-sundheit"
+	jose "github.com/go-jose/go-jose/v4"
 	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/dexidp/dex/server/assertion"
 	"github.com/dexidp/dex/server/authflow"
 	"github.com/dexidp/dex/server/cimd"
+	"github.com/dexidp/dex/server/dpop"
 	"github.com/dexidp/dex/server/grants"
 	"github.com/dexidp/dex/server/mfa"
 	"github.com/dexidp/dex/server/oauth2"
+	"github.com/dexidp/dex/server/replay"
 	"github.com/dexidp/dex/server/session"
 	"github.com/dexidp/dex/server/signer"
 	"github.com/dexidp/dex/server/templates"
@@ -123,6 +126,11 @@ type Config struct {
 	// AssertionProfiles are the profiles the trust store serves. Nil means
 	// the implemented ones (ID-JAG).
 	AssertionProfiles []assertion.ProfileSpec
+
+	// DPoP configures RFC 9449 sender-constrained tokens. The zero value
+	// enables DPoP with the default algorithms and proof window, without
+	// server nonces.
+	DPoP DPoPConfig
 
 	// ClientKeysHTTPClient fetches the jwks_uri of private_key_jwt clients.
 	// Nil uses a client with a short timeout that does not follow redirects.
@@ -343,4 +351,58 @@ func webConfig(c *Config) templates.Config {
 		Theme:     c.Web.Theme,
 		Extra:     c.Web.Extra,
 	}
+}
+
+// DPoPConfig configures DPoP (RFC 9449).
+type DPoPConfig struct {
+	// Disabled turns DPoP off: DPoP headers are ignored and every token is a
+	// bearer token. Clients and resources requiring DPoP are then refused.
+	Disabled bool
+	// Algorithms are the accepted proof algorithms; empty means
+	// dpop.DefaultAlgorithms. Only asymmetric algorithms are valid.
+	Algorithms []string
+	// ProofLifetime is how long after its iat a proof is accepted (default
+	// 2m, at most 5m).
+	ProofLifetime time.Duration
+	// RequireNonce demands a server-provided nonce in proofs at the token
+	// endpoint (RFC 9449 §8).
+	RequireNonce bool
+	// NonceLifetime is how long a nonce is valid (default 5m, at most 30m).
+	NonceLifetime time.Duration
+}
+
+// dpopVerifier builds the DPoP verifier, nil when DPoP is disabled.
+func dpopVerifier(c Config, issuer string, guard *replay.Guard, now func() time.Time) (*dpop.Verifier, error) {
+	d := c.DPoP
+	if d.Disabled {
+		return nil, nil
+	}
+	if err := ValidateDPoPConfig(d); err != nil {
+		return nil, err
+	}
+	v := &dpop.Verifier{Replay: guard, Now: now, RequireNonce: d.RequireNonce, ProofLifetime: d.ProofLifetime}
+	for _, a := range d.Algorithms {
+		v.Algorithms = append(v.Algorithms, jose.SignatureAlgorithm(a))
+	}
+	if d.RequireNonce {
+		v.Nonces = &dpop.Nonces{Signer: c.Signer, Issuer: issuer, Lifetime: d.NonceLifetime, Now: now}
+	}
+	return v, nil
+}
+
+// ValidateDPoPConfig rejects symmetric or unknown algorithms and windows
+// out of bounds.
+func ValidateDPoPConfig(d DPoPConfig) error {
+	for _, a := range d.Algorithms {
+		if !slices.Contains(dpop.DefaultAlgorithms, jose.SignatureAlgorithm(a)) {
+			return fmt.Errorf("dpop: algorithm %q is not a supported asymmetric algorithm", a)
+		}
+	}
+	if d.ProofLifetime < 0 || d.ProofLifetime > dpop.MaxProofLifetime {
+		return fmt.Errorf("dpop: proofLifetime must be positive and at most %s", dpop.MaxProofLifetime)
+	}
+	if d.NonceLifetime < 0 || d.NonceLifetime > dpop.MaxNonceLifetime {
+		return fmt.Errorf("dpop: nonceLifetime must be positive and at most %s", dpop.MaxNonceLifetime)
+	}
+	return nil
 }

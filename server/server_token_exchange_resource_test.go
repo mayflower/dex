@@ -649,3 +649,20 @@ func TestExchangeProvenanceBounds(t *testing.T) {
 	_, err = e.validator().Validate(ctx, malformed, resourceA)
 	require.Error(t, err)
 }
+
+// TestResourceTokenExchangeRefusesDPoPBoundSubject: a DPoP-bound access
+// token is useless without its key, and exchanging it would launder it into
+// a token without the binding.
+func TestResourceTokenExchangeRefusesDPoPBoundSubject(t *testing.T) {
+	e := newExchangeEnv(t)
+	source, err := e.validator().Validate(t.Context(), e.sourceToken(t, "fe.orders"), exchangeSource)
+	require.NoError(t, err)
+	bound, _, err := e.server.issuer.SignAPIAccessToken(t.Context(), tokens.APIAuthorization{
+		ClientID: "svc", Subject: source.Subject, Resource: exchangeSource, Scopes: []string{"fe.orders"},
+		Lifetime: time.Minute, DPoPJKT: "0ZcOCORZNYy-DWpqq30jZyJGHTN0d2HglBV3uiguA4I",
+	})
+	require.NoError(t, err)
+	code, body := e.token(t, exchangeForm(bound, exchangeLedger, "ledger.read"), "gateway", "gateway-secret")
+	require.Equal(t, http.StatusBadRequest, code, body)
+	require.Equal(t, "invalid_request", body["error"])
+}

@@ -50,6 +50,20 @@ func (g *authorizationCode) ConnectorID(ctx context.Context, req *Request, clien
 	return "", nil
 }
 
+// DPoPBinding reports the DPoP key the code was bound to through dpop_jkt
+// (RFC 9449 §10). An unknown, expired or foreign code reports none and fails
+// in Authorize.
+func (g *authorizationCode) DPoPBinding(ctx context.Context, req *Request, client storage.Client) (string, *oauth2.Error) {
+	if req.Code == "" {
+		return "", nil
+	}
+	authCode, err := g.storage.GetAuthCode(ctx, req.Code)
+	if err != nil || authCode.ClientID != client.ID {
+		return "", nil
+	}
+	return authCode.DPoPJKT, nil
+}
+
 // handle an access token request https://tools.ietf.org/html/rfc6749#section-4.1.3
 func (g *authorizationCode) Authorize(ctx context.Context, req *Request, client storage.Client, conn connectors.Connector) (Responder, error) {
 	if req.Code == "" {
@@ -109,7 +123,7 @@ func redeemCode(ctx context.Context, d codeDeps, grantType string, req *Request,
 	if authCode.Resource != "" || len(req.Resource) > 0 {
 		return redeemResource(ctx, d, grantType, req, client, authCode)
 	}
-	auth, withRefresh, err := ExchangeAuthCode(ctx, d.storage, d.connectors, d.logger, d.lifecycle, authCode, client, req.ClientAuth.Binding(), req.ClientAuth.Restrictions)
+	auth, withRefresh, err := ExchangeAuthCode(ctx, d.storage, d.connectors, d.logger, d.lifecycle, authCode, client, req.ClientAuth.Binding(), req.ClientAuth.Restrictions, proofJKT(req))
 	if err != nil {
 		return nil, err
 	}
@@ -140,8 +154,12 @@ func redeemResource(ctx context.Context, d codeDeps, grantType string, req *Requ
 		d.logger.InfoContext(ctx, "resource authorization no longer permitted at redemption", "resource", authCode.Resource, "client_id", client.ID, "reason", oerr.Type)
 		return nil, &oauth2.Error{Type: oauth2.InvalidGrant, Description: "The authorization is no longer permitted.", Status: http.StatusBadRequest}
 	}
+	// Checked before the code is consumed.
+	if oerr := requireDPoPFor(target, proofJKT(req)); oerr != nil {
+		return nil, oerr
+	}
 
-	auth, withRefresh, err := ExchangeAuthCode(ctx, d.storage, d.connectors, d.logger, d.lifecycle, authCode, client, req.ClientAuth.Binding(), req.ClientAuth.Restrictions)
+	auth, withRefresh, err := ExchangeAuthCode(ctx, d.storage, d.connectors, d.logger, d.lifecycle, authCode, client, req.ClientAuth.Binding(), req.ClientAuth.Restrictions, proofJKT(req))
 	if err != nil {
 		return nil, err
 	}
@@ -173,7 +191,16 @@ func redeemResource(ctx context.Context, d codeDeps, grantType string, req *Requ
 // and is rejected — a code yields tokens at most once. Consuming it before
 // minting means a signing failure afterwards leaves the code spent, which is the
 // right trade: replay safety over a retry on a rare signer outage.
-func ExchangeAuthCode(ctx context.Context, s storage.Storage, conns *connectors.Cache, logger *slog.Logger, lc *lifecycle.Checker, authCode storage.AuthCode, client storage.Client, clientSource string, restrictions *clientlookup.Restrictions) (tokens.Authorization, bool, error) {
+//
+// proofJKT is the thumbprint of the request's verified DPoP proof, empty
+// without one. A code bound through dpop_jkt is redeemed only with a proof
+// of that key; the issued access and refresh tokens are bound to the proof
+// key.
+func ExchangeAuthCode(ctx context.Context, s storage.Storage, conns *connectors.Cache, logger *slog.Logger, lc *lifecycle.Checker, authCode storage.AuthCode, client storage.Client, clientSource string, restrictions *clientlookup.Restrictions, proofJKT string) (tokens.Authorization, bool, error) {
+	if authCode.DPoPJKT != "" && authCode.DPoPJKT != proofJKT {
+		logger.InfoContext(ctx, "auth code bound to another DPoP key", "client_id", client.ID)
+		return tokens.Authorization{}, false, &oauth2.Error{Type: oauth2.InvalidGrant, Description: "The code is bound to another DPoP key.", Status: http.StatusBadRequest}
+	}
 	// The code was issued to a client of one source (registered or a
 	// metadata document): a client of another source with the same ID, for
 	// example one registered after a metadata client used that URL, does
@@ -216,6 +243,7 @@ func ExchangeAuthCode(ctx context.Context, s storage.Storage, conns *connectors.
 		SessionID: authCode.SessionID,
 
 		ClientSource: authCode.ClientSource,
+		DPoPJKT:      proofJKT,
 	}
 
 	// A refresh token is only issued when the connector supports it, the grant
