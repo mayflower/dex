@@ -36,6 +36,12 @@ type Options struct {
 	// signed out of the provider.
 	SessionCheckInterval time.Duration
 
+	// DemoAPI serves the reports API of examples/agent-identity/playground.yaml
+	// in this app, as the resource server for the playground's tokens.
+	// DemoAPIMaxAge is how recent the MFA login behind an export must be.
+	DemoAPI       bool
+	DemoAPIMaxAge time.Duration
+
 	// gRPC API. Empty GRPCAddr leaves the admin page out of the app entirely.
 	GRPCAddr       string
 	GRPCCA         string
@@ -69,6 +75,7 @@ type Server struct {
 	renderer Renderer
 	sessions *session.Store
 	admin    *adminClient
+	demo     *demoAPI
 }
 
 // New creates a Server by performing OIDC discovery and initializing dependencies.
@@ -133,6 +140,16 @@ func New(opts Options) (*Server, error) {
 		client:   client,
 		renderer: newTemplateRenderer(),
 		sessions: session.NewStore(),
+	}
+
+	if opts.DemoAPI {
+		maxAge := opts.DemoAPIMaxAge
+		if maxAge <= 0 {
+			maxAge = 5 * time.Minute
+		}
+		if s.demo, err = newDemoAPI(introspectURL, opts.RedirectURI, client, maxAge); err != nil {
+			return nil, err
+		}
 	}
 
 	if opts.GRPCAddr != "" {
@@ -227,6 +244,13 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("POST /grant/token-exchange", s.handleTokenExchangeGrant)
 
 	mux.HandleFunc("GET /tokens", s.handleTokens)
+
+	// The playground's reports API, and the page that calls it.
+	if s.demo != nil {
+		s.demo.register(mux)
+		mux.HandleFunc("GET /demo", s.handleDemo)
+		mux.HandleFunc("POST /demo/call", s.handleDemoCall)
+	}
 
 	// Tools for looking at a token you already hold.
 	mux.HandleFunc("GET /tools", s.handleTools)

@@ -411,7 +411,7 @@ func (t *Templates) Approval(r *http.Request, w http.ResponseWriter, authReqID, 
 	return renderTemplate(w, t.approvalTmpl, data)
 }
 
-func (t *Templates) TOTPVerify(r *http.Request, w http.ResponseWriter, postURL, issuer, connector, qrCode string, lastWasInvalid bool) error {
+func (t *Templates) TOTPVerify(r *http.Request, w http.ResponseWriter, postURL, issuer, connector, qrCode, setupKey string, lastWasInvalid bool) error {
 	if lastWasInvalid {
 		w.WriteHeader(http.StatusUnauthorized)
 	}
@@ -421,8 +421,9 @@ func (t *Templates) TOTPVerify(r *http.Request, w http.ResponseWriter, postURL, 
 		Issuer    string
 		Connector string
 		QRCode    string
+		SetupKey  string
 		ReqPath   string
-	}{postURL, lastWasInvalid, issuer, connector, qrCode, r.URL.Path}
+	}{postURL, lastWasInvalid, issuer, connector, qrCode, setupKey, r.URL.Path}
 	return renderTemplate(w, t.totpVerifyTmpl, data)
 }
 

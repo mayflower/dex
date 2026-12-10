@@ -4,6 +4,8 @@
     <div class="kv">
         {{if .ExpiresIn}}<div class="k">Expires in</div><div class="v">{{.ExpiresIn}}</div>{{end}}
         {{if .IssuedTokenType}}<div class="k">Issued token type</div><div class="v mono">{{.IssuedTokenType}}</div>{{end}}
+        {{if .TokenType}}<div class="k">Token type</div><div class="v mono">{{.TokenType}}{{if eq .TokenType "DPoP"}} — bound to this browser's key; useless without a proof{{end}}</div>{{end}}
+        {{if .Scope}}<div class="k">Granted scope</div><div class="v mono">{{.Scope}}</div>{{end}}
     </div>
     <div class="row">
         <a href="/tools" class="button">Token tools</a>
@@ -34,7 +36,16 @@
             <input type="hidden" name="token_type_hint" value="access_token">
             <button type="submit" class="button button-small">Introspect</button>
         </form>
+        {{if .DemoAPI}}<a href="/demo" class="button button-small">Call the demo API</a>{{end}}
     </div>
+</div>
+{{end}}
+
+{{if .AuthorizationDetails}}
+<div class="card">
+    <div class="card-title">Authorization details</div>
+    <p class="hint">RFC 9396: what the token grants on single objects, as approved on the consent page.</p>
+    <pre class="json">{{.AuthorizationDetails}}</pre>
 </div>
 {{end}}
 
@@ -51,8 +62,16 @@
 
 {{if .Claims}}
 <div class="card">
-    <div class="card-title">Claims</div>
+    <div class="card-title">ID token claims</div>
     <pre class="json">{{.Claims}}</pre>
+</div>
+{{end}}
+
+{{if .AccessClaims}}
+<div class="card">
+    <div class="card-title">Access token claims</div>
+    <p class="hint">What a resource server sees: <code>aud</code>, <code>scope</code>, <code>auth_time</code>, <code>acr</code>, <code>amr</code>, <code>authorization_details</code> and, for DPoP, <code>cnf.jkt</code>.</p>
+    <pre class="json">{{.AccessClaims}}</pre>
 </div>
 {{end}}
 

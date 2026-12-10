@@ -1,0 +1,90 @@
+{{define "reauth"}}
+<form action="/login" method="post" class="row">
+    {{range .Scopes}}<input type="hidden" name="extra_scopes" value="{{.}}">{{end}}
+    <input type="hidden" name="resource" value="{{.Resource}}">
+    {{if .ACRValues}}<input type="hidden" name="acr_values" value="{{.ACRValues}}">{{end}}
+    {{if .MaxAge}}<input type="hidden" name="max_age" value="{{.MaxAge}}">{{end}}
+    {{if .AuthorizationDetails}}<input type="hidden" name="authorization_details" value="{{.AuthorizationDetails}}">{{end}}
+    {{if .DPoP}}<input type="hidden" name="dpop" value="on">{{end}}
+    <button type="submit" class="button button-primary">{{.Label}}</button>
+</form>
+{{end}}
+
+{{define "content"}}
+<div class="card">
+    <div class="card-title">Reports API</div>
+    <p class="hint">
+        A resource server for <span class="mono">{{.Resource}}</span>, running in this app.
+        It introspects every token at Dex and then enforces its own policy:
+    </p>
+    <div class="kv">
+        <div class="k">Read a report</div><div class="v"><span class="mono">{{.ReadScope}}</span>, or an authorization detail of type <span class="mono">{{.DetailType}}</span> with action <span class="mono">read</span> for that report</div>
+        <div class="k">Export a report</div><div class="v"><span class="mono">{{.WriteScope}}</span> or a detail with action <span class="mono">export</span>, <b>and</b> <span class="mono">acr</span> <span class="mono">{{.ACR}}</span> with an <span class="mono">auth_time</span> at most {{.MaxAge}} old (RFC 9470 step-up)</div>
+        <div class="k">DPoP-bound tokens</div><div class="v">only with the DPoP scheme and a valid proof of the bound key</div>
+    </div>
+
+    <form action="/demo/call" method="post" class="form">
+        <div class="form-row form-row--wide">
+            <label for="f_token">Access token</label>
+            <div class="form-control">
+                <textarea id="f_token" name="token" rows="4" placeholder="Run the authorization code flow with resource {{.Resource}} first">{{.AccessToken}}</textarea>
+                <small class="hint">Prefilled with the last access token this browser got.</small>
+            </div>
+        </div>
+        <div class="form-row">
+            <label for="f_report">Report</label>
+            <div class="form-control"><input id="f_report" type="text" name="report" value="{{.Report}}" autocomplete="off"></div>
+        </div>
+        <div class="form-row">
+            <label for="f_action">Action</label>
+            <div class="form-control">
+                <select id="f_action" name="action">
+                    <option value="read">Read (GET /api/reports/{id})</option>
+                    <option value="export">Export (POST /api/reports/{id}/export)</option>
+                </select>
+            </div>
+        </div>
+        <div class="form-row">
+            <label for="f_scheme">Scheme</label>
+            <div class="form-control">
+                <select id="f_scheme" name="scheme">
+                    <option value="">Automatic: DPoP with a proof for a DPoP-bound token, else Bearer</option>
+                    <option value="bearer">Bearer, even for a DPoP-bound token (as a thief who copied it would)</option>
+                </select>
+            </div>
+        </div>
+        <div class="form-actions">
+            <button type="submit" class="button button-primary">Call the API</button>
+            <a href="/" class="button button-secondary">Back</a>
+        </div>
+    </form>
+</div>
+
+{{if .Called}}
+<div class="card">
+    <div class="card-title">Response: {{.Status}}</div>
+    <pre class="json">{{.Request}}</pre>
+    {{if .Challenge}}
+    <div class="kv"><div class="k">WWW-Authenticate</div><div class="v mono">{{.Challenge}}</div></div>
+    {{end}}
+    <pre class="json">{{.Body}}</pre>
+
+    {{with .StepUp}}
+    <p class="verdict">The API asks for a step-up (RFC 9470). Re-authorizing with its <span class="mono">acr_values</span> and <span class="mono">max_age</span> makes Dex ask for your second factor, or refuse if it cannot vouch for it.</p>
+    <p class="hint">The very first time, Dex enrolls TOTP and then refuses with <span class="mono">unmet_authentication_requirements</span>: a factor enrolled during the request proves nothing beyond the password. Step up again with the enrolled factor.</p>
+    {{template "reauth" .}}
+    {{end}}
+    {{with .MoreScope}}
+    <p class="verdict">The token lacks the permission. Re-authorizing for the missing scope asks for your consent again.</p>
+    {{template "reauth" .}}
+    {{end}}
+</div>
+{{end}}
+
+{{if .Token}}
+<div class="card">
+    <div class="card-title">What the API learned from introspection</div>
+    <pre class="json">{{.Token}}</pre>
+</div>
+{{end}}
+{{end}}

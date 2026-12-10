@@ -7,6 +7,10 @@
   <div style="text-align: center; margin: 1em 0;">
     <img src="data:image/png;base64,{{ .QRCode }}" alt="QR code" width="200" height="200"/>
   </div>
+  {{ if .SetupKey }}
+  <p>Can't scan it? Enter this key in your authenticator app instead:</p>
+  <p style="text-align: center;"><code id="totp-setup-key">{{ .SetupKey }}</code></p>
+  {{ end }}
   {{ else }}
   <p>Enter the code from your authenticator app.</p>
   <p class="theme-heading">{{ .Issuer }}</p>

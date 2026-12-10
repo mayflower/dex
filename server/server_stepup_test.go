@@ -482,6 +482,11 @@ func TestStepUpRejections(t *testing.T) {
 	require.NoError(t, err)
 	enrolled, err := otp.NewKeyFromURL(ui.MFASecrets["totp"].Secret)
 	require.NoError(t, err)
+	// Next to the QR code, the enrollment page shows the key for
+	// authenticators that cannot scan one.
+	body, err := io.ReadAll(page.page.Body)
+	require.NoError(t, err)
+	require.Contains(t, string(body), `<code id="totp-setup-key">`+enrolled.Secret()+`</code>`)
 	unmet(t, e.totp(t, b, page, totpCode(t, enrolled, e.clock.Now())))
 
 	// prompt=none cannot run the second factor.
@@ -491,7 +496,11 @@ func TestStepUpRejections(t *testing.T) {
 	// With the enrolled factor the step-up succeeds.
 	e.clock.advance(time.Minute)
 	authURL, verifier := e.authURL("local", oauth2.SetAuthURLParam("acr_values", acrMFA))
-	tok := e.redeem(t, e.totp(t, b, e.get(t, b, authURL), totpCode(t, enrolled, e.clock.Now())), verifier)
+	page = e.get(t, b, authURL)
+	body, err = io.ReadAll(page.page.Body)
+	require.NoError(t, err)
+	require.NotContains(t, string(body), "totp-setup-key", "a confirmed factor's key is never shown again")
+	tok := e.redeem(t, e.totp(t, b, page, totpCode(t, enrolled, e.clock.Now())), verifier)
 	require.Equal(t, acrMFA, decodeJWTClaims(t, tok["access_token"].(string))["acr"])
 
 	// A step-up for the mock user, completed by the local user, is refused.

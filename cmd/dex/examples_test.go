@@ -108,6 +108,10 @@ func startExample(t *testing.T, bin, name string, addrs map[string]string) (func
 
 	logs := &syncBuffer{}
 	cmd := exec.Command(bin, "serve", path)
+	if strings.Contains(cfg, "\nsessions:") {
+		// Sessions (and MFA) are behind a feature flag.
+		cmd.Env = append(os.Environ(), "DEX_SESSIONS_ENABLED=true")
+	}
 	cmd.Stdout, cmd.Stderr = logs, logs
 	cmd.SysProcAttr = exampleProcAttr()
 	require.NoError(t, cmd.Start())
@@ -264,6 +268,8 @@ func TestAgentIdentityExamples(t *testing.T) {
 		t.Skip("builds and runs the dex binary")
 	}
 	bin := buildDex(t)
+
+	t.Run("playground", func(t *testing.T) { testPlayground(t, bin) })
 
 	t.Run("ID-JAG issuer and resource authorization server", func(t *testing.T) {
 		addrs := startExamples(t, bin, []string{"idjag-issuer.yaml", "idjag-resource-as.yaml"}, []string{"127.0.0.1:5556", "127.0.0.1:5566"}, nil)

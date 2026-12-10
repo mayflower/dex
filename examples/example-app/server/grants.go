@@ -11,6 +11,8 @@ import (
 	"github.com/coreos/go-oidc/v3/oidc"
 	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/clientcredentials"
+
+	"github.com/dexidp/dex/examples/example-app/session"
 )
 
 // Token type URNs from RFC 8693.
@@ -39,7 +41,12 @@ func (s *Server) handleRefreshGrant(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	ctx := oidc.ClientContext(r.Context(), s.client)
+	sess := s.session(w, r)
+	ctx, err := s.refreshContext(r.Context(), sess, s.heldTokenFor(sess, refresh))
+	if err != nil {
+		http.Error(w, fmt.Sprintf("refresh failed: %v", err), http.StatusInternalServerError)
+		return
+	}
 
 	// An expiry in the past is what tells the token source to redeem it now.
 	stale := &oauth2.Token{RefreshToken: refresh, Expiry: time.Now().Add(-time.Hour)}
@@ -50,7 +57,6 @@ func (s *Server) handleRefreshGrant(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// A refresh renews this browser's sign-in as well, when it produced one.
-	sess := s.session(w, r)
 	if claims, rawIDToken, err := s.claimsFromToken(r, token); err == nil {
 		s.sessions.SignIn(sess, claims, token, rawIDToken)
 	}
@@ -204,4 +210,16 @@ func buildScopes(extraScopes, crossClients []string) []string {
 		}
 	}
 	return scopes
+}
+
+// heldTokenFor returns the token set this browser holds with the given
+// refresh token, so that refreshing it knows whether it is DPoP-bound. A
+// refresh token pasted from elsewhere is treated as unbound.
+func (s *Server) heldTokenFor(sess *session.Session, refresh string) *oauth2.Token {
+	for _, t := range []*oauth2.Token{sess.LastTokens, sess.Token} {
+		if t != nil && t.RefreshToken == refresh {
+			return t
+		}
+	}
+	return nil
 }

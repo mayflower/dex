@@ -245,36 +245,39 @@ func (h *Handler) handleTOTPVerify(w http.ResponseWriter, r *http.Request, ctx c
 func (h *Handler) renderTOTPPage(secret *storage.MFASecret, lastFail bool, issuer, connectorID string, w http.ResponseWriter, r *http.Request) {
 	// Prevent browser from caching the TOTP page (contains QR code with secret).
 	w.Header().Set("Cache-Control", "no-store")
-	var qrCode string
+	var qrCode, setupKey string
 	if !secret.Confirmed {
 		var err error
-		qrCode, err = generateTOTPQRCode(secret.Secret)
+		qrCode, setupKey, err = generateTOTPQRCode(secret.Secret)
 		if err != nil {
 			h.Logger.ErrorContext(r.Context(), "failed to generate QR code", "err", err)
 			h.renderError(r, w, http.StatusInternalServerError, "Internal server error.")
 			return
 		}
 	}
-	if err := h.Templates.TOTPVerify(r, w, r.URL.String(), issuer, connectorID, qrCode, lastFail); err != nil {
+	if err := h.Templates.TOTPVerify(r, w, r.URL.String(), issuer, connectorID, qrCode, setupKey, lastFail); err != nil {
 		h.Logger.ErrorContext(r.Context(), "server template error", "err", err)
 	}
 }
 
-func generateTOTPQRCode(keyURL string) (string, error) {
+// generateTOTPQRCode renders an enrollment's key as a QR code, and returns
+// the key's secret as well, for authenticators that cannot scan one. Both
+// show the same secret, so the page discloses nothing the QR code does not.
+func generateTOTPQRCode(keyURL string) (qrCode, setupKey string, err error) {
 	generated, err := otp.NewKeyFromURL(keyURL)
 	if err != nil {
-		return "", fmt.Errorf("failed to load TOTP key: %w", err)
+		return "", "", fmt.Errorf("failed to load TOTP key: %w", err)
 	}
 
 	qrCodeImage, err := generated.Image(300, 300)
 	if err != nil {
-		return "", fmt.Errorf("failed to generate TOTP QR code: %w", err)
+		return "", "", fmt.Errorf("failed to generate TOTP QR code: %w", err)
 	}
 
 	var buf bytes.Buffer
 	if err := png.Encode(&buf, qrCodeImage); err != nil {
-		return "", fmt.Errorf("failed to encode TOTP QR code: %w", err)
+		return "", "", fmt.Errorf("failed to encode TOTP QR code: %w", err)
 	}
 
-	return base64.StdEncoding.EncodeToString(buf.Bytes()), nil
+	return base64.StdEncoding.EncodeToString(buf.Bytes()), generated.Secret(), nil
 }

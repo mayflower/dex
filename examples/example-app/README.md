@@ -23,6 +23,24 @@ The first two answer different questions: introspection asks dex whether it is
 still honouring a token, verification checks the signature and lifetime the way
 a resource server would. A revoked token passes the second and fails the first.
 
+**Agent-identity parameters.** The authorization request options also set
+`resource` (RFC 8707), `acr_values` and `max_age` (RFC 9470 step-up),
+`prompt`, `authorization_details` (RFC 9396), and DPoP (RFC 9449). With DPoP,
+the app keeps a key per browser, sends its thumbprint as `dpop_jkt`, and signs
+a proof whenever it redeems the code, refreshes a bound token or calls the demo
+API. The token page shows the token type, the granted scope, the authorization
+details, and the claims of the ID token and the access token separately.
+
+**Demo API.** With `--demo-api` the app also serves the reports API of
+[`examples/agent-identity/playground.yaml`](../agent-identity/README.md#playground)
+at `/api/reports/{id}` (read) and `/api/reports/{id}/export`. It introspects
+each token as `reports-api`, and it verifies DPoP proofs for bound tokens. It
+enforces scopes and authorization details. For exports, it also requires a
+recent multi-factor login (`--demo-api-max-age`, default 5m). It answers with
+the RFC 6750 and RFC 9470 challenges. The `/demo` page calls the API and turns
+a challenge into the re-authorization that answers it. The front page offers
+the playground's scenarios.
+
 **Sessions.** The app keeps a session per browser and, by default, re-checks
 every 30s with a `prompt=none` request that dex still has one. Sign out of dex
 in another tab and this app stops showing you as signed in.

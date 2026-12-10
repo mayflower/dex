@@ -58,7 +58,7 @@
 
     <details class="advanced">
         <summary>Authorization request options</summary>
-        <p class="hint">These apply to both flows above.</p>
+        <p class="hint">Scopes, audience and connector apply to both flows above; the rest to the authorization code flow.</p>
         <div class="form-row form-row--wide">
             <label>Scopes</label>
             <div class="form-control">
@@ -98,8 +98,94 @@
                 <small class="hint">Skips dex's connector selection screen.</small>
             </div>
         </div>
+        <div class="form-row form-row--wide">
+            <label for="resource">Resource</label>
+            <div class="form-control">
+                <input type="text" id="resource" name="resource" placeholder="https://reports.example.com/api" form="login-form" autocomplete="off">
+                <small class="hint">RFC 8707. Asks for an access token for this API, with the API's scopes chosen above; dex shows a consent page naming it.</small>
+            </div>
+        </div>
+        <div class="form-row">
+            <label for="acr_values">acr_values</label>
+            <div class="form-control">
+                <input type="text" id="acr_values" name="acr_values" placeholder="urn:example:acr:mfa" form="login-form" autocomplete="off">
+                <small class="hint">How the user must have authenticated (RFC 9470 step-up). Space-separated; dex compares exactly.</small>
+            </div>
+        </div>
+        <div class="form-row">
+            <label for="max_age">max_age</label>
+            <div class="form-control">
+                <input type="number" min="0" id="max_age" name="max_age" placeholder="seconds" form="login-form">
+                <small class="hint">How recent the authentication must be, in seconds.</small>
+            </div>
+        </div>
+        <div class="form-row">
+            <label for="prompt">prompt</label>
+            <div class="form-control">
+                <select id="prompt" name="prompt" form="login-form">
+                    <option value="">none sent</option>
+                    <option value="login">login</option>
+                    <option value="consent">consent</option>
+                    <option value="select_account">select_account</option>
+                    <option value="none">none</option>
+                </select>
+            </div>
+        </div>
+        <div class="form-row form-row--wide">
+            <label for="authorization_details">authorization_details</label>
+            <div class="form-control">
+                <textarea id="authorization_details" name="authorization_details" rows="3" form="login-form" placeholder='[{"type":"https://reports.example.com/report","actions":["export"],"identifier":"q3-sales"}]'></textarea>
+                <small class="hint">RFC 9396: permissions on single objects instead of a scope for all of them. Needs a resource.</small>
+            </div>
+        </div>
+        <div class="form-row">
+            <label for="dpop">DPoP</label>
+            <div class="form-control">
+                <div class="scope-item">
+                    <input type="checkbox" id="dpop" name="dpop" form="login-form">
+                    <label for="dpop">Bind the tokens to this browser's key</label>
+                </div>
+                <small class="hint">RFC 9449: sends dpop_jkt, and a proof when redeeming the code, refreshing and calling the demo API.</small>
+            </div>
+        </div>
     </details>
 </div>
+
+{{if .DemoAPI}}
+<div class="card">
+    <div class="card-title">Playground</div>
+    <p class="hint">
+        Scenarios for <span class="mono">examples/agent-identity/playground.yaml</span>: each one starts the authorization code flow
+        for the reports API with the parameters shown. Sign in as <span class="mono">admin@example.com</span> / <span class="mono">password</span>,
+        then call the API from the token page.
+    </p>
+    <ul class="flows">
+        {{range .Scenarios}}
+        <li class="flow">
+            <div class="flow-text">
+                <div class="flow-name">{{.Name}}</div>
+                <div class="flow-desc">{{.Description}}</div>
+            </div>
+            <form action="/login" method="post">
+                {{range .Scopes}}<input type="hidden" name="extra_scopes" value="{{.}}">{{end}}
+                <input type="hidden" name="resource" value="{{.Resource}}">
+                {{if .ACRValues}}<input type="hidden" name="acr_values" value="{{.ACRValues}}">{{end}}
+                {{if .AuthorizationDetails}}<input type="hidden" name="authorization_details" value="{{.AuthorizationDetails}}">{{end}}
+                {{if .DPoP}}<input type="hidden" name="dpop" value="on">{{end}}
+                <button type="submit" class="button button-primary">Run</button>
+            </form>
+        </li>
+        {{end}}
+        <li class="flow">
+            <div class="flow-text">
+                <div class="flow-name">Reports API</div>
+                <div class="flow-desc">Call the API with the token you hold and see what it answers: data, or the challenge to act on.</div>
+            </div>
+            <a href="/demo" class="button">Open</a>
+        </li>
+    </ul>
+</div>
+{{end}}
 
 <div class="card">
     <div class="card-title">Flows without a browser</div>

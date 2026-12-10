@@ -58,6 +58,10 @@ Given --grpc-addr it also talks to dex's management API.`,
 	flags.DurationVar(&opts.SessionCheckInterval, "session-check-interval", defaultSessionCheck,
 		"How often to confirm with the provider, using prompt=none, that its session still exists. Zero stops checking, which lets this app show a user who has signed out of the provider.")
 
+	// The playground's resource server.
+	flags.BoolVar(&opts.DemoAPI, "demo-api", false, "Serve the reports API of examples/agent-identity/playground.yaml at /api/reports, with a page to call it at /demo.")
+	flags.DurationVar(&opts.DemoAPIMaxAge, "demo-api-max-age", 5*time.Minute, "How recent the multi-factor login behind a report export must be (the max_age of the step-up challenge).")
+
 	// The management API.
 	flags.StringVar(&opts.GRPCAddr, "grpc-addr", "", "Address of dex's gRPC API, e.g. 127.0.0.1:5557. Enables the API page; empty leaves it out.")
 	flags.StringVar(&opts.GRPCCA, "grpc-ca", "", "CA certificate for the gRPC API. Without it the connection is plaintext.")

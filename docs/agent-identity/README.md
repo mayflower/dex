@@ -12,6 +12,7 @@ and authorization server. The plan and its work packages are tracked in
 | Authorization audit events | [#14](https://github.com/mayflower/dex/issues/14) | [audit.md](audit.md) |
 | Interoperability matrix | [#15](https://github.com/mayflower/dex/issues/15) | [interop.md](interop.md) |
 | Runnable examples of the agent roles | [#15](https://github.com/mayflower/dex/issues/15) | [examples/agent-identity](../../examples/agent-identity/README.md) |
+| Playground for trying the browser-facing features by hand | [#25](https://github.com/mayflower/dex/issues/25) | [examples/agent-identity](../../examples/agent-identity/README.md#playground) |
 | Assertion trust and principal resolution | [#4](https://github.com/mayflower/dex/issues/4) | [assertion-trust.md](assertion-trust.md) |
 | Resource-bound API access tokens | [#20](https://github.com/mayflower/dex/issues/20) | [resources.md](resources.md) |
 | Interactive resource authorization and consent | [#2](https://github.com/mayflower/dex/issues/2) | [resources.md](resources.md#interactive-authorization) |

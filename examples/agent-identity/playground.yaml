@@ -1,0 +1,107 @@
+# A playground for the browser-facing agent-identity features, to try by
+# hand with the example app (README.md, "Playground"). One Dex with resource
+# consent, RFC 9396 authorization details, RFC 9470 step-up with TOTP,
+# DPoP and protected introspection enabled together.
+#
+#   DEX_SESSIONS_ENABLED=true dex serve examples/agent-identity/playground.yaml
+#
+# Local only: memory storage, no TLS, a plaintext gRPC port.
+issuer: http://127.0.0.1:5556/dex
+
+storage:
+  type: memory
+
+web:
+  http: 127.0.0.1:5556
+
+# The example app's admin page uses the gRPC API (--grpc-addr).
+grpc:
+  addr: 127.0.0.1:5557
+
+# Sessions make single sign-on, prompt=none and MFA work. Dex needs
+# DEX_SESSIONS_ENABLED=true in its environment as well.
+sessions:
+  cookieName: dex_session
+
+oauth2:
+  grantTypes:
+    - authorization_code
+    - refresh_token
+  # The consent page is part of what there is to see.
+  skipApprovalScreen: false
+
+# Sign in as admin@example.com with the password "password".
+enablePasswordDB: true
+staticPasswords:
+  - email: admin@example.com
+    # bcrypt hash of "password"
+    hash: "$2a$10$2b2cU8CPhOTaGrs1HRQuAueS7JTT5ZHsHSzYiFPm1leZck7Mc8T4W"
+    username: admin
+    name: Admin User
+    emailVerified: true
+    userID: 08a8684b-db88-4b73-90a9-3cd1661f5466
+
+# TOTP as Dex's second factor. Clients do not require it on every login: it
+# runs when a request asks for the MFA acr (authenticationContext below).
+mfa:
+  authenticators:
+    - id: totp
+      type: TOTP
+      config:
+        issuer: Dex playground
+
+# What Dex can vouch for (docs/agent-identity/step-up.md): a password checked
+# by Dex itself is urn:example:acr:pwd, TOTP on top is urn:example:acr:mfa.
+authenticationContext:
+  acrValues: [urn:example:acr:pwd, urn:example:acr:mfa]
+  connectors:
+    - connectorID: local
+      evidence: credentials
+      acr: urn:example:acr:pwd
+      amr: [pwd]
+  mfa:
+    acr: urn:example:acr:mfa
+    chain: [totp]
+
+# The reports API (docs/agent-identity/resources.md). The example app's demo
+# API plays it: it introspects as reports-api and enforces its own policy.
+resources:
+  - id: https://reports.example.com/api
+    name: Reports API
+    scopes: [reports.read, reports.write]
+    accessTokenLifetime: 5m
+    # One report instead of all of them (docs/agent-identity/rar.md): a
+    # report detail narrows reports.write.
+    authorizationDetailTypes:
+      - type: https://reports.example.com/report
+        description: Report
+        scope: reports.write
+        actions: [read, export]
+    grants:
+      - clientID: example-app
+        grantTypes: [authorization_code]
+        scopes: [reports.read, reports.write]
+
+staticClients:
+  - id: example-app
+    name: Example App
+    secret: ZXhhbXBsZS1hcHAtc2VjcmV0
+    redirectURIs: ['http://127.0.0.1:5555/callback']
+    postLogoutRedirectURIs: ['http://127.0.0.1:5555/']
+    backchannelLogoutURI: http://127.0.0.1:5555/backchannel-logout
+    # The app's token tools introspect what it holds itself
+    # (docs/agent-identity/introspection.md).
+    authorization:
+      introspection:
+        enabled: true
+        accessTokenClients: [example-app]
+        refreshTokenClients: [example-app]
+        accessTokenResources: [https://reports.example.com/api]
+  # The reports API, introspecting the tokens issued for it.
+  - id: reports-api
+    name: Reports API
+    secret: reports-api-secret
+    authorization:
+      introspection:
+        enabled: true
+        accessTokenResources: [https://reports.example.com/api]

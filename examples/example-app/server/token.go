@@ -26,6 +26,7 @@ func (s *Server) renderToken(w http.ResponseWriter, r *http.Request, grant strin
 	data := TokenPageData{
 		LogoURI:      dexLogoDataURI,
 		AdminEnabled: s.admin != nil,
+		DemoAPI:      s.demo != nil,
 		Grant:        grant,
 		AccessToken:  token.AccessToken,
 		RefreshToken: token.RefreshToken,
@@ -33,17 +34,25 @@ func (s *Server) renderToken(w http.ResponseWriter, r *http.Request, grant strin
 		PublicKeyPEM: s.fetchPublicKeyPEM(),
 	}
 
-	if rawIDToken, ok := token.Extra("id_token").(string); ok {
+	if rawIDToken, ok := token.Extra("id_token").(string); ok && rawIDToken != "" {
 		data.IDToken = rawIDToken
 		data.IDTokenJWTLink = jwtIOLink(rawIDToken)
 		data.Claims, _ = decodeJWTClaims(rawIDToken)
 	}
 	if data.AccessToken != "" {
 		data.AccessTokenJWTLink = jwtIOLink(data.AccessToken)
-		if data.Claims == "" {
-			// A grant without an ID token — client credentials, token exchange
-			// — still says who the token is for, in the access token itself.
-			data.Claims, _ = decodeJWTClaims(data.AccessToken)
+		data.TokenType = token.Type()
+		// An access token for a resource is a JWT with its own claims: the
+		// audience, scope, acr, amr, authorization_details and cnf that the
+		// resource reads.
+		data.AccessClaims, _ = decodeJWTClaims(data.AccessToken)
+	}
+	if scope, ok := token.Extra("scope").(string); ok {
+		data.Scope = scope
+	}
+	if details := token.Extra("authorization_details"); details != nil {
+		if raw, err := json.Marshal(details); err == nil {
+			data.AuthorizationDetails = indentJSON(raw)
 		}
 	}
 	if !token.Expiry.IsZero() {
@@ -93,9 +102,7 @@ func (s *Server) renderRawToken(w http.ResponseWriter, r *http.Request, grant st
 	}
 	if data.AccessToken != "" {
 		data.AccessTokenJWTLink = jwtIOLink(data.AccessToken)
-		if data.Claims == "" {
-			data.Claims, _ = decodeJWTClaims(data.AccessToken)
-		}
+		data.AccessClaims, _ = decodeJWTClaims(data.AccessToken)
 	}
 
 	s.renderer.RenderTokenPage(w, data)

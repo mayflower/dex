@@ -84,6 +84,17 @@ type IndexPageData struct {
 
 	User  *session.UserClaims
 	Token *TokenSummary
+
+	// DemoAPI shows the playground's scenarios.
+	DemoAPI   bool
+	Scenarios []Scenario
+}
+
+// Scenario is one ready-made authorization request of the playground.
+type Scenario struct {
+	Name        string
+	Description string
+	Reauthorization
 }
 
 // TokenPageData holds data for the token display template.
@@ -102,6 +113,15 @@ type TokenPageData struct {
 	Claims             string
 	RawResponse        string
 	PublicKeyPEM       string
+
+	// What a resource server reads: the access token's own claims, and from
+	// the token response its type (Bearer or DPoP), granted scope and RFC
+	// 9396 authorization details.
+	AccessClaims         string
+	TokenType            string
+	Scope                string
+	AuthorizationDetails string
+	DemoAPI              bool
 }
 
 // DevicePageData holds data for the device flow template.
@@ -313,6 +333,7 @@ type Renderer interface {
 	RenderResultPage(w http.ResponseWriter, data ResultPageData)
 	RenderAdminPage(w http.ResponseWriter, data AdminPageData)
 	RenderAdminDetailPage(w http.ResponseWriter, data AdminDetailPageData)
+	RenderDemoPage(w http.ResponseWriter, data DemoPageData)
 }
 
 // templateRenderer implements Renderer using Go html/template.
@@ -325,6 +346,7 @@ type templateRenderer struct {
 	result *template.Template
 	admin  *template.Template
 	detail *template.Template
+	demo   *template.Template
 }
 
 // newTemplateRenderer parses embedded templates and returns a Renderer.
@@ -346,6 +368,7 @@ func newTemplateRenderer() Renderer {
 		result: parse("result.html"),
 		admin:  parse("admin.html"),
 		detail: parse("detail.html"),
+		demo:   parse("demo.html"),
 	}
 }
 
@@ -379,6 +402,10 @@ func (r *templateRenderer) RenderAdminPage(w http.ResponseWriter, data AdminPage
 
 func (r *templateRenderer) RenderAdminDetailPage(w http.ResponseWriter, data AdminDetailPageData) {
 	renderTemplate(w, r.detail, data)
+}
+
+func (r *templateRenderer) RenderDemoPage(w http.ResponseWriter, data DemoPageData) {
+	renderTemplate(w, r.demo, data)
 }
 
 func renderTemplate(w http.ResponseWriter, tmpl *template.Template, data any) {

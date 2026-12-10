@@ -1,10 +1,12 @@
 # Agent identity examples
 
 Runnable configurations for the agent roles of
-[docs/agent-identity](../../docs/agent-identity/README.md). Each uses memory
-storage and the `mockCallback` development connector, which signs every user
-in as the same test user. They are local examples, not production
-configurations: no TLS, no persistent storage, a plaintext gRPC port.
+[docs/agent-identity](../../docs/agent-identity/README.md). All of them are
+local examples, not production configurations: memory storage, no TLS, a
+plaintext gRPC port. The [playground](#playground) is for trying the
+browser-facing features by hand, with a password, consent and TOTP. The
+other examples use the `mockCallback` development connector, which signs
+every user in as the same test user, and are driven with `curl`.
 
 `TestAgentIdentityExamples` (`cmd/dex/examples_test.go`) builds `dex`,
 starts these files unchanged except for their ports, and runs the flows
@@ -16,6 +18,7 @@ go test ./cmd/dex -run TestAgentIdentityExamples -v
 
 | File | Role | Listens on |
 | --- | --- | --- |
+| [`playground.yaml`](playground.yaml) | Dex for trying resource consent, authorization details, step-up with TOTP and DPoP in the browser, with the example app ([below](#playground)) | `127.0.0.1:5556`, gRPC `127.0.0.1:5557` |
 | [`idjag-issuer.yaml`](idjag-issuer.yaml) | Dex as enterprise IdP issuing ID-JAGs ([id-jag.md](../../docs/agent-identity/id-jag.md)) | `127.0.0.1:5556` |
 | [`idjag-resource-as.yaml`](idjag-resource-as.yaml) | Dex as authorization server of an API, accepting the IdP's ID-JAGs ([id-jag-acceptance.md](../../docs/agent-identity/id-jag-acceptance.md)) | `127.0.0.1:5566` |
 | [`agents.yaml`](agents.yaml) | Dex accepting workload identities (WAG, [wag.md](../../docs/agent-identity/wag.md)) and user-to-agent delegation ([delegation.md](../../docs/agent-identity/delegation.md)) | `127.0.0.1:5576`, gRPC `127.0.0.1:5577` |
@@ -110,3 +113,84 @@ fresh `jti`.
 
    Introspection of the result shows the user as `sub`, `assistant-app` as
    `client_id` and the agent as `act`.
+
+## Playground
+
+`playground.yaml` runs one Dex with the browser-facing features together:
+
+- a reports API ([resources.md](../../docs/agent-identity/resources.md))
+  with the scopes `reports.read` and `reports.write`, behind a consent page;
+- a report detail type for single reports
+  ([rar.md](../../docs/agent-identity/rar.md));
+- step-up ([step-up.md](../../docs/agent-identity/step-up.md)): a password
+  login is `urn:example:acr:pwd`, TOTP on top is `urn:example:acr:mfa`;
+- DPoP ([dpop.md](../../docs/agent-identity/dpop.md));
+- protected introspection
+  ([introspection.md](../../docs/agent-identity/introspection.md)) for the
+  example app and the API.
+
+The [example app](../example-app/README.md) is the client. With `--demo-api`
+it also plays the reports API: it introspects each token as `reports-api`
+and enforces its own policy. Reading a report needs `reports.read`.
+Exporting one needs `reports.write`, or a detail for that report, and a
+multi-factor login at most five minutes old.
+
+Start both, from the repository root:
+
+```sh
+go build -o bin/dex ./cmd/dex
+(cd examples && go build -o ../bin/example-app ./example-app)
+DEX_SESSIONS_ENABLED=true ./bin/dex serve examples/agent-identity/playground.yaml
+./bin/example-app --demo-api --grpc-addr 127.0.0.1:5557   # in a second terminal
+```
+
+Open `http://127.0.0.1:5555` and sign in as `admin@example.com` with the
+password `password`. The front page's **Playground** card starts each
+scenario below with the right parameters. The **Authorization request
+options** under the browser flows set them by hand. After each one, the
+token page shows the token type, the granted scope, the authorization
+details and the access token's claims. **Call the demo API** calls the
+reports API with the token.
+
+1. **Resource consent.** Run *Read reports*. Dex shows the password form,
+   then a consent page that names the Reports API and its permission. The
+   access token's `aud` is the API, its `acr` is `urn:example:acr:pwd`.
+   Reading `q3-sales` works. Exporting it fails with `403
+   insufficient_scope`, and the page offers to request `reports.write`,
+   which asks for consent again.
+2. **Authorization details.** Run *Export one report*. The consent page
+   lists the detail: exporting `q3-sales`, and nothing else. The token
+   carries it in `authorization_details`. Exporting `q3-sales` now fails
+   differently, with `401 insufficient_user_authentication`. Exporting
+   `q4-sales` stays `403`.
+3. **Step-up.** On that `401`, choose **Step up**. The app re-authorizes
+   with the challenge's `acr_values` and `max_age`. Dex reuses your session
+   and goes straight to TOTP. The first time, it enrolls TOTP: scan the QR
+   code or enter the key shown below it in an authenticator app (or
+   `oathtool --totp -b <key>`). Dex then refuses with
+   `unmet_authentication_requirements`, because a factor enrolled during the
+   request proves nothing beyond the password. Step up again and enter a
+   code. The new token has `acr` `urn:example:acr:mfa` and `amr` `pwd`,
+   `otp`, `mfa`, and the export works.
+4. **Freshness.** Wait past `max_age`, or start the app with
+   `--demo-api-max-age 1m` to wait less. Refreshing keeps the token's
+   `auth_time` (refresh is not an authentication), so the export is
+   challenged again. Stepping up again asks only for TOTP: a second factor
+   during the request is a fresh authentication.
+5. **DPoP.** Run *Read reports with DPoP*. The token type is `DPoP`, and
+   `cnf.jkt` in the access token names the browser's key. The API accepts it
+   with a proof of that key. Choose the scheme *Bearer* to call it as
+   someone who copied the token would: `401 invalid_token`. The refresh
+   token is bound too: refreshing works only from this browser.
+6. **Introspection and audit.** *Token tools → Introspection* shows what Dex
+   says about each token. Dex's log has an audit event for every login,
+   consent, authorization and token request, with the resource, the
+   requested and established `acr`, and the outcome
+   ([audit.md](../../docs/agent-identity/audit.md)).
+
+The example app's **gRPC API** page (`--grpc-addr`) shows the user's MFA
+enrollment and consents, and can revoke them to start over. Everything is
+kept in memory: restarting Dex starts from scratch.
+
+ID-JAG, workload grants and delegation have no browser flow. The `curl`
+walkthroughs above cover them.

@@ -3,6 +3,8 @@
 package session
 
 import (
+	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/rand"
 	"encoding/base64"
 	"net/http"
@@ -43,7 +45,13 @@ type PendingAuth struct {
 	CodeVerifier string
 	// Silent marks a prompt=none request, whose failure is an answer ("no
 	// session at the provider") rather than an error to show the user.
-	Silent  bool
+	Silent bool
+	// Resource is the RFC 8707 resource the request asked for, repeated at
+	// the token endpoint.
+	Resource string
+	// DPoP binds the tokens to the browser's DPoP key (RFC 9449): the request
+	// carried dpop_jkt, and the code is redeemed with a proof.
+	DPoP    bool
 	Created time.Time
 }
 
@@ -85,6 +93,10 @@ type Session struct {
 	// watchers are open SSE streams for this session, notified when a logout
 	// token arrives for it.
 	watchers []chan Notice
+
+	// dpopKey is this browser's DPoP key, made on first use. It outlives a
+	// sign-out: it identifies the browser, not the user.
+	dpopKey *ecdsa.PrivateKey
 
 	pending map[string]*PendingAuth
 	expires time.Time
@@ -286,10 +298,25 @@ func signOutLocked(s *Session) string {
 	return idToken
 }
 
+// DPoPKey returns this browser's DPoP key, creating it on first use. Tokens
+// bound to it are useless to anyone who copies them without it.
+func (st *Store) DPoPKey(s *Session) (*ecdsa.PrivateKey, error) {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	if s.dpopKey == nil {
+		key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+		if err != nil {
+			return nil, err
+		}
+		s.dpopKey = key
+	}
+	return s.dpopKey, nil
+}
+
 // StartAuth records an authorization the app is about to send the browser off
 // to complete, and returns it. Each one carries its own state and PKCE
 // verifier.
-func (st *Store) StartAuth(s *Session, silent bool) *PendingAuth {
+func (st *Store) StartAuth(s *Session, silent bool, resource string, dpop bool) *PendingAuth {
 	st.mu.Lock()
 	defer st.mu.Unlock()
 
@@ -305,6 +332,8 @@ func (st *Store) StartAuth(s *Session, silent bool) *PendingAuth {
 		Nonce:        randomString(),
 		CodeVerifier: oauth2.GenerateVerifier(),
 		Silent:       silent,
+		Resource:     resource,
+		DPoP:         dpop,
 		Created:      time.Now(),
 	}
 	s.pending[p.State] = p
