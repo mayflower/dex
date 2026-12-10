@@ -183,13 +183,12 @@ func WithLogger(l *slog.Logger) Option {
 	return func(s *Store) { s.remoteKeys.Logger = l }
 }
 
-// keysHTTPClient fetches the configured jwksURIs: directly, without the
-// environment's proxy settings, so the configured URL is the one reached.
+// keysHTTPClient fetches the configured jwksURIs. The URLs come from the
+// operator's configuration, as do the environment's proxy settings, which it
+// honors like the rest of Dex's outgoing requests to identity providers.
 // The KeyResolver adds its timeout and refuses redirects.
 func keysHTTPClient() *http.Client {
-	t := http.DefaultTransport.(*http.Transport).Clone()
-	t.Proxy = nil
-	return &http.Client{Transport: t}
+	return &http.Client{Transport: http.DefaultTransport.(*http.Transport).Clone()}
 }
 
 type route struct {

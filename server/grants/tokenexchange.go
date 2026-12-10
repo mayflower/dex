@@ -238,15 +238,15 @@ func (g *tokenExchange) Authorize(ctx context.Context, req *Request, client stor
 		return nil, &oauth2.Error{Type: oauth2.ServerError, Status: http.StatusInternalServerError}
 	}
 
-	// An ID token is not usable as an access token: its token_type is N_A
-	// (RFC 8693 §2.2.1).
-	tokenType := "bearer"
-	if reqType == oauth2.TokenTypeID {
-		tokenType = "N_A"
-	}
 	audit.RecordIssuance(ctx, audit.Principal{Subject: auth.Claims.UserID, Connector: auth.ConnectorID}, auth.Scopes)
+	// An ID token is not usable as an access token: its token_type is N_A
+	// (RFC 8693 §2.2.1), even when it carries a DPoP key binding. An access
+	// token is Bearer, or DPoP when bound.
 	tokenType := "bearer"
-	if auth.DPoPJKT != "" {
+	switch {
+	case reqType == oauth2.TokenTypeID:
+		tokenType = "N_A"
+	case auth.DPoPJKT != "":
 		tokenType = tokens.TokenTypeFor(auth.DPoPJKT)
 	}
 	return tokens.Response{

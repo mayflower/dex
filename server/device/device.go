@@ -364,14 +364,13 @@ func (h *Handler) handleDeviceCode(w http.ResponseWriter, r *http.Request) {
 // addBasicChallenge prepares the response to a failed client authentication:
 // a client that authenticated with HTTP Basic gets 401 and a Basic challenge
 // (RFC 6749 §5.2). It sets headers only; the error is written by the caller.
-// A shared helper of the token endpoint may replace it.
 func addBasicChallenge(w http.ResponseWriter, r *http.Request, e *deviceFlowError) {
 	if e.code != oauth2.InvalidClient {
 		return
 	}
 	if authz := r.Header.Get("Authorization"); len(authz) > 6 && strings.EqualFold(authz[:6], "Basic ") {
-		w.Header().Set("WWW-Authenticate", `Basic realm="dex"`)
 		e.status = http.StatusUnauthorized
+		clientauth.Challenge(w, e.code, e.status)
 	}
 }
 

@@ -603,7 +603,20 @@ func TestRemoteKeysOutage(t *testing.T) {
 		require.Zero(t, target.fetches.Load())
 	})
 
-	t.Run("no environment proxy", func(t *testing.T) {
-		require.Nil(t, keysHTTPClient().Transport.(*http.Transport).Proxy)
+	t.Run("environment proxy honored", func(t *testing.T) {
+		require.NotNil(t, keysHTTPClient().Transport.(*http.Transport).Proxy)
 	})
+}
+
+// TestNumericDateRange: a NumericDate is non-negative and representable;
+// huge values are refused before the conversion could overflow.
+func TestNumericDateRange(t *testing.T) {
+	for v, ok := range map[string]bool{
+		"0": true, "1700000000": true, "1700000000.5": true, "1.7e9": true, "253402300799": true,
+		"-1": false, "253402300800": false, "1e19": false, "9223372036854775808": false, "1e300": false,
+	} {
+		n := json.Number(v)
+		_, got := numericDate(&n)
+		require.Equal(t, ok, got, v)
+	}
 }

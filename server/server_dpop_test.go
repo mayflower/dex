@@ -688,8 +688,7 @@ func TestDPoPEveryGrant(t *testing.T) {
 
 	t.Run("device_code", func(t *testing.T) {
 		code := startDevice(t, e.client, e.issuer, url.Values{"client_id": {"tv-pub"}, "scope": {"openid offline_access"}})
-		_, page, _ := approveDevice(t, e.client.Transport, e.issuer, code.UserCode, "mock")
-		deviceSuccess(t, page)
+		deviceSuccess(t, approveDeviceFully(t, e.client.Transport, e.issuer, code.UserCode, "mock"))
 		form := url.Values{"grant_type": {"urn:ietf:params:oauth:grant-type:device_code"}, "device_code": {code.DeviceCode}}
 		requireError(t, dpopPostToken(t, e.client, e.issuer, form, "tv-pub", "", badProof()), http.StatusBadRequest, dpop.ErrInvalidProof)
 		r := dpopPostToken(t, e.client, e.issuer, form, "tv-pub", "", key.proof(t, http.MethodPost, tokenURL, nil))
@@ -705,8 +704,16 @@ func TestDPoPEveryGrant(t *testing.T) {
 			}
 			requireError(t, dpopPostToken(t, e.client, e.issuer, form, "te-app", "te-secret", badProof()), http.StatusBadRequest, dpop.ErrInvalidProof)
 			r := dpopPostToken(t, e.client, e.issuer, form, "te-app", "te-secret", key.proof(t, http.MethodPost, tokenURL, nil))
-			requireBound(r, "access_token")
 			require.Equal(t, requested, r.str("issued_token_type"))
+			if requested == "urn:ietf:params:oauth:token-type:id_token" {
+				// An ID token is bound too, but it is no access token: its
+				// token_type is N_A (RFC 8693 §2.2.1).
+				require.Equal(t, http.StatusOK, r.status, r.body)
+				require.Equal(t, "N_A", r.str("token_type"))
+				require.Equal(t, key.jkt, cnfJKT(t, r.str("access_token")))
+				continue
+			}
+			requireBound(r, "access_token")
 		}
 	})
 }

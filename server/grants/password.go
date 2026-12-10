@@ -68,10 +68,13 @@ func (g *password) Authorize(ctx context.Context, req *Request, client storage.C
 	identity, ok, err := passwordConnector.Login(ctx, tokens.ParseScopes(req.Scopes), req.Username, req.Password)
 	if err != nil {
 		g.logger.ErrorContext(ctx, "failed to login user", "err", err)
-		return nil, &oauth2.Error{Type: oauth2.InvalidRequest, Description: "Could not login user", Status: http.StatusBadRequest}
+		// The connector failed, not the credentials (RFC 6749 §5.2).
+		return nil, &oauth2.Error{Type: oauth2.ServerError, Status: http.StatusInternalServerError}
 	}
 	if !ok {
-		return nil, &oauth2.Error{Type: oauth2.AccessDenied, Description: "Invalid username or password", Status: http.StatusUnauthorized}
+		// Wrong resource owner credentials are an invalid grant (RFC 6749
+		// §5.2), not a failed client authentication.
+		return nil, &oauth2.Error{Type: oauth2.InvalidGrant, Description: "Invalid username or password", Status: http.StatusBadRequest}
 	}
 	if err := g.lifecycle.Authorize(ctx, lifecycle.Subject{ConnectorID: g.connectorID, UserID: identity.UserID, ClientID: client.ID}); err != nil {
 		g.logger.InfoContext(ctx, "password grant refused by authorization control", "client_id", client.ID, "err", err)

@@ -92,9 +92,10 @@ audit (`untrusted_issuer`, `tenant_mismatch`, `unexpected_type`,
 A `jwksURI` is fetched by the same key resolver as client `jwks_uri`s
 ([client-authentication.md](client-authentication.md)):
 
-- only the configured URL, `https` (plain HTTP only on loopback), connected
-  directly: the environment's proxy settings (`HTTP_PROXY`, `HTTPS_PROXY`)
-  are not used, and redirects are not followed;
+- only the configured URL, `https` (plain HTTP only on loopback); redirects
+  are not followed. The environment's proxy settings (`HTTP_PROXY`,
+  `HTTPS_PROXY`, `NO_PROXY`) apply, as for Dex's other requests to identity
+  providers: the URL and the proxy are both the operator's configuration;
 - a five-second timeout and a response of at most 64 KiB holding 1 to 16
   valid public keys;
 - cached for ten minutes. An assertion signed with an unknown key triggers at

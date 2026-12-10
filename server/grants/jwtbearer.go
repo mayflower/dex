@@ -153,7 +153,7 @@ func (g *jwtBearer) AssertionClient(ctx context.Context, req *Request) (clientau
 	switch {
 	case errors.Is(err, storage.ErrNotFound):
 		g.logger.InfoContext(ctx, "ID-JAG rejected", "reason", "unknown_client", "client_id", id)
-		return clientauth.Result{}, &oauth2.Error{Type: oauth2.InvalidClient, Description: "Unknown client.", Status: http.StatusUnauthorized}
+		return clientauth.Result{}, &oauth2.Error{Type: oauth2.InvalidClient, Description: "Client authentication failed.", Status: http.StatusUnauthorized}
 	case err != nil:
 		g.logger.ErrorContext(ctx, "failed to get client", "err", err)
 		return clientauth.Result{}, &oauth2.Error{Type: oauth2.ServerError, Status: http.StatusInternalServerError}
@@ -161,7 +161,7 @@ func (g *jwtBearer) AssertionClient(ctx context.Context, req *Request) (clientau
 		// The client's explicit policy names the only ways it may present
 		// itself; a key binding is not among them.
 		g.logger.InfoContext(ctx, "ID-JAG rejected", "reason", "client_authentication_policy", "client_id", id)
-		return clientauth.Result{}, &oauth2.Error{Type: oauth2.InvalidClient, Description: "Client authentication is required for this client.", Status: http.StatusUnauthorized}
+		return clientauth.Result{}, &oauth2.Error{Type: oauth2.InvalidClient, Description: "Client authentication failed.", Status: http.StatusUnauthorized}
 	}
 	req.assertion = v
 	return clientauth.Result{Client: client, Method: clientauth.MethodBoundAssertion}, nil

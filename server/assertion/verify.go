@@ -268,11 +268,16 @@ func numericDate(n *json.Number) (time.Time, bool) {
 		return time.Time{}, false
 	}
 	f, err := n.Float64()
-	if err != nil {
+	// A NumericDate is a non-negative number of seconds (RFC 7519 §2); one
+	// beyond year 9999 is refused before the conversion could overflow.
+	if err != nil || f < 0 || f > maxNumericDate {
 		return time.Time{}, false
 	}
 	return time.Unix(int64(f), 0), true
 }
+
+// maxNumericDate is 9999-12-31T23:59:59Z.
+const maxNumericDate = 253402300799
 
 // Verify verifies raw under profile p for one of the expected audiences.
 func (s *Store) Verify(ctx context.Context, p Profile, raw string, audiences []string) (*Verified, error) {
