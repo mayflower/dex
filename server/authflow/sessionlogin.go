@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/dexidp/dex/connector"
+	"github.com/dexidp/dex/server/authctx"
 	"github.com/dexidp/dex/storage"
 )
 
@@ -24,7 +26,7 @@ func (h *Handler) trySessionLoginWithSession(ctx context.Context, r *http.Reques
 
 	now := h.Now()
 
-	_, directLogin := session.ClientStates[authReq.ClientID]
+	state, directLogin := session.ClientStates[authReq.ClientID]
 	if !directLogin {
 		// No direct session for this client — try SSO from a sharing client.
 		sourceState := h.Sessions.FindSSO(ctx, session, authReq.ClientID)
@@ -53,6 +55,7 @@ func (h *Handler) trySessionLoginWithSession(ctx context.Context, r *http.Reques
 
 		h.Logger.DebugContext(ctx, "session: SSO login from sharing client",
 			"user_id", session.UserID, "connector_id", session.ConnectorID, "client_id", authReq.ClientID)
+		state = sourceState
 	}
 
 	// Load identity from storage (same path for direct and SSO login).
@@ -62,8 +65,19 @@ func (h *Handler) trySessionLoginWithSession(ctx context.Context, r *http.Reques
 		return false
 	}
 
-	// Check max_age: if the user's last authentication is too old, force re-auth.
-	if authReq.MaxAge >= 0 {
+	login := sessionContext{authTime: ui.LastLogin}
+	if h.AuthContext.Strict(*authReq) {
+		// The strict profile: a session evidences only the credential
+		// check of a credentials connector, at the time this browser
+		// session authenticated. If that cannot meet the requirements
+		// (possibly with MFA), the user logs in actively.
+		login = h.strictSessionContext(ctx, *authReq, session.ConnectorID, state)
+		reqs := authctx.RequirementsOf(*authReq)
+		if reqs.Any() && h.AuthContext.Check(reqs, login.context, h.stepUpMFA(ctx, *authReq), false) == authctx.Unmet {
+			return false
+		}
+	} else if authReq.MaxAge >= 0 {
+		// Legacy: max_age against the user's last authentication.
 		if now.Sub(ui.LastLogin) > time.Duration(authReq.MaxAge)*time.Second {
 			return false
 		}
@@ -74,12 +88,36 @@ func (h *Handler) trySessionLoginWithSession(ctx context.Context, r *http.Reques
 			"session_id", session.ID, "user_id", session.UserID)
 	}
 
-	return h.finishSessionLogin(ctx, r, w, authReq, session, &ui, now)
+	return h.finishSessionLogin(ctx, r, w, authReq, session, &ui, login, now)
+}
+
+// sessionContext is what a session login establishes.
+type sessionContext struct {
+	context  storage.AuthContext
+	authTime time.Time
+}
+
+// strictSessionContext is the context of a session login in the strict
+// profile (see authctx.Policy.SessionLogin).
+func (h *Handler) strictSessionContext(ctx context.Context, authReq storage.AuthRequest, connID string, state *storage.ClientAuthState) sessionContext {
+	if state == nil {
+		return sessionContext{}
+	}
+	password := false
+	if conn, err := h.Connectors.Get(ctx, connID); err == nil {
+		_, password = conn.Connector.(connector.PasswordConnector)
+	}
+	c, ok := h.AuthContext.SessionLogin(connID, password, state.AuthenticatedAt, h.Now())
+	if !ok {
+		// Not evidence of anything; the time is only informational.
+		return sessionContext{authTime: state.AuthenticatedAt}
+	}
+	return sessionContext{context: c, authTime: state.AuthenticatedAt}
 }
 
 // finishSessionLogin completes a session-based login (direct or SSO) by updating the auth request
 // with the user's identity, refreshing session activity, and returning the appropriate redirect URL.
-func (h *Handler) finishSessionLogin(ctx context.Context, r *http.Request, w http.ResponseWriter, authReq *storage.AuthRequest, session *storage.AuthSession, ui *storage.UserIdentity, now time.Time) bool {
+func (h *Handler) finishSessionLogin(ctx context.Context, r *http.Request, w http.ResponseWriter, authReq *storage.AuthRequest, session *storage.AuthSession, ui *storage.UserIdentity, login sessionContext, now time.Time) bool {
 	claims := storage.Claims{
 		UserID:            ui.Claims.UserID,
 		Username:          ui.Claims.Username,
@@ -91,10 +129,17 @@ func (h *Handler) finishSessionLogin(ctx context.Context, r *http.Request, w htt
 
 	// Update AuthRequest with stored identity and auth_time from last login.
 	if err := h.Storage.UpdateAuthRequest(ctx, authReq.ID, func(a storage.AuthRequest) (storage.AuthRequest, error) {
+		if a.LoggedIn {
+			return a, errAlreadyLoggedIn
+		}
 		a.LoggedIn = true
 		a.Claims = claims
 		a.ConnectorID = session.ConnectorID
-		a.AuthTime = ui.LastLogin
+		a.AuthTime = login.authTime
+		a.AuthContext.ACR = login.context.ACR
+		a.AuthContext.AMR = login.context.AMR
+		a.AuthContext.Evidenced = login.context.Evidenced
+		a.AuthContext.Age = login.context.Age
 		return a, nil
 	}); err != nil {
 		h.Logger.ErrorContext(ctx, "session: failed to update auth request", "err", err)

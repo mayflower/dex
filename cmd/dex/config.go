@@ -22,6 +22,7 @@ import (
 	"github.com/dexidp/dex/pkg/featureflags"
 	"github.com/dexidp/dex/server"
 	"github.com/dexidp/dex/server/assertion"
+	"github.com/dexidp/dex/server/authctx"
 	"github.com/dexidp/dex/server/connectors"
 	"github.com/dexidp/dex/server/oauth2"
 	"github.com/dexidp/dex/server/signer"
@@ -76,6 +77,11 @@ type Config struct {
 	// for the id_jag profile enables redeeming ID-JAGs with the JWT bearer
 	// grant (docs/agent-identity/id-jag-acceptance.md).
 	AssertionTrust *assertion.Config `json:"assertionTrust"`
+
+	// AuthenticationContext defines acr values and which connectors and
+	// MFA establish them, for max_age and acr_values requirements
+	// (docs/agent-identity/step-up.md).
+	AuthenticationContext *authctx.Config `json:"authenticationContext"`
 
 	// If enabled, the server will maintain a list of passwords which can be used
 	// to identify a user.
@@ -153,6 +159,13 @@ func (c Config) Validate() error {
 	}
 
 	if err := c.validateMFA(); err != nil {
+		return err
+	}
+	var authenticators []string
+	for _, a := range c.MFA.Authenticators {
+		authenticators = append(authenticators, a.ID)
+	}
+	if err := c.AuthenticationContext.Validate(authenticators); err != nil {
 		return err
 	}
 

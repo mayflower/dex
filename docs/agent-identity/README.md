@@ -28,3 +28,4 @@ and authorization server. The plan and its work packages are tracked in
 | Workload authorization grants (WAG) from local and remote agent platforms | [#11](https://github.com/mayflower/dex/issues/11) | [wag.md](wag.md) |
 | User-to-agent delegation with verified actors across exchanges | [#12](https://github.com/mayflower/dex/issues/12) | [delegation.md](delegation.md) |
 | Rich Authorization Requests (RFC 9396) for object/action permissions | [#16](https://github.com/mayflower/dex/issues/16) | [rar.md](rar.md) |
+| Step-up authentication: verified freshness and assurance (RFC 9470) | [#17](https://github.com/mayflower/dex/issues/17) | [step-up.md](step-up.md) |

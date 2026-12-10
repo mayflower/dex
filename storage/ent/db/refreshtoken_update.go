@@ -285,6 +285,18 @@ func (_u *RefreshTokenUpdate) ClearAuthorizationDetails() *RefreshTokenUpdate {
 	return _u
 }
 
+// SetAuthContext sets the "auth_context" field.
+func (_u *RefreshTokenUpdate) SetAuthContext(v []byte) *RefreshTokenUpdate {
+	_u.mutation.SetAuthContext(v)
+	return _u
+}
+
+// ClearAuthContext clears the value of the "auth_context" field.
+func (_u *RefreshTokenUpdate) ClearAuthContext() *RefreshTokenUpdate {
+	_u.mutation.ClearAuthContext()
+	return _u
+}
+
 // SetCreatedAt sets the "created_at" field.
 func (_u *RefreshTokenUpdate) SetCreatedAt(v time.Time) *RefreshTokenUpdate {
 	_u.mutation.SetCreatedAt(v)
@@ -452,6 +464,12 @@ func (_u *RefreshTokenUpdate) sqlSave(ctx context.Context) (_node int, err error
 	}
 	if _u.mutation.AuthorizationDetailsCleared() {
 		_spec.ClearField(refreshtoken.FieldAuthorizationDetails, field.TypeBytes)
+	}
+	if value, ok := _u.mutation.AuthContext(); ok {
+		_spec.SetField(refreshtoken.FieldAuthContext, field.TypeBytes, value)
+	}
+	if _u.mutation.AuthContextCleared() {
+		_spec.ClearField(refreshtoken.FieldAuthContext, field.TypeBytes)
 	}
 	if value, ok := _u.mutation.CreatedAt(); ok {
 		_spec.SetField(refreshtoken.FieldCreatedAt, field.TypeTime, value)
@@ -735,6 +753,18 @@ func (_u *RefreshTokenUpdateOne) ClearAuthorizationDetails() *RefreshTokenUpdate
 	return _u
 }
 
+// SetAuthContext sets the "auth_context" field.
+func (_u *RefreshTokenUpdateOne) SetAuthContext(v []byte) *RefreshTokenUpdateOne {
+	_u.mutation.SetAuthContext(v)
+	return _u
+}
+
+// ClearAuthContext clears the value of the "auth_context" field.
+func (_u *RefreshTokenUpdateOne) ClearAuthContext() *RefreshTokenUpdateOne {
+	_u.mutation.ClearAuthContext()
+	return _u
+}
+
 // SetCreatedAt sets the "created_at" field.
 func (_u *RefreshTokenUpdateOne) SetCreatedAt(v time.Time) *RefreshTokenUpdateOne {
 	_u.mutation.SetCreatedAt(v)
@@ -932,6 +962,12 @@ func (_u *RefreshTokenUpdateOne) sqlSave(ctx context.Context) (_node *RefreshTok
 	}
 	if _u.mutation.AuthorizationDetailsCleared() {
 		_spec.ClearField(refreshtoken.FieldAuthorizationDetails, field.TypeBytes)
+	}
+	if value, ok := _u.mutation.AuthContext(); ok {
+		_spec.SetField(refreshtoken.FieldAuthContext, field.TypeBytes, value)
+	}
+	if _u.mutation.AuthContextCleared() {
+		_spec.ClearField(refreshtoken.FieldAuthContext, field.TypeBytes)
 	}
 	if value, ok := _u.mutation.CreatedAt(); ok {
 		_spec.SetField(refreshtoken.FieldCreatedAt, field.TypeTime, value)

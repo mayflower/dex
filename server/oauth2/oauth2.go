@@ -22,7 +22,14 @@ const (
 	InvalidToken                = "invalid_token"
 	LoginRequired               = "login_required"
 	InteractionRequired         = "interaction_required"
-	ConsentRequired             = "consent_required"
+	// UnmetAuthenticationRequirements: the authentication cannot meet the
+	// request's max_age or acr_values (OpenID Connect Unmet Authentication
+	// Requirements 1.0; RFC 9470 step-up).
+	UnmetAuthenticationRequirements = "unmet_authentication_requirements"
+	// InsufficientUserAuthentication is the resource server's challenge
+	// error of RFC 9470 §3.
+	InsufficientUserAuthentication = "insufficient_user_authentication"
+	ConsentRequired                = "consent_required"
 )
 
 // Grant types supported at the token endpoint.

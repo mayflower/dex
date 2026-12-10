@@ -18,6 +18,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/dexidp/dex/server/assertion"
+	"github.com/dexidp/dex/server/authctx"
 	"github.com/dexidp/dex/server/authflow"
 	"github.com/dexidp/dex/server/cimd"
 	"github.com/dexidp/dex/server/dpop"
@@ -115,6 +116,12 @@ type Config struct {
 
 	// DefaultMFAChain is applied to clients that don't specify their own mfaChain.
 	DefaultMFAChain []string
+
+	// AuthenticationContext configures verified authentication freshness
+	// and assurance (acr_values, max_age; RFC 9470 step-up,
+	// mayflower/dex#17). Nil: no connector has evidence and no acr value is
+	// defined.
+	AuthenticationContext *authctx.Config
 
 	// IDJAG enables issuing ID-JAGs through token exchange. Nil disables it.
 	IDJAG *grants.IDJAGConfig

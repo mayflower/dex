@@ -49,6 +49,8 @@ const (
 	FieldDpopJkt = "dpop_jkt"
 	// FieldAuthorizationDetails holds the string denoting the authorization_details field in the database.
 	FieldAuthorizationDetails = "authorization_details"
+	// FieldAuthContext holds the string denoting the auth_context field in the database.
+	FieldAuthContext = "auth_context"
 	// FieldCreatedAt holds the string denoting the created_at field in the database.
 	FieldCreatedAt = "created_at"
 	// FieldLastUsed holds the string denoting the last_used field in the database.
@@ -78,6 +80,7 @@ var Columns = []string{
 	FieldResourceGrantType,
 	FieldDpopJkt,
 	FieldAuthorizationDetails,
+	FieldAuthContext,
 	FieldCreatedAt,
 	FieldLastUsed,
 }

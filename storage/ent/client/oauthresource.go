@@ -60,6 +60,34 @@ func encodeDetails(details []storage.AuthorizationDetail) []byte {
 	return b
 }
 
+// encodeAuthContext stores an authentication context as JSON, nil for none.
+func encodeAuthContext(c storage.AuthContext) []byte {
+	if c.IsZero() {
+		return nil
+	}
+	b, err := json.Marshal(c)
+	if err != nil {
+		// Strings, a bool and a time always marshal.
+		panic(err)
+	}
+	return b
+}
+
+// decodeAuthContext reads a stored authentication context. A value that
+// does not decode yields a context that asserts nothing and requires an
+// acr value no configuration defines, so a requirement is never lost and
+// nothing is vouched for.
+func decodeAuthContext(b []byte) storage.AuthContext {
+	if len(b) == 0 {
+		return storage.AuthContext{}
+	}
+	var c storage.AuthContext
+	if err := json.Unmarshal(b, &c); err != nil {
+		return storage.AuthContext{RequestedACR: []string{""}}
+	}
+	return c
+}
+
 // decodeDetails reads stored authorization details. A value that does not
 // decode yields one empty detail, which no resource contract accepts, so
 // the authorization fails instead of losing its restrictions.

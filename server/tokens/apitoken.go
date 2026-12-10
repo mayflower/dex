@@ -40,6 +40,10 @@ type APIAuthorization struct {
 	Lifetime time.Duration
 	// AuthTime is when the end user authenticated, zero when no user did.
 	AuthTime time.Time
+	// ACR and AMR are the end user's verified authentication context
+	// (mayflower/dex#17); empty when none is evidenced or no user is.
+	ACR string
+	AMR []string
 	// ExchangedFrom records, for a token obtained by token exchange, the
 	// Dex access tokens it was derived from (see ExchangeProvenance).
 	ExchangedFrom []ExchangeProvenance
@@ -105,6 +109,10 @@ type APIAccessTokenClaims struct {
 	IssuedAt int64  `json:"iat"`
 	JWTID    string `json:"jti"`
 	AuthTime int64  `json:"auth_time,omitempty"`
+	// ACR and AMR are the end user's verified authentication context
+	// class and methods (RFC 9068 §2.2.1, RFC 9470).
+	ACR string   `json:"acr,omitempty"`
+	AMR []string `json:"amr,omitempty"`
 	// ExchangedFrom is the token's exchange provenance, oldest first.
 	ExchangedFrom []ExchangeProvenance `json:"exchanged_from,omitempty"`
 	// Assertion is the issuer partition of the external assertion the token
@@ -192,6 +200,7 @@ func (i *Issuer) SignAPIAccessToken(ctx context.Context, a APIAuthorization) (st
 	if !a.AuthTime.IsZero() {
 		claims.AuthTime = a.AuthTime.Unix()
 	}
+	claims.ACR, claims.AMR = a.ACR, a.AMR
 	payload, err := json.Marshal(claims)
 	if err != nil {
 		return "", APIAccessTokenClaims{}, fmt.Errorf("marshal API access token: %w", err)

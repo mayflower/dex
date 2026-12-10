@@ -21,6 +21,13 @@ type Authorization struct {
 	AuthTime      time.Time
 	ConnectorData []byte
 
+	// ACR and AMR are the verified authentication context class and
+	// methods (mayflower/dex#17), emitted as the acr and amr claims; empty
+	// when nothing is evidenced. A refresh token created from this
+	// authorization keeps them with AuthTime.
+	ACR string
+	AMR []string
+
 	// SessionID is the browser session this authorization belongs to, emitted as
 	// the "sid" claim. Only the flows that actually pass through a browser set it.
 	// Resolving it from the user's identity instead would attach whatever session
@@ -118,3 +125,9 @@ func (r Response) Write(w http.ResponseWriter) error {
 // AuthCodeLifetime is how long an authorization code is valid. A code's
 // issue time is its expiry minus this lifetime.
 const AuthCodeLifetime = 30 * time.Minute
+
+// RefreshContext is the authentication context a refresh token keeps for
+// the authorization: refreshes reissue it instead of a later login time.
+func RefreshContext(auth Authorization) storage.AuthContext {
+	return storage.AuthContext{ACR: auth.ACR, AMR: auth.AMR, AuthTime: auth.AuthTime}
+}

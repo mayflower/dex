@@ -99,7 +99,7 @@ func (h *Handler) handleConnectorCallback(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	authReq, err = h.finalizeLogin(ctx, identity, authReq, conn.Connector)
+	authReq, err = h.finalizeLogin(ctx, identity, authReq, conn.Connector, false)
 	if err != nil {
 		h.Logger.ErrorContext(r.Context(), "failed to finalize login", "err", err)
 		h.renderError(r, w, http.StatusInternalServerError, "Login error.")

@@ -120,6 +120,13 @@ type Introspection struct {
 	// that may see the token sees no other resource's details.
 	AuthorizationDetails []storage.AuthorizationDetail `json:"authorization_details,omitempty"`
 
+	// AuthTime, ACR and AMR are the end user's verified authentication
+	// context (RFC 9470 §6.2): when and how the user authenticated, as Dex
+	// established it. Absent when no user did or nothing is evidenced.
+	AuthTime int64    `json:"auth_time,omitempty"`
+	ACR      string   `json:"acr,omitempty"`
+	AMR      []string `json:"amr,omitempty"`
+
 	// resource is the governed resource of a resource-bound access token,
 	// empty for other tokens. Visibility reads it; it is not serialized
 	// separately because the audience already carries it.
@@ -352,8 +359,15 @@ func (h *Handler) introspectRefreshToken(ctx context.Context, token string) (*In
 		scope = strings.Join(refresh.Scopes, " ")
 	}
 
+	var authTime int64
+	if t := refresh.AuthContext.AuthTime; !t.IsZero() {
+		authTime = t.Unix()
+	}
 	return &Introspection{
 		Active:       true,
+		AuthTime:     authTime,
+		ACR:          refresh.AuthContext.ACR,
+		AMR:          refresh.AuthContext.AMR,
 		ClientID:     refresh.ClientID,
 		Resource:     refresh.Resource,
 		Confirmation: tokens.ConfirmationFor(refresh.DPoPJKT),
@@ -405,7 +419,7 @@ func (h *Handler) sessionAlive(ctx context.Context, client storage.Client, subje
 // returns ok=false for any other token, which takes the legacy path. The
 // client is read from client_id, never inferred from the resource audience.
 func (h *Handler) introspectAPIAccessToken(ctx context.Context, token string) (*Introspection, bool, error) {
-	v := &tokens.APIAccessTokenValidator{Issuer: h.Issuer, Keys: &signer.KeySet{Signer: h.Signer, AcceptAccessTokens: true}}
+	v := &tokens.APIAccessTokenValidator{Issuer: h.Issuer, Keys: &signer.KeySet{Signer: h.Signer, AcceptAccessTokens: true}, Now: h.now}
 	claims, err := v.Validate(ctx, token, "")
 	if errors.Is(err, tokens.ErrNotAPIAccessToken) {
 		return nil, false, nil
@@ -486,6 +500,9 @@ func (h *Handler) introspectAPIAccessToken(ctx context.Context, token string) (*
 		Confirmation: claims.Confirmation,
 
 		AuthorizationDetails: claims.AuthorizationDetails,
+		AuthTime:             claims.AuthTime,
+		ACR:                  claims.ACR,
+		AMR:                  claims.AMR,
 		Assertion:            claims.Assertion,
 		Actor:                claims.Actor,
 		resource:             claims.Audience,
@@ -505,6 +522,9 @@ func (h *Handler) introspectAccessToken(ctx context.Context, token string) (*Int
 	var claims IntrospectionExtra
 	var bound struct {
 		Confirmation *tokens.Confirmation `json:"cnf"`
+		AuthTime     int64                `json:"auth_time"`
+		ACR          string               `json:"acr"`
+		AMR          []string             `json:"amr"`
 	}
 	if err := idToken.Claims(&claims); err != nil {
 		h.Logger.ErrorContext(ctx, "error while fetching token claims", "err", err.Error())
@@ -559,6 +579,9 @@ func (h *Handler) introspectAccessToken(ctx context.Context, token string) (*Int
 		TokenType:    tokens.TokenTypeFor(jktOf(bound.Confirmation)),
 		TokenUse:     "access_token",
 		Confirmation: bound.Confirmation,
+		AuthTime:     bound.AuthTime,
+		ACR:          bound.ACR,
+		AMR:          bound.AMR,
 	}, nil
 }
 

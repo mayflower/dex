@@ -229,6 +229,10 @@ func (g *idJAG) Authorize(ctx context.Context, req *Request, client storage.Clie
 		Audience: audience,
 		ClientID: client.ID,
 		AuthTime: subject.authTime,
+		// The subject's verified context here; the recipient decides
+		// whether it trusts this IdP's values (Dex drops them).
+		ACR: subject.acr,
+		AMR: subject.amr,
 	}
 	// The Resource AS may use email to resolve or provision the user, so only a
 	// verified one is passed on.
@@ -337,6 +341,8 @@ type idJAGSubject struct {
 	// token's iat, or a refresh token's original grant.
 	issuedAt                time.Time
 	authTime                int64
+	acr                     string
+	amr                     []string
 	email                   string
 	emailVerified           bool
 	name, preferredUsername string
@@ -376,6 +382,8 @@ func (g *idJAG) subject(ctx context.Context, req *Request, client storage.Client
 		EmailVerified     bool                 `json:"email_verified"`
 		SessionID         string               `json:"sid"`
 		AuthTime          int64                `json:"auth_time"`
+		ACR               string               `json:"acr"`
+		AMR               []string             `json:"amr"`
 		Name              string               `json:"name"`
 		PreferredUsername string               `json:"preferred_username"`
 		Groups            []string             `json:"groups"`
@@ -394,7 +402,7 @@ func (g *idJAG) subject(ctx context.Context, req *Request, client storage.Client
 	}
 	return &idJAGSubject{
 		sub: idToken.Subject, userID: subject.UserId, connectorID: subject.ConnId,
-		issuedAt: idToken.IssuedAt, authTime: c.AuthTime,
+		issuedAt: idToken.IssuedAt, authTime: c.AuthTime, acr: c.ACR, amr: c.AMR,
 		email: c.Email, emailVerified: c.EmailVerified,
 		name: c.Name, preferredUsername: c.PreferredUsername, groups: c.Groups,
 		dpopJKT: jktOf(c.Confirmation),
@@ -474,8 +482,8 @@ func (g *idJAG) refreshSubject(ctx context.Context, req *Request, client storage
 		sub: sub, userID: rt.Claims.UserID, connectorID: rt.ConnectorID, issuedAt: rt.CreatedAt,
 		email: email, emailVerified: emailVerified, dpopJKT: rt.DPoPJKT,
 	}
-	if !ui.LastLogin.IsZero() {
-		s.authTime = ui.LastLogin.Unix()
+	if authTime, acr, amr := refreshAuthContext(*rt, &ui); !authTime.IsZero() {
+		s.authTime, s.acr, s.amr = authTime.Unix(), acr, amr
 	}
 	if slices.Contains(rt.Scopes, tokens.ScopeProfile) {
 		s.name, s.preferredUsername = attrs.Username, attrs.PreferredUsername

@@ -27,6 +27,7 @@ func (h *Handler) auditLoginFailure(ctx context.Context, authReq storage.AuthReq
 		Reason:          reason,
 		Client:          identifiedClient(authReq),
 		RequestedScopes: authReq.Scopes,
+		RequestedACR:    authReq.AuthContext.RequestedACR,
 	})
 }
 

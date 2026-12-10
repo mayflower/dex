@@ -186,6 +186,8 @@ func (g *tokenExchange) delegate(ctx context.Context, req *Request, client stora
 		Scopes:        target.Scopes,
 		Lifetime:      lifetime,
 		AuthTime:      subject.authTime,
+		ACR:           subject.acr,
+		AMR:           subject.amr,
 		ExchangedFrom: subject.provenance,
 		Assertion:     subject.assertion,
 		Actor:         &act,

@@ -465,6 +465,10 @@ func runServe(options serveOptions) error {
 		return err
 	}
 	logger.Info("config DPoP", "enabled", !c.OAuth2.DPoP.Disabled, "require_nonce", c.OAuth2.DPoP.RequireNonce)
+	if c.AuthenticationContext != nil {
+		serverConfig.AuthenticationContext = c.AuthenticationContext
+		logger.Info("config authentication context", "acr_values", c.AuthenticationContext.ACRValues)
+	}
 	if c.AssertionTrust != nil {
 		serverConfig.AssertionTrust = c.AssertionTrust
 		logger.Info("config assertion trust", "issuers", len(c.AssertionTrust.Issuers))

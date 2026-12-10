@@ -54,6 +54,8 @@ type RefreshToken struct {
 	DpopJkt string `json:"dpop_jkt,omitempty"`
 	// AuthorizationDetails holds the value of the "authorization_details" field.
 	AuthorizationDetails []byte `json:"authorization_details,omitempty"`
+	// AuthContext holds the value of the "auth_context" field.
+	AuthContext []byte `json:"auth_context,omitempty"`
 	// CreatedAt holds the value of the "created_at" field.
 	CreatedAt time.Time `json:"created_at,omitempty"`
 	// LastUsed holds the value of the "last_used" field.
@@ -66,7 +68,7 @@ func (*RefreshToken) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case refreshtoken.FieldScopes, refreshtoken.FieldClaimsGroups, refreshtoken.FieldConnectorData, refreshtoken.FieldAuthorizationDetails:
+		case refreshtoken.FieldScopes, refreshtoken.FieldClaimsGroups, refreshtoken.FieldConnectorData, refreshtoken.FieldAuthorizationDetails, refreshtoken.FieldAuthContext:
 			values[i] = new([]byte)
 		case refreshtoken.FieldClaimsEmailVerified:
 			values[i] = new(sql.NullBool)
@@ -207,6 +209,12 @@ func (_m *RefreshToken) assignValues(columns []string, values []any) error {
 			} else if value != nil {
 				_m.AuthorizationDetails = *value
 			}
+		case refreshtoken.FieldAuthContext:
+			if value, ok := values[i].(*[]byte); !ok {
+				return fmt.Errorf("unexpected type %T for field auth_context", values[i])
+			} else if value != nil {
+				_m.AuthContext = *value
+			}
 		case refreshtoken.FieldCreatedAt:
 			if value, ok := values[i].(*sql.NullTime); !ok {
 				return fmt.Errorf("unexpected type %T for field created_at", values[i])
@@ -310,6 +318,9 @@ func (_m *RefreshToken) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("authorization_details=")
 	builder.WriteString(fmt.Sprintf("%v", _m.AuthorizationDetails))
+	builder.WriteString(", ")
+	builder.WriteString("auth_context=")
+	builder.WriteString(fmt.Sprintf("%v", _m.AuthContext))
 	builder.WriteString(", ")
 	builder.WriteString("created_at=")
 	builder.WriteString(_m.CreatedAt.Format(time.ANSIC))

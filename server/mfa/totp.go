@@ -157,6 +157,17 @@ func (h *Handler) handleTOTPVerify(w http.ResponseWriter, r *http.Request, ctx c
 			}
 		}
 
+		if !secret.Confirmed {
+			// An enrollment proves only the first factor: this request
+			// gets no MFA authentication context, whatever happens next
+			// in it (a concurrent confirmation included).
+			if err := h.markEnrolling(ctx, authReq.ID); err != nil {
+				h.Logger.ErrorContext(ctx, "failed to update auth request", "err", err)
+				h.renderError(r, w, http.StatusInternalServerError, "Internal server error.")
+				return
+			}
+		}
+
 		h.renderTOTPPage(secret, false, totpProvider.issuer, authReq.ConnectorID, w, r)
 
 	case http.MethodPost:
@@ -190,6 +201,7 @@ func (h *Handler) handleTOTPVerify(w http.ResponseWriter, r *http.Request, ctx c
 		// requests with the same code cannot both succeed. This burn commits
 		// before CompleteStep marks the challenge passed, so a code can never
 		// pass the challenge without its counter being recorded first.
+		var enrolled bool
 		if err := h.Storage.UpdateUserIdentity(ctx, authReq.Claims.UserID, authReq.ConnectorID, func(old storage.UserIdentity) (storage.UserIdentity, error) {
 			sec := old.MFASecrets[authenticatorID]
 			if sec == nil {
@@ -198,6 +210,9 @@ func (h *Handler) handleTOTPVerify(w http.ResponseWriter, r *http.Request, ctx c
 			if sec.LastUsedCounter >= counter {
 				return old, errTOTPReplay
 			}
+			// Whether this code confirms an enrollment, read atomically
+			// with the confirmation (see CompleteStep).
+			enrolled = !sec.Confirmed
 			sec.Confirmed = true
 			sec.LastUsedCounter = counter
 			return old, nil
@@ -211,7 +226,7 @@ func (h *Handler) handleTOTPVerify(w http.ResponseWriter, r *http.Request, ctx c
 			return
 		}
 
-		redirectURL, err := h.CompleteStep(ctx, authReq, authenticatorID)
+		redirectURL, err := h.CompleteStep(ctx, authReq, authenticatorID, enrolled)
 		if err != nil {
 			h.Logger.ErrorContext(ctx, "failed to complete MFA step", "err", err)
 			h.renderError(r, w, http.StatusInternalServerError, "Internal server error.")

@@ -2,12 +2,15 @@ package mfa
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"net/url"
+	"slices"
 	"time"
 
+	"github.com/dexidp/dex/server/authctx"
 	"github.com/dexidp/dex/server/clientlookup"
 	"github.com/dexidp/dex/server/connectors"
 	"github.com/dexidp/dex/server/internal"
@@ -48,6 +51,9 @@ type Handler struct {
 	// Clients is the shared client lookup; nil resolves registered clients
 	// only. A metadata-document client has no MFA chain of its own.
 	Clients *clientlookup.Lookup
+	// AuthContext maps completed MFA to an acr and supplies the step-up
+	// chain (mayflower/dex#17). Nil establishes nothing.
+	AuthContext *authctx.Policy
 }
 
 // renderError renders a user-facing HTML error page.
@@ -103,7 +109,8 @@ func (h *Handler) validateMFARequest(w http.ResponseWriter, r *http.Request) (*m
 	}, true
 }
 
-func (h *Handler) chainForClient(ctx context.Context, clientID, connectorID string) ([]string, error) {
+func (h *Handler) chainForClient(ctx context.Context, authReq storage.AuthRequest) ([]string, error) {
+	clientID, connectorID := authReq.ClientID, authReq.ConnectorID
 	if len(h.MFAProviders) == 0 {
 		return nil, nil
 	}
@@ -130,14 +137,30 @@ func (h *Handler) chainForClient(ctx context.Context, clientID, connectorID stri
 		return nil, err
 	}
 
-	var chain []string
-	for _, authID := range source {
-		provider, ok := h.MFAProviders[authID]
-		if ok && provider.EnabledForConnectorType(connectorType) {
-			chain = append(chain, authID)
+	applicable := func(source []string) []string {
+		var chain []string
+		for _, authID := range source {
+			provider, ok := h.MFAProviders[authID]
+			if ok && provider.EnabledForConnectorType(connectorType) {
+				chain = append(chain, authID)
+			}
 		}
+		return chain
+	}
+	chain := applicable(source)
+	if len(chain) == 0 && h.stepUp(authReq) {
+		// A step-up to the MFA acr runs the configured step-up chain when
+		// the client's own chain has nothing for this connector.
+		chain = applicable(h.AuthContext.MFAChain())
 	}
 	return chain, nil
+}
+
+// stepUp reports whether the request asks for the acr Dex's MFA
+// establishes.
+func (h *Handler) stepUp(authReq storage.AuthRequest) bool {
+	acr := h.AuthContext.MFAACR()
+	return acr != "" && slices.Contains(authReq.AuthContext.RequestedACR, acr)
 }
 
 // getConnectorType returns the type of the connector with the given ID.
@@ -161,10 +184,18 @@ func (h *Handler) mfaPagePath(authenticatorID string) string {
 // CompleteStep checks for the next authenticator in the MFA chain and either
 // returns the URL for the next factor or marks MFA validated and returns the
 // consent URL — the next step in the chain.
-func (h *Handler) CompleteStep(ctx context.Context, authReq storage.AuthRequest, authenticatorID string) (string, error) {
-	mfaChain, err := h.chainForClient(ctx, authReq.ClientID, authReq.ConnectorID)
+//
+// enrolled reports that the factor was enrolled in this request rather than
+// proven: such a run establishes no MFA acr (see storage.AuthContext).
+func (h *Handler) CompleteStep(ctx context.Context, authReq storage.AuthRequest, authenticatorID string, enrolled bool) (string, error) {
+	mfaChain, err := h.chainForClient(ctx, authReq)
 	if err != nil {
 		return "", fmt.Errorf("get MFA chain: %w", err)
+	}
+	if enrolled && !authReq.AuthContext.MFAEnrolled {
+		if err := h.markEnrolling(ctx, authReq.ID); err != nil {
+			return "", fmt.Errorf("update auth request: %w", err)
+		}
 	}
 
 	// Find the next authenticator in the chain after the current one.
@@ -180,8 +211,18 @@ func (h *Handler) CompleteStep(ctx context.Context, authReq storage.AuthRequest,
 		return h.buildRedirectURL(authReq, nextAuthenticator), nil
 	}
 
-	// All authenticators completed — mark as validated.
-	if err := h.markValidated(ctx, authReq.ID); err != nil {
+	// All authenticators completed — mark as validated, with the MFA
+	// context when every factor was proven with a credential enrolled
+	// before this request.
+	var methods []string
+	for _, id := range mfaChain {
+		if p, ok := h.MFAProviders[id]; ok {
+			if m := authctx.MFAMethod(p.Type()); m != "" && !slices.Contains(methods, m) {
+				methods = append(methods, m)
+			}
+		}
+	}
+	if err := h.markValidated(ctx, authReq, methods); err != nil {
 		return "", fmt.Errorf("update auth request: %w", err)
 	}
 
@@ -190,9 +231,39 @@ func (h *Handler) CompleteStep(ctx context.Context, authReq storage.AuthRequest,
 
 // markValidated records that the auth request has satisfied MFA, so the /auth
 // dispatcher stops routing it back to the MFA entry.
-func (h *Handler) markValidated(ctx context.Context, authReqID string) error {
-	return h.Storage.UpdateAuthRequest(ctx, authReqID, func(old storage.AuthRequest) (storage.AuthRequest, error) {
+//
+// methods are the amr values of the factors that ran; none when no factor
+// applied. MFA that ran with only proven factors establishes the configured
+// MFA acr and is an authentication event now.
+func (h *Handler) markValidated(ctx context.Context, verified storage.AuthRequest, methods []string) error {
+	return h.Storage.UpdateAuthRequest(ctx, verified.ID, func(old storage.AuthRequest) (storage.AuthRequest, error) {
+		// The factor was verified for this user; a different login on
+		// the request since then gets nothing from it.
+		if !old.LoggedIn || old.Claims.UserID != verified.Claims.UserID || old.ConnectorID != verified.ConnectorID {
+			return old, errors.New("auth request identity changed during MFA")
+		}
 		old.MFAValidated = true
+		if len(methods) == 0 || old.AuthContext.MFAEnrolled || h.AuthContext.MFAACR() == "" {
+			return old, nil
+		}
+		// MFA a client requires anyway leaves a context that already met
+		// the request's acr_values as it is: its acr and its time. Otherwise
+		// the MFA is the authentication, now.
+		reqs := authctx.RequirementsOf(old)
+		if len(reqs.ACR) > 0 && h.AuthContext.Check(reqs, old.AuthContext, false, true) == authctx.Met {
+			return old, nil
+		}
+		old.AuthContext = h.AuthContext.AfterMFA(old.AuthContext, methods)
+		old.AuthTime = h.Now()
+		return old, nil
+	})
+}
+
+// markEnrolling records that a factor is being enrolled in the request: it
+// establishes no MFA authentication context (see storage.AuthContext).
+func (h *Handler) markEnrolling(ctx context.Context, authReqID string) error {
+	return h.Storage.UpdateAuthRequest(ctx, authReqID, func(old storage.AuthRequest) (storage.AuthRequest, error) {
+		old.AuthContext.MFAEnrolled = true
 		return old, nil
 	})
 }
@@ -226,7 +297,7 @@ func (h *Handler) handleMFA(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	chain, err := h.chainForClient(ctx, authReq.ClientID, authReq.ConnectorID)
+	chain, err := h.chainForClient(ctx, authReq)
 	if err != nil {
 		h.Logger.ErrorContext(ctx, "failed to determine MFA chain", "err", err)
 		h.renderError(r, w, http.StatusInternalServerError, "Database error.")
@@ -235,7 +306,7 @@ func (h *Handler) handleMFA(w http.ResponseWriter, r *http.Request) {
 	if len(chain) == 0 {
 		// Nothing in the requested chain applies to this connector — record MFA as
 		// satisfied so the dispatcher stops routing back here, and continue.
-		if err := h.markValidated(ctx, authReq.ID); err != nil {
+		if err := h.markValidated(ctx, authReq, nil); err != nil {
 			h.Logger.ErrorContext(ctx, "failed to mark MFA validated", "err", err)
 			h.renderError(r, w, http.StatusInternalServerError, "Database error.")
 			return

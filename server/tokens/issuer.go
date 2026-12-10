@@ -146,6 +146,7 @@ func (i *Issuer) signToken(ctx context.Context, auth Authorization, accessToken,
 	if !auth.AuthTime.IsZero() {
 		tok.AuthTime = auth.AuthTime.Unix()
 	}
+	tok.ACR, tok.AMR = auth.ACR, auth.AMR
 
 	tok.SessionID = auth.SessionID
 

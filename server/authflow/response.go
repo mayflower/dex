@@ -101,6 +101,8 @@ func (h *Handler) writeResponse(w http.ResponseWriter, r *http.Request, authReq 
 		Resource:      authReq.Resource,
 
 		GrantedDetailTypes: storage.DetailTypes(authReq.AuthorizationDetails),
+		RequestedACR:       authReq.AuthContext.RequestedACR,
+		ACR:                authReq.AuthContext.ACR,
 	})
 
 	// "state" is returned only if the client sent one (RFC 6749 sections
@@ -227,6 +229,7 @@ func (h *Handler) issueCode(ctx context.Context, w http.ResponseWriter, r *http.
 		ConnectorData:        authReq.ConnectorData,
 		PKCE:                 authReq.PKCE,
 		AuthTime:             authReq.AuthTime,
+		AuthContext:          authReq.AuthContext.Established(),
 	}
 	// What is issued to a metadata client is recorded in shared storage, so
 	// that any replica can revoke it if the client's document later names
@@ -269,6 +272,8 @@ func (h *Handler) issueAccessToken(ctx context.Context, w http.ResponseWriter, r
 		ConnectorID: authReq.ConnectorID,
 		Nonce:       authReq.Nonce,
 		AuthTime:    authReq.AuthTime,
+		ACR:         authReq.AuthContext.ACR,
+		AMR:         authReq.AuthContext.AMR,
 		SessionID:   resp.sessionID,
 	})
 	if err != nil {
@@ -294,6 +299,8 @@ func (h *Handler) issueIDToken(ctx context.Context, w http.ResponseWriter, r *ht
 		ConnectorID: authReq.ConnectorID,
 		Nonce:       authReq.Nonce,
 		AuthTime:    authReq.AuthTime,
+		ACR:         authReq.AuthContext.ACR,
+		AMR:         authReq.AuthContext.AMR,
 		SessionID:   resp.sessionID,
 	}, resp.accessToken, resp.code.ID)
 	if err != nil {

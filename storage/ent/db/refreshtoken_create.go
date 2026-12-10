@@ -184,6 +184,12 @@ func (_c *RefreshTokenCreate) SetAuthorizationDetails(v []byte) *RefreshTokenCre
 	return _c
 }
 
+// SetAuthContext sets the "auth_context" field.
+func (_c *RefreshTokenCreate) SetAuthContext(v []byte) *RefreshTokenCreate {
+	_c.mutation.SetAuthContext(v)
+	return _c
+}
+
 // SetCreatedAt sets the "created_at" field.
 func (_c *RefreshTokenCreate) SetCreatedAt(v time.Time) *RefreshTokenCreate {
 	_c.mutation.SetCreatedAt(v)
@@ -467,6 +473,10 @@ func (_c *RefreshTokenCreate) createSpec() (*RefreshToken, *sqlgraph.CreateSpec)
 	if value, ok := _c.mutation.AuthorizationDetails(); ok {
 		_spec.SetField(refreshtoken.FieldAuthorizationDetails, field.TypeBytes, value)
 		_node.AuthorizationDetails = value
+	}
+	if value, ok := _c.mutation.AuthContext(); ok {
+		_spec.SetField(refreshtoken.FieldAuthContext, field.TypeBytes, value)
+		_node.AuthContext = value
 	}
 	if value, ok := _c.mutation.CreatedAt(); ok {
 		_spec.SetField(refreshtoken.FieldCreatedAt, field.TypeTime, value)

@@ -14,6 +14,8 @@ import (
 	"github.com/gorilla/mux"
 
 	"github.com/dexidp/dex/connector"
+	"github.com/dexidp/dex/server/audit"
+	"github.com/dexidp/dex/server/authctx"
 	"github.com/dexidp/dex/server/connectors"
 	"github.com/dexidp/dex/server/oauth2"
 	"github.com/dexidp/dex/server/tokens"
@@ -85,6 +87,19 @@ func (h *Handler) handleConnectorLogin(w http.ResponseWriter, r *http.Request) {
 
 	authReq.ConnectorID = connID
 
+	// A connector that cannot meet the request's authentication
+	// requirements fails now, with a protocol error, instead of after a
+	// login that could never suffice (RFC 9470 step-up).
+	if reqs := authctx.RequirementsOf(*authReq); h.AuthContext.Strict(*authReq) && reqs.Any() {
+		_, password := conn.Connector.(connector.PasswordConnector)
+		if !h.AuthContext.Capable(connID, password, h.stepUpMFA(ctx, *authReq), reqs) {
+			h.Logger.InfoContext(ctx, "connector cannot meet the authentication requirements", "connector_id", connID, "client_id", authReq.ClientID)
+			h.auditLoginFailure(ctx, *authReq, audit.ReasonUnmetAuthentication)
+			h.redirectWithError(w, r, authReq, oauth2.UnmetAuthenticationRequirements, "The selected login method cannot meet the authentication requirements.")
+			return
+		}
+	}
+
 	// Actually create the auth request
 	authReq.Expiry = h.Now().Add(h.AuthRequestsValidFor)
 	if err := h.Storage.CreateAuthRequest(ctx, *authReq); err != nil {
@@ -138,6 +153,11 @@ func (h *Handler) handleConnectorLogin(w http.ResponseWriter, r *http.Request) {
 	}
 
 	scopes := tokens.ParseScopes(authReq.Scopes)
+	if h.AuthContext.Strict(*authReq) {
+		// An upstream connector forwards max_age and the mapped acr_values;
+		// what comes back is verified in finalizeLogin and the dispatcher.
+		scopes.Authentication = h.AuthContext.Upstream(connID, authctx.RequirementsOf(*authReq))
+	}
 
 	// Work out where the "Select another login method" link should go.
 	// Include prompt=select_account so that handleAuthorization skips

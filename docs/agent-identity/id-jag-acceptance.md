@@ -205,6 +205,7 @@ An RFC 9068 access token for the resource:
 | `client_id` | the authenticated client |
 | `scope` | the granted scopes |
 | `auth_time` | from the ID-JAG |
+| `acr`, `amr` | never: they are the issuing IdP's values, which Dex does not map ([step-up.md](step-up.md)) |
 | `assertion` | `{"iss": …, "tenant": …}`: the verified issuer partition |
 | `cnf` | `{"jkt": …}` when the request carried a DPoP proof ([id-jag-dpop.md](id-jag-dpop.md)) |
 | `authorization_details` | the enforced details ([below](#authorization-details)) |

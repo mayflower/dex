@@ -104,6 +104,9 @@ func (AuthRequest) Fields() []ent.Field {
 		// none.
 		field.Bytes("authorization_details").
 			Optional(),
+		// JSON-encoded storage.AuthContext; empty for none.
+		field.Bytes("auth_context").
+			Optional(),
 	}
 }
 

@@ -466,6 +466,20 @@ func (h *Handler) parseAuthorizationRequest(r *http.Request) (*storage.AuthReque
 		maxAge = v
 	}
 
+	// acr_values (OIDC Core 3.1.2.1). In the strict profile (resource
+	// requests, or a deployment with authenticationContext) they are a
+	// requirement: an unknown value cannot be met. Otherwise they stay
+	// voluntary, as before.
+	var authContext storage.AuthContext
+	strict := h.AuthContext.Strict(storage.AuthRequest{Resource: resource})
+	if strict && q.Has("acr_values") {
+		acr, err := h.AuthContext.ParseACRValues(q.Get("acr_values"))
+		if err != nil {
+			return nil, "", newredirectedAuthErr(oauth2.UnmetAuthenticationRequirements, "%s.", err.Error())
+		}
+		authContext.RequestedACR = acr
+	}
+
 	// OIDC prompt=consent implies force approval.
 	forceApproval := q.Get("approval_prompt") == "force" || prompt.Consent()
 
@@ -477,6 +491,10 @@ func (h *Handler) parseAuthorizationRequest(r *http.Request) (*storage.AuthReque
 			return nil, "", newredirectedAuthErr(oauth2.InvalidRequest, "Invalid id_token_hint.")
 		}
 		idTokenHintSubject = idToken.Subject
+		if strict && (maxAge >= 0 || len(authContext.RequestedACR) > 0) {
+			// A step-up for one user: nobody else may complete it.
+			authContext.RequiredSubject = idToken.Subject
+		}
 	}
 
 	return &storage.AuthRequest{
@@ -493,6 +511,7 @@ func (h *Handler) parseAuthorizationRequest(r *http.Request) (*storage.AuthReque
 		Resource:             resource,
 		DPoPJKT:              dpopJKT,
 		AuthorizationDetails: details,
+		AuthContext:          authContext,
 		ClientSource:         clientlookup.Binding(resolved.Provenance, resolved.Public),
 		ConnectorID:          connectorID,
 		PKCE: storage.PKCE{

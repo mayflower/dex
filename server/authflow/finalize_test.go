@@ -49,7 +49,7 @@ func TestFinalizeLoginBlockedAccount(t *testing.T) {
 	}))
 
 	// Blocked: finalizeLogin must reject without marking the request logged in.
-	_, err := server.finalizeLogin(ctx, ident, authReq, nil)
+	_, err := server.finalizeLogin(ctx, ident, authReq, nil, false)
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "locked")
 
@@ -62,7 +62,7 @@ func TestFinalizeLoginBlockedAccount(t *testing.T) {
 		u.BlockedUntil = time.Time{}
 		return u, nil
 	}))
-	_, err = server.finalizeLogin(ctx, ident, authReq, nil)
+	_, err = server.finalizeLogin(ctx, ident, authReq, nil, false)
 	require.NoError(t, err)
 }
 
@@ -87,7 +87,7 @@ func TestFinalizeLoginLogsClientID(t *testing.T) {
 	require.NoError(t, server.Storage.CreateAuthRequest(ctx, authReq))
 
 	ident := connector.Identity{UserID: "user-1", Email: "user@example.com"}
-	_, err := server.finalizeLogin(ctx, ident, authReq, nil)
+	_, err := server.finalizeLogin(ctx, ident, authReq, nil, false)
 	require.NoError(t, err)
 
 	var logged bool
@@ -149,4 +149,25 @@ func TestSessionAuthRequestConnectorData(t *testing.T) {
 		got := server.sessionAuthRequest(ctx, storage.AuthRequest{ID: "req", ConnectorData: []byte("fail")}, statefulLogoutConnector{})
 		require.Nil(t, got.ConnectorData)
 	})
+}
+
+// TestFinalizeLoginOnce: a second login on an authorization request is
+// refused; it would inherit the first login's MFA and consent state.
+func TestFinalizeLoginOnce(t *testing.T) {
+	httpServer, server := newTestHandler(t, nil)
+	defer httpServer.Close()
+	ctx := t.Context()
+	authReq := storage.AuthRequest{ID: "once-req", ClientID: "example-app", Expiry: time.Now().Add(time.Hour), ConnectorID: "mock"}
+	require.NoError(t, server.Storage.CreateAuthRequest(ctx, authReq))
+	_, err := server.finalizeLogin(ctx, connector.Identity{UserID: "user-a"}, authReq, nil, false)
+	require.NoError(t, err)
+	require.NoError(t, server.Storage.UpdateAuthRequest(ctx, authReq.ID, func(a storage.AuthRequest) (storage.AuthRequest, error) {
+		a.MFAValidated = true
+		return a, nil
+	}))
+	_, err = server.finalizeLogin(ctx, connector.Identity{UserID: "user-b"}, authReq, nil, false)
+	require.ErrorIs(t, err, errAlreadyLoggedIn)
+	got, err := server.Storage.GetAuthRequest(ctx, authReq.ID)
+	require.NoError(t, err)
+	require.Equal(t, "user-a", got.Claims.UserID)
 }

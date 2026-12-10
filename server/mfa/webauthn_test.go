@@ -216,3 +216,42 @@ func TestBuildWebAuthnUser(t *testing.T) {
 	user3 := buildWebAuthnUser(identity, "unknown")
 	require.Empty(t, user3.WebAuthnCredentials())
 }
+
+// TestWebAuthnRegistrationFirstUseOnly: registration is first-use enrollment.
+// Someone holding only the first factor cannot add a key next to the user's
+// own, and an enrollment marks the request as establishing no MFA context.
+func TestWebAuthnRegistrationFirstUseOnly(t *testing.T) {
+	provider, err := NewWebAuthnProvider("Test", "", nil, "", "", "http://localhost", nil)
+	require.NoError(t, err)
+	_, router, store := newTestHandler(t, map[string]Provider{"webauthn-1": provider}, []string{"webauthn-1"})
+	ctx := t.Context()
+
+	for name, creds := range map[string][]storage.WebAuthnCredential{
+		"user with a key": {{CredentialID: []byte("existing"), CreatedAt: time.Now()}},
+		"user without":    nil,
+	} {
+		t.Run(name, func(t *testing.T) {
+			authReq := storage.AuthRequest{
+				ID: storage.NewID(), ClientID: "example-app", Expiry: time.Now().Add(time.Hour), HMACKey: randomHMACKey(t),
+				LoggedIn: true, Claims: storage.Claims{UserID: "user-" + name, Email: "user@example.com"}, ConnectorID: "mock",
+			}
+			require.NoError(t, store.CreateAuthRequest(ctx, authReq))
+			require.NoError(t, store.CreateUserIdentity(ctx, storage.UserIdentity{
+				UserID: authReq.Claims.UserID, ConnectorID: "mock", Claims: authReq.Claims, Consents: map[string][]string{},
+				WebAuthnCredentials: map[string][]storage.WebAuthnCredential{"webauthn-1": creds}, CreatedAt: time.Now(), LastLogin: time.Now(),
+			}))
+			mac := internal.SignStep(authReq, internal.Authenticator("webauthn-1"))
+			rr := httptest.NewRecorder()
+			router.ServeHTTP(rr, httptest.NewRequest(http.MethodPost, "/mfa/webauthn/register/begin?req="+authReq.ID+"&hmac="+mac+"&authenticator=webauthn-1", nil))
+			got, err := store.GetAuthRequest(ctx, authReq.ID)
+			require.NoError(t, err)
+			if creds != nil {
+				require.Equal(t, http.StatusForbidden, rr.Code)
+				require.False(t, got.AuthContext.MFAEnrolled)
+				return
+			}
+			require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+			require.True(t, got.AuthContext.MFAEnrolled, "an enrollment establishes no MFA context")
+		})
+	}
+}

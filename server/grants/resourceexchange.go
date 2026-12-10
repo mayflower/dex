@@ -62,7 +62,12 @@ type exchangeSubject struct {
 	// notAfter is when the subject token expires; the issued token does not
 	// outlive it.
 	notAfter time.Time
+	// authTime, acr and amr are the subject token's authentication
+	// context, kept by the exchange (mayflower/dex#17): an exchange is not
+	// an authentication.
 	authTime time.Time
+	acr      string
+	amr      []string
 	// provenance is recorded in the issued token: the Dex access tokens it
 	// derives from, which must stay active for it to stay active.
 	provenance []tokens.ExchangeProvenance
@@ -203,6 +208,8 @@ func (g *tokenExchange) exchangeResource(ctx context.Context, req *Request, clie
 		Scopes:        target.Scopes,
 		Lifetime:      lifetime,
 		AuthTime:      subject.authTime,
+		ACR:           subject.acr,
+		AMR:           subject.amr,
 		ExchangedFrom: subject.provenance,
 		Assertion:     subject.assertion,
 
@@ -317,7 +324,7 @@ func (g *tokenExchange) accessTokenAuthority(ctx context.Context, req *Request, 
 	}
 	return &exchangeSubject{
 		userID: userID, connectorID: connID, subject: claims.Subject,
-		ceiling: ceiling, notAfter: time.Unix(claims.Expiry, 0), authTime: authTime,
+		ceiling: ceiling, notAfter: time.Unix(claims.Expiry, 0), authTime: authTime, acr: claims.ACR, amr: claims.AMR,
 		provenance: sources, assertion: claims.Assertion,
 		clientID: claims.ClientID, actor: claims.Actor, delegations: claims.Delegations,
 		resource: claims.Audience, details: claims.AuthorizationDetails,

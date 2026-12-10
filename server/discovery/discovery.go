@@ -45,6 +45,10 @@ type Handler struct {
 	DPoP *dpop.Verifier
 	// ClientMetadataEnabled advertises Client ID Metadata Documents.
 	ClientMetadataEnabled bool
+	// ACRValues are the configured authentication context classes
+	// (acr_values_supported); with any, the acr and amr claims are
+	// advertised too.
+	ACRValues []string
 	// Storage, when set, is read for the RFC 9396 authorization details
 	// types the registered resources accept, which change with them.
 	Storage storage.Storage
@@ -116,6 +120,9 @@ type Document struct {
 	// types the registered resources accept (RFC 9396 §10), read per
 	// request; absent when no resource accepts any.
 	AuthorizationDetailsTypes []string `json:"authorization_details_types_supported,omitempty"`
+	// ACRValues are the authentication context classes acr_values may
+	// request (OIDC Discovery 1.0 §3); absent when none are configured.
+	ACRValues []string `json:"acr_values_supported,omitempty"`
 }
 
 // Keys serves the JSON Web Key Set.
@@ -313,6 +320,10 @@ func (h *Handler) construct(ctx context.Context) (Document, error) {
 			"locale", "name", "preferred_username", "at_hash", "groups",
 			"federated_claims",
 		},
+		ACRValues: h.ACRValues,
+	}
+	if len(h.ACRValues) > 0 {
+		d.Claims = append(d.Claims, "auth_time", "acr", "amr")
 	}
 
 	// Determine signing algorithm from signer.

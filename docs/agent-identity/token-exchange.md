@@ -143,7 +143,8 @@ recipient and are refused.
 the Dex subject of the upstream user through that connector). `aud` is the
 resource, `client_id` the exchanging client, `scope` the requested scopes.
 The lifetime is the resource's access-token lifetime, cut to the subject
-token's remaining lifetime. A Dex `auth_time` is carried over. Authorization
+token's remaining lifetime. A Dex `auth_time`, `acr` and `amr` are carried
+over: an exchange is not an authentication ([step-up.md](step-up.md)). Authorization
 controls for the subject and the exchanging client apply at issuance.
 
 **Authorization details.** For a target resource with

@@ -62,6 +62,9 @@ const (
 	ReasonAlreadyExists       = "already_exists"
 	ReasonOther               = "other"
 	ReasonWriteFailed         = "write_failed"
+	// ReasonUnmetAuthentication: the login cannot meet the request's
+	// max_age or acr_values (RFC 9470 step-up).
+	ReasonUnmetAuthentication = "unmet_authentication_requirements"
 )
 
 // Client is the client the decision applies to. Only the token and
@@ -125,6 +128,11 @@ type Event struct {
 	// business data.
 	RequestedDetailTypes []string
 	GrantedDetailTypes   []string
+	// RequestedACR are the acr_values a request required and ACR the
+	// authentication context class the login established
+	// (mayflower/dex#17). Both are configured values.
+	RequestedACR []string
+	ACR          string
 	// Resource is the RFC 8707 resource indicator the decision concerns. It is
 	// recorded only once it is a syntactically valid resource identifier.
 	Resource string
@@ -270,6 +278,12 @@ func (e *Emitter) attrs(ctx context.Context, ev Event, op, action, outcome, reas
 	}
 	if ev.GrantedDetailTypes != nil {
 		attrs = append(attrs, slog.Any("granted_authorization_details", cleanList(ev.GrantedDetailTypes)))
+	}
+	if ev.RequestedACR != nil {
+		attrs = append(attrs, slog.Any("requested_acr_values", cleanList(ev.RequestedACR)))
+	}
+	if ev.ACR != "" {
+		attrs = append(attrs, slog.String("acr", Clean(ev.ACR)))
 	}
 	if ev.Resource != "" {
 		attrs = append(attrs, slog.String("resource", Clean(ev.Resource)))

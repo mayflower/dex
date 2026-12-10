@@ -254,6 +254,8 @@ func ExchangeAuthCode(ctx context.Context, s storage.Storage, conns *connectors.
 		ConnectorID:   authCode.ConnectorID,
 		Nonce:         authCode.Nonce,
 		AuthTime:      authCode.AuthTime,
+		ACR:           authCode.AuthContext.ACR,
+		AMR:           authCode.AuthContext.AMR,
 		ConnectorData: authCode.ConnectorData,
 
 		// Stamped on the code while the browser was still here: the token endpoint

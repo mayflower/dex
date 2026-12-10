@@ -157,6 +157,8 @@ func issueResourceTokens(ctx context.Context, logger *slog.Logger, issuer *token
 		Scopes:   target.Scopes,
 		Lifetime: target.Lifetime(),
 		AuthTime: auth.AuthTime,
+		ACR:      auth.ACR,
+		AMR:      auth.AMR,
 		DPoPJKT:  auth.DPoPJKT,
 
 		AuthorizationDetails: target.Details,

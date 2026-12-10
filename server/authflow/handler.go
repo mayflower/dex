@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/dexidp/dex/server/audit"
+	"github.com/dexidp/dex/server/authctx"
 	"github.com/dexidp/dex/server/clientlookup"
 	"github.com/dexidp/dex/server/connectors"
 	"github.com/dexidp/dex/server/lifecycle"
@@ -64,6 +65,9 @@ type Handler struct {
 	// DPoPDisabled refuses dpop_jkt: with DPoP off a bound code could never
 	// be redeemed.
 	DPoPDisabled bool
+	// AuthContext decides authentication freshness and assurance
+	// (mayflower/dex#17). Nil is the unconfigured deployment.
+	AuthContext *authctx.Policy
 }
 
 // Mount registers the login routes. The /auth endpoint is both the entry

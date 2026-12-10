@@ -2012,6 +2012,7 @@ func testResourceAuthorizationContext(t *testing.T, s storage.Storage) {
 		PKCE: storage.PKCE{CodeChallenge: "c", CodeChallengeMethod: "S256"}, HMACKey: []byte("k"),
 		Resource: resource, ClientSource: "metadata_document", DPoPJKT: dpopJKT,
 		AuthorizationDetails: details,
+		AuthContext:          storage.AuthContext{RequestedACR: []string{"urn:example:acr:mfa", "urn:example:acr:hwk"}},
 	}
 	require.NoError(t, s.CreateAuthRequest(ctx, req))
 	got, err := s.GetAuthRequest(ctx, req.ID)
@@ -2020,6 +2021,7 @@ func testResourceAuthorizationContext(t *testing.T, s storage.Storage) {
 	require.NoError(t, s.UpdateAuthRequest(ctx, req.ID, func(a storage.AuthRequest) (storage.AuthRequest, error) {
 		a.LoggedIn = true
 		a.Claims = storage.Claims{UserID: "u1"}
+		a.AuthContext.ACR, a.AuthContext.AMR, a.AuthContext.Evidenced = "urn:example:acr:mfa", []string{"pwd", "otp"}, true
 		return a, nil
 	}))
 	got, err = s.GetAuthRequest(ctx, req.ID)
@@ -2028,6 +2030,10 @@ func testResourceAuthorizationContext(t *testing.T, s storage.Storage) {
 	require.Equal(t, "metadata_document", got.ClientSource, "login does not drop the client source")
 	require.Equal(t, dpopJKT, got.DPoPJKT, "login does not drop the DPoP binding")
 	require.Equal(t, details, got.AuthorizationDetails, "login does not drop the authorization details")
+	require.Equal(t, storage.AuthContext{
+		RequestedACR: []string{"urn:example:acr:mfa", "urn:example:acr:hwk"},
+		ACR:          "urn:example:acr:mfa", AMR: []string{"pwd", "otp"}, Evidenced: true,
+	}, got.AuthContext, "login keeps the requested and the established authentication context")
 	require.True(t, got.LoggedIn)
 	require.NoError(t, s.DeleteAuthRequest(ctx, req.ID))
 
@@ -2037,6 +2043,7 @@ func testResourceAuthorizationContext(t *testing.T, s storage.Storage) {
 		ConnectorData: []byte(`{}`), Claims: storage.Claims{UserID: "u1"}, Resource: resource,
 		PKCE: storage.PKCE{CodeChallenge: "c", CodeChallengeMethod: "S256"}, ClientSource: "metadata_document",
 		DPoPJKT: dpopJKT, AuthorizationDetails: details,
+		AuthContext: storage.AuthContext{ACR: "urn:example:acr:mfa", AMR: []string{"otp"}, Evidenced: true},
 	}
 	require.NoError(t, s.CreateAuthCode(ctx, code))
 	gotCode, err := s.GetAuthCode(ctx, code.ID)
@@ -2045,6 +2052,7 @@ func testResourceAuthorizationContext(t *testing.T, s storage.Storage) {
 	require.Equal(t, "metadata_document", gotCode.ClientSource)
 	require.Equal(t, dpopJKT, gotCode.DPoPJKT)
 	require.Equal(t, details, gotCode.AuthorizationDetails)
+	require.Equal(t, code.AuthContext, gotCode.AuthContext)
 	require.NoError(t, s.DeleteAuthCode(ctx, code.ID))
 
 	userID := "resource-consent-" + storage.NewID()
@@ -2077,6 +2085,7 @@ func testResourceAuthorizationContext(t *testing.T, s storage.Storage) {
 		ResourceGrantType:    "urn:ietf:params:oauth:grant-type:device_code",
 		DPoPJKT:              dpopJKT,
 		AuthorizationDetails: details,
+		AuthContext:          storage.AuthContext{ACR: "urn:example:acr:mfa", AMR: []string{"hwk"}, Evidenced: true, AuthTime: now.Add(-time.Hour)},
 	}
 	legacy := storage.RefreshToken{
 		ID: storage.NewID(), Token: "t2", ClientID: "client2", ConnectorID: "conn1",
@@ -2097,6 +2106,7 @@ func testResourceAuthorizationContext(t *testing.T, s storage.Storage) {
 	require.Equal(t, refresh.ResourceGrantType, gotRefresh.ResourceGrantType, "rotation keeps the approving grant")
 	require.Equal(t, dpopJKT, gotRefresh.DPoPJKT, "rotation keeps the DPoP binding")
 	require.Equal(t, details, gotRefresh.AuthorizationDetails, "rotation keeps the approved authorization details")
+	require.Equal(t, refresh.AuthContext, gotRefresh.AuthContext, "rotation keeps the authentication context and time")
 	require.Equal(t, refresh.Scopes, gotRefresh.Scopes)
 	gotLegacy, err := s.GetRefresh(ctx, legacy.ID)
 	require.NoError(t, err)
@@ -2104,6 +2114,7 @@ func testResourceAuthorizationContext(t *testing.T, s storage.Storage) {
 	require.Empty(t, gotLegacy.ClientSource)
 	require.Empty(t, gotLegacy.DPoPJKT)
 	require.Empty(t, gotLegacy.AuthorizationDetails)
+	require.True(t, gotLegacy.AuthContext.IsZero())
 
 	offline := storage.OfflineSessions{
 		UserID: userID, ConnID: "conn1",

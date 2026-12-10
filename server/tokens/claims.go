@@ -71,6 +71,8 @@ type IDTokenClaims struct {
 	AuthorizingParty string   `json:"azp,omitempty"`
 	Nonce            string   `json:"nonce,omitempty"`
 	AuthTime         int64    `json:"auth_time,omitempty"`
+	ACR              string   `json:"acr,omitempty"`
+	AMR              []string `json:"amr,omitempty"`
 
 	// SessionID is the OIDC "sid" claim: the browser session this token was issued
 	// under. Present only when sessions are enabled. It lets an RP correlate a

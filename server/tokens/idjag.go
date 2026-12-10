@@ -35,6 +35,11 @@ type IDJAGClaims struct {
 	AudTenant string   `json:"aud_tenant,omitempty"`
 	Email     string   `json:"email,omitempty"`
 	AuthTime  int64    `json:"auth_time,omitempty"`
+	// ACR and AMR are the subject's verified authentication context at
+	// this IdP. A recipient does not trust them (they are another IdP's
+	// values) unless it maps them explicitly; Dex as a recipient drops them.
+	ACR string   `json:"acr,omitempty"`
+	AMR []string `json:"amr,omitempty"`
 
 	// Identity claims a target receives only when its policy lists them.
 	Name              string   `json:"name,omitempty"`

@@ -96,6 +96,19 @@ func (j nullableJSON) Scan(dest interface{}) error {
 	return nil
 }
 
+// contextValue stores an authentication context as JSON, NULL for none.
+func contextValue(c storage.AuthContext) interface{} {
+	if c.IsZero() {
+		return nil
+	}
+	b, err := json.Marshal(c)
+	if err != nil {
+		// Strings, a bool and a time always marshal.
+		panic(err)
+	}
+	return b
+}
+
 // detailsValue stores authorization details as JSON, NULL for none.
 func detailsValue(d []storage.AuthorizationDetail) interface{} {
 	if len(d) == 0 {
@@ -202,10 +215,10 @@ func (c *conn) CreateAuthRequest(ctx context.Context, a storage.AuthRequest) err
 			mfa_validated,
 			webauthn_session_data,
 			prompt, max_age, auth_time,
-			resource, client_source, dpop_jkt, authorization_details
+			resource, client_source, dpop_jkt, authorization_details, auth_context
 		)
 		values (
-			$1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30
+			$1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31
 		);
 	`,
 		a.ID, a.ClientID, encoder(a.ResponseTypes), encoder(a.Scopes), a.RedirectURI, a.Nonce, a.State,
@@ -219,7 +232,7 @@ func (c *conn) CreateAuthRequest(ctx context.Context, a storage.AuthRequest) err
 		a.MFAValidated,
 		a.WebAuthnSessionData,
 		a.Prompt, a.MaxAge, a.AuthTime,
-		a.Resource, a.ClientSource, a.DPoPJKT, detailsValue(a.AuthorizationDetails),
+		a.Resource, a.ClientSource, a.DPoPJKT, detailsValue(a.AuthorizationDetails), contextValue(a.AuthContext),
 	)
 	if err != nil {
 		if c.alreadyExistsCheck(err) {
@@ -257,8 +270,8 @@ func (c *conn) UpdateAuthRequest(ctx context.Context, id string, updater func(a 
 				webauthn_session_data = $22,
 				prompt = $23, max_age = $24, auth_time = $25,
 				resource = $26, client_source = $27, dpop_jkt = $28,
-				authorization_details = $29
-			where id = $30;
+				authorization_details = $29, auth_context = $30
+			where id = $31;
 		`,
 			a.ClientID, encoder(a.ResponseTypes), encoder(a.Scopes), a.RedirectURI, a.Nonce, a.State,
 			a.ForceApprovalPrompt, a.LoggedIn,
@@ -271,7 +284,7 @@ func (c *conn) UpdateAuthRequest(ctx context.Context, id string, updater func(a 
 			a.MFAValidated,
 			a.WebAuthnSessionData,
 			a.Prompt, a.MaxAge, a.AuthTime,
-			a.Resource, a.ClientSource, a.DPoPJKT, detailsValue(a.AuthorizationDetails),
+			a.Resource, a.ClientSource, a.DPoPJKT, detailsValue(a.AuthorizationDetails), contextValue(a.AuthContext),
 			r.ID,
 		)
 		if err != nil {
@@ -297,7 +310,7 @@ func getAuthRequest(ctx context.Context, q querier, id string) (a storage.AuthRe
 			mfa_validated,
 			webauthn_session_data,
 			prompt, max_age, auth_time,
-			resource, client_source, dpop_jkt, authorization_details
+			resource, client_source, dpop_jkt, authorization_details, auth_context
 		from auth_request where id = $1;
 	`, id).Scan(
 		&a.ID, &a.ClientID, decoder(&a.ResponseTypes), decoder(&a.Scopes), &a.RedirectURI, &a.Nonce, &a.State,
@@ -310,7 +323,7 @@ func getAuthRequest(ctx context.Context, q querier, id string) (a storage.AuthRe
 		&a.MFAValidated,
 		&a.WebAuthnSessionData,
 		&a.Prompt, &a.MaxAge, &a.AuthTime,
-		&a.Resource, &a.ClientSource, &a.DPoPJKT, nullableJSON{&a.AuthorizationDetails},
+		&a.Resource, &a.ClientSource, &a.DPoPJKT, nullableJSON{&a.AuthorizationDetails}, nullableJSON{&a.AuthContext},
 	)
 	if err != nil {
 		if err == sql.ErrNoRows {
@@ -331,15 +344,15 @@ func (c *conn) CreateAuthCode(ctx context.Context, a storage.AuthCode) error {
 			connector_id, connector_data,
 			expiry,
 			code_challenge, code_challenge_method,
-			auth_time, session_id, resource, client_source, dpop_jkt, authorization_details
+			auth_time, session_id, resource, client_source, dpop_jkt, authorization_details, auth_context
 		)
-		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22);
+		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23);
 	`,
 		a.ID, a.ClientID, encoder(a.Scopes), a.Nonce, a.RedirectURI, a.Claims.UserID,
 		a.Claims.Username, a.Claims.PreferredUsername, a.Claims.Email, a.Claims.EmailVerified,
 		encoder(a.Claims.Groups), a.ConnectorID, a.ConnectorData, a.Expiry,
 		a.PKCE.CodeChallenge, a.PKCE.CodeChallengeMethod,
-		a.AuthTime, a.SessionID, a.Resource, a.ClientSource, a.DPoPJKT, detailsValue(a.AuthorizationDetails),
+		a.AuthTime, a.SessionID, a.Resource, a.ClientSource, a.DPoPJKT, detailsValue(a.AuthorizationDetails), contextValue(a.AuthContext),
 	)
 	if err != nil {
 		if c.alreadyExistsCheck(err) {
@@ -359,14 +372,14 @@ func (c *conn) GetAuthCode(ctx context.Context, id string) (a storage.AuthCode, 
 			connector_id, connector_data,
 			expiry,
 			code_challenge, code_challenge_method,
-			auth_time, session_id, resource, client_source, dpop_jkt, authorization_details
+			auth_time, session_id, resource, client_source, dpop_jkt, authorization_details, auth_context
 		from auth_code where id = $1;
 	`, id).Scan(
 		&a.ID, &a.ClientID, decoder(&a.Scopes), &a.Nonce, &a.RedirectURI, &a.Claims.UserID,
 		&a.Claims.Username, &a.Claims.PreferredUsername, &a.Claims.Email, &a.Claims.EmailVerified,
 		decoder(&a.Claims.Groups), &a.ConnectorID, &a.ConnectorData, &a.Expiry,
 		&a.PKCE.CodeChallenge, &a.PKCE.CodeChallengeMethod,
-		&a.AuthTime, &a.SessionID, &a.Resource, &a.ClientSource, &a.DPoPJKT, nullableJSON{&a.AuthorizationDetails},
+		&a.AuthTime, &a.SessionID, &a.Resource, &a.ClientSource, &a.DPoPJKT, nullableJSON{&a.AuthorizationDetails}, nullableJSON{&a.AuthContext},
 	)
 	if err != nil {
 		if err == sql.ErrNoRows {
@@ -386,9 +399,9 @@ func (c *conn) CreateRefresh(ctx context.Context, r storage.RefreshToken) error 
 			claims_email, claims_email_verified, claims_groups,
 			connector_id, connector_data,
 			token, obsolete_token, created_at, last_used, resource, client_source,
-			resource_grant_type, dpop_jkt, authorization_details
+			resource_grant_type, dpop_jkt, authorization_details, auth_context
 		)
-		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21);
+		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22);
 	`,
 		r.ID, r.ClientID, encoder(r.Scopes), r.Nonce,
 		r.Claims.UserID, r.Claims.Username, r.Claims.PreferredUsername,
@@ -396,7 +409,7 @@ func (c *conn) CreateRefresh(ctx context.Context, r storage.RefreshToken) error 
 		encoder(r.Claims.Groups),
 		r.ConnectorID, r.ConnectorData,
 		r.Token, r.ObsoleteToken, r.CreatedAt, r.LastUsed, r.Resource, r.ClientSource,
-		r.ResourceGrantType, r.DPoPJKT, detailsValue(r.AuthorizationDetails),
+		r.ResourceGrantType, r.DPoPJKT, detailsValue(r.AuthorizationDetails), contextValue(r.AuthContext),
 	)
 	if err != nil {
 		if c.alreadyExistsCheck(err) {
@@ -438,16 +451,17 @@ func (c *conn) UpdateRefreshToken(ctx context.Context, id string, updater func(o
 				client_source = $17,
 				resource_grant_type = $18,
 				dpop_jkt = $19,
-				authorization_details = $20
+				authorization_details = $20,
+				auth_context = $21
 			where
-				id = $21
+				id = $22
 		`,
 			r.ClientID, encoder(r.Scopes), r.Nonce,
 			r.Claims.UserID, r.Claims.Username, r.Claims.PreferredUsername,
 			r.Claims.Email, r.Claims.EmailVerified,
 			encoder(r.Claims.Groups),
 			r.ConnectorID, r.ConnectorData,
-			r.Token, r.ObsoleteToken, r.CreatedAt, r.LastUsed, r.Resource, r.ClientSource, r.ResourceGrantType, r.DPoPJKT, detailsValue(r.AuthorizationDetails), id,
+			r.Token, r.ObsoleteToken, r.CreatedAt, r.LastUsed, r.Resource, r.ClientSource, r.ResourceGrantType, r.DPoPJKT, detailsValue(r.AuthorizationDetails), contextValue(r.AuthContext), id,
 		)
 		if err != nil {
 			return fmt.Errorf("update refresh token: %v", err)
@@ -469,7 +483,7 @@ func getRefresh(ctx context.Context, q querier, id string) (storage.RefreshToken
 			claims_groups,
 			connector_id, connector_data,
 			token, obsolete_token, created_at, last_used, resource, client_source,
-			resource_grant_type, dpop_jkt, authorization_details
+			resource_grant_type, dpop_jkt, authorization_details, auth_context
 		from refresh_token where id = $1;
 	`, id))
 }
@@ -482,7 +496,7 @@ func (c *conn) ListRefreshTokens(ctx context.Context) ([]storage.RefreshToken, e
 			claims_email, claims_email_verified, claims_groups,
 			connector_id, connector_data,
 			token, obsolete_token, created_at, last_used, resource, client_source,
-			resource_grant_type, dpop_jkt, authorization_details
+			resource_grant_type, dpop_jkt, authorization_details, auth_context
 		from refresh_token;
 	`)
 	if err != nil {
@@ -512,7 +526,7 @@ func scanRefresh(s scanner) (r storage.RefreshToken, err error) {
 		decoder(&r.Claims.Groups),
 		&r.ConnectorID, &r.ConnectorData,
 		&r.Token, &r.ObsoleteToken, &r.CreatedAt, &r.LastUsed, &r.Resource, &r.ClientSource,
-		&r.ResourceGrantType, &r.DPoPJKT, nullableJSON{&r.AuthorizationDetails},
+		&r.ResourceGrantType, &r.DPoPJKT, nullableJSON{&r.AuthorizationDetails}, nullableJSON{&r.AuthContext},
 	)
 	if err != nil {
 		if err == sql.ErrNoRows {

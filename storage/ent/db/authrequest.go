@@ -76,7 +76,9 @@ type AuthRequest struct {
 	DpopJkt string `json:"dpop_jkt,omitempty"`
 	// AuthorizationDetails holds the value of the "authorization_details" field.
 	AuthorizationDetails []byte `json:"authorization_details,omitempty"`
-	selectValues         sql.SelectValues
+	// AuthContext holds the value of the "auth_context" field.
+	AuthContext  []byte `json:"auth_context,omitempty"`
+	selectValues sql.SelectValues
 }
 
 // scanValues returns the types for scanning values from sql.Rows.
@@ -84,7 +86,7 @@ func (*AuthRequest) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case authrequest.FieldScopes, authrequest.FieldResponseTypes, authrequest.FieldClaimsGroups, authrequest.FieldConnectorData, authrequest.FieldHmacKey, authrequest.FieldWebauthnSessionData, authrequest.FieldAuthorizationDetails:
+		case authrequest.FieldScopes, authrequest.FieldResponseTypes, authrequest.FieldClaimsGroups, authrequest.FieldConnectorData, authrequest.FieldHmacKey, authrequest.FieldWebauthnSessionData, authrequest.FieldAuthorizationDetails, authrequest.FieldAuthContext:
 			values[i] = new([]byte)
 		case authrequest.FieldForceApprovalPrompt, authrequest.FieldLoggedIn, authrequest.FieldClaimsEmailVerified, authrequest.FieldMfaValidated:
 			values[i] = new(sql.NullBool)
@@ -295,6 +297,12 @@ func (_m *AuthRequest) assignValues(columns []string, values []any) error {
 			} else if value != nil {
 				_m.AuthorizationDetails = *value
 			}
+		case authrequest.FieldAuthContext:
+			if value, ok := values[i].(*[]byte); !ok {
+				return fmt.Errorf("unexpected type %T for field auth_context", values[i])
+			} else if value != nil {
+				_m.AuthContext = *value
+			}
 		default:
 			_m.selectValues.Set(columns[i], values[i])
 		}
@@ -421,6 +429,9 @@ func (_m *AuthRequest) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("authorization_details=")
 	builder.WriteString(fmt.Sprintf("%v", _m.AuthorizationDetails))
+	builder.WriteString(", ")
+	builder.WriteString("auth_context=")
+	builder.WriteString(fmt.Sprintf("%v", _m.AuthContext))
 	builder.WriteByte(')')
 	return builder.String()
 }

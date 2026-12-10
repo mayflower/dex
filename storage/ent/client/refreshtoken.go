@@ -27,6 +27,7 @@ func (d *Database) CreateRefresh(ctx context.Context, refresh storage.RefreshTok
 		SetClientSource(refresh.ClientSource).
 		SetDpopJkt(refresh.DPoPJKT).
 		SetAuthorizationDetails(encodeDetails(refresh.AuthorizationDetails)).
+		SetAuthContext(encodeAuthContext(refresh.AuthContext)).
 		SetResourceGrantType(refresh.ResourceGrantType).
 		// Save utc time into database because ent doesn't support comparing dates with different timezones
 		SetLastUsed(refresh.LastUsed.UTC()).
@@ -105,6 +106,7 @@ func (d *Database) UpdateRefreshToken(ctx context.Context, id string, updater fu
 		SetClientSource(newtToken.ClientSource).
 		SetDpopJkt(newtToken.DPoPJKT).
 		SetAuthorizationDetails(encodeDetails(newtToken.AuthorizationDetails)).
+		SetAuthContext(encodeAuthContext(newtToken.AuthContext)).
 		SetResourceGrantType(newtToken.ResourceGrantType).
 		// Save utc time into database because ent doesn't support comparing dates with different timezones
 		SetLastUsed(newtToken.LastUsed.UTC()).

@@ -434,6 +434,9 @@ type AuthRequest struct {
 	// for Resource, validated against its contract.
 	AuthorizationDetails []AuthorizationDetail
 
+	// AuthContext is the verified authentication context (see AuthContext).
+	AuthContext AuthContext
+
 	// Resource is the RFC 8707 resource the request was authorized for, or
 	// empty for an ordinary OIDC request. Scopes then hold the resource's
 	// API scopes next to any identity scopes.
@@ -538,6 +541,9 @@ type AuthCode struct {
 	// for Resource: the ceiling of the token request.
 	AuthorizationDetails []AuthorizationDetail
 
+	// AuthContext is the verified authentication context (see AuthContext).
+	AuthContext AuthContext
+
 	// ClientSource is where the client was resolved from when this was
 	// issued: empty for a registered client, clientlookup's
 	// "metadata_document" for a Client ID Metadata Document. Redemption
@@ -622,6 +628,9 @@ type RefreshToken struct {
 	// AuthorizationDetails are the approved RFC 9396 authorization details
 	// for Resource: the ceiling of every refresh, never changed by one.
 	AuthorizationDetails []AuthorizationDetail
+
+	// AuthContext is the verified authentication context (see AuthContext).
+	AuthContext AuthContext
 }
 
 // RefreshTokenRef is a reference object that contains metadata about refresh tokens.

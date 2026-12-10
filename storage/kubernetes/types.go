@@ -504,6 +504,7 @@ type AuthRequest struct {
 	ClientSource         string                        `json:"clientSource,omitempty"`
 	DPoPJKT              string                        `json:"dpopJKT,omitempty"`
 	AuthorizationDetails []storage.AuthorizationDetail `json:"authorizationDetails,omitempty"`
+	AuthContext          *storage.AuthContext          `json:"authContext,omitempty"`
 }
 
 // AuthRequestList is a list of AuthRequests.
@@ -542,6 +543,7 @@ func toStorageAuthRequest(req AuthRequest) storage.AuthRequest {
 		ClientSource:         req.ClientSource,
 		DPoPJKT:              req.DPoPJKT,
 		AuthorizationDetails: req.AuthorizationDetails,
+		AuthContext:          authContextValue(req.AuthContext),
 	}
 	return a
 }
@@ -580,6 +582,7 @@ func (cli *client) fromStorageAuthRequest(a storage.AuthRequest) AuthRequest {
 		ClientSource:         a.ClientSource,
 		DPoPJKT:              a.DPoPJKT,
 		AuthorizationDetails: a.AuthorizationDetails,
+		AuthContext:          authContextRef(a.AuthContext),
 	}
 	return req
 }
@@ -676,6 +679,7 @@ type AuthCode struct {
 	ClientSource         string                        `json:"clientSource,omitempty"`
 	DPoPJKT              string                        `json:"dpopJKT,omitempty"`
 	AuthorizationDetails []storage.AuthorizationDetail `json:"authorizationDetails,omitempty"`
+	AuthContext          *storage.AuthContext          `json:"authContext,omitempty"`
 }
 
 // AuthCodeList is a list of AuthCodes.
@@ -711,6 +715,7 @@ func (cli *client) fromStorageAuthCode(a storage.AuthCode) AuthCode {
 		ClientSource:         a.ClientSource,
 		DPoPJKT:              a.DPoPJKT,
 		AuthorizationDetails: a.AuthorizationDetails,
+		AuthContext:          authContextRef(a.AuthContext),
 	}
 }
 
@@ -735,6 +740,7 @@ func toStorageAuthCode(a AuthCode) storage.AuthCode {
 		ClientSource:         a.ClientSource,
 		DPoPJKT:              a.DPoPJKT,
 		AuthorizationDetails: a.AuthorizationDetails,
+		AuthContext:          authContextValue(a.AuthContext),
 	}
 }
 
@@ -763,6 +769,7 @@ type RefreshToken struct {
 	ClientSource         string                        `json:"clientSource,omitempty"`
 	DPoPJKT              string                        `json:"dpopJKT,omitempty"`
 	AuthorizationDetails []storage.AuthorizationDetail `json:"authorizationDetails,omitempty"`
+	AuthContext          *storage.AuthContext          `json:"authContext,omitempty"`
 
 	ResourceGrantType string `json:"resourceGrantType,omitempty"`
 }
@@ -790,6 +797,7 @@ func toStorageRefreshToken(r RefreshToken) storage.RefreshToken {
 		ClientSource:         r.ClientSource,
 		DPoPJKT:              r.DPoPJKT,
 		AuthorizationDetails: r.AuthorizationDetails,
+		AuthContext:          authContextValue(r.AuthContext),
 		Claims:               toStorageClaims(r.Claims),
 
 		ResourceGrantType: r.ResourceGrantType,
@@ -819,6 +827,7 @@ func (cli *client) fromStorageRefreshToken(r storage.RefreshToken) RefreshToken 
 		ClientSource:         r.ClientSource,
 		DPoPJKT:              r.DPoPJKT,
 		AuthorizationDetails: r.AuthorizationDetails,
+		AuthContext:          authContextRef(r.AuthContext),
 		Claims:               fromStorageClaims(r.Claims),
 
 		ResourceGrantType: r.ResourceGrantType,
@@ -1384,4 +1393,20 @@ func (cli *client) fromStorageDelegation(d storage.Delegation) Delegation {
 		},
 		Delegation: d,
 	}
+}
+
+// authContextRef stores an authentication context, nil for none.
+func authContextRef(c storage.AuthContext) *storage.AuthContext {
+	if c.IsZero() {
+		return nil
+	}
+	return &c
+}
+
+// authContextValue reads a stored authentication context.
+func authContextValue(c *storage.AuthContext) storage.AuthContext {
+	if c == nil {
+		return storage.AuthContext{}
+	}
+	return *c
 }

@@ -159,6 +159,11 @@ func AuthorizationDetails(v []byte) predicate.AuthCode {
 	return predicate.AuthCode(sql.FieldEQ(FieldAuthorizationDetails, v))
 }
 
+// AuthContext applies equality check predicate on the "auth_context" field. It's identical to AuthContextEQ.
+func AuthContext(v []byte) predicate.AuthCode {
+	return predicate.AuthCode(sql.FieldEQ(FieldAuthContext, v))
+}
+
 // ClientIDEQ applies the EQ predicate on the "client_id" field.
 func ClientIDEQ(v string) predicate.AuthCode {
 	return predicate.AuthCode(sql.FieldEQ(FieldClientID, v))
@@ -1297,6 +1302,56 @@ func AuthorizationDetailsIsNil() predicate.AuthCode {
 // AuthorizationDetailsNotNil applies the NotNil predicate on the "authorization_details" field.
 func AuthorizationDetailsNotNil() predicate.AuthCode {
 	return predicate.AuthCode(sql.FieldNotNull(FieldAuthorizationDetails))
+}
+
+// AuthContextEQ applies the EQ predicate on the "auth_context" field.
+func AuthContextEQ(v []byte) predicate.AuthCode {
+	return predicate.AuthCode(sql.FieldEQ(FieldAuthContext, v))
+}
+
+// AuthContextNEQ applies the NEQ predicate on the "auth_context" field.
+func AuthContextNEQ(v []byte) predicate.AuthCode {
+	return predicate.AuthCode(sql.FieldNEQ(FieldAuthContext, v))
+}
+
+// AuthContextIn applies the In predicate on the "auth_context" field.
+func AuthContextIn(vs ...[]byte) predicate.AuthCode {
+	return predicate.AuthCode(sql.FieldIn(FieldAuthContext, vs...))
+}
+
+// AuthContextNotIn applies the NotIn predicate on the "auth_context" field.
+func AuthContextNotIn(vs ...[]byte) predicate.AuthCode {
+	return predicate.AuthCode(sql.FieldNotIn(FieldAuthContext, vs...))
+}
+
+// AuthContextGT applies the GT predicate on the "auth_context" field.
+func AuthContextGT(v []byte) predicate.AuthCode {
+	return predicate.AuthCode(sql.FieldGT(FieldAuthContext, v))
+}
+
+// AuthContextGTE applies the GTE predicate on the "auth_context" field.
+func AuthContextGTE(v []byte) predicate.AuthCode {
+	return predicate.AuthCode(sql.FieldGTE(FieldAuthContext, v))
+}
+
+// AuthContextLT applies the LT predicate on the "auth_context" field.
+func AuthContextLT(v []byte) predicate.AuthCode {
+	return predicate.AuthCode(sql.FieldLT(FieldAuthContext, v))
+}
+
+// AuthContextLTE applies the LTE predicate on the "auth_context" field.
+func AuthContextLTE(v []byte) predicate.AuthCode {
+	return predicate.AuthCode(sql.FieldLTE(FieldAuthContext, v))
+}
+
+// AuthContextIsNil applies the IsNil predicate on the "auth_context" field.
+func AuthContextIsNil() predicate.AuthCode {
+	return predicate.AuthCode(sql.FieldIsNull(FieldAuthContext))
+}
+
+// AuthContextNotNil applies the NotNil predicate on the "auth_context" field.
+func AuthContextNotNil() predicate.AuthCode {
+	return predicate.AuthCode(sql.FieldNotNull(FieldAuthContext))
 }
 
 // And groups predicates with the AND operator between them.

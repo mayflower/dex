@@ -38,6 +38,7 @@ group.
 | `attempted_client_id` | The **unverified** client ID that a failed request named. It is kept apart from `client`, so it can never read as an authenticated identity. |
 | `requested_scopes` / `granted_scopes` | Requested and granted authority, kept separate |
 | `requested_authorization_details` / `granted_authorization_details` | The *types* of requested and granted RFC 9396 authorization details ([rar.md](rar.md#audit)); identifiers and actions are never recorded |
+| `requested_acr_values` / `acr` | Login and authorize events: the acr values the request required and the authentication context class the login established ([step-up.md](step-up.md#audit)). A refused login records reason `unmet_authentication_requirements` |
 | `duration_ms` | Time spent on the decision, where measured |
 
 Absent identities are omitted rather than filled with placeholders. This also

@@ -53,6 +53,8 @@ const (
 	FieldDpopJkt = "dpop_jkt"
 	// FieldAuthorizationDetails holds the string denoting the authorization_details field in the database.
 	FieldAuthorizationDetails = "authorization_details"
+	// FieldAuthContext holds the string denoting the auth_context field in the database.
+	FieldAuthContext = "auth_context"
 	// Table holds the table name of the authcode in the database.
 	Table = "auth_codes"
 )
@@ -81,6 +83,7 @@ var Columns = []string{
 	FieldClientSource,
 	FieldDpopJkt,
 	FieldAuthorizationDetails,
+	FieldAuthContext,
 }
 
 // ValidColumn reports if the column name is valid (part of the table columns).

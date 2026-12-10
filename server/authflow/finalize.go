@@ -6,6 +6,7 @@ package authflow
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/dexidp/dex/connector"
@@ -37,9 +38,14 @@ func (h *Handler) sessionAuthRequest(ctx context.Context, authReq storage.AuthRe
 	return authReq
 }
 
+// errAlreadyLoggedIn refuses a second login on an authorization request.
+var errAlreadyLoggedIn = errors.New("authorization request already has a login")
+
 // finalizeLogin associates the user's identity with the current AuthRequest, then returns
-// the approval page's path.
-func (h *Handler) finalizeLogin(ctx context.Context, identity connector.Identity, authReq storage.AuthRequest, conn connector.Connector) (_ storage.AuthRequest, err error) {
+// the approval page's path. credentialsChecked reports that a password
+// connector verified the credentials the user just entered (the password
+// form, not SPNEGO): only that is credentials evidence (see authctx).
+func (h *Handler) finalizeLogin(ctx context.Context, identity connector.Identity, authReq storage.AuthRequest, conn connector.Connector, credentialsChecked bool) (_ storage.AuthRequest, err error) {
 	// A failure here (account locked, storage error) is a failed login. It is
 	// recorded with the original request, since the result is zeroed on error.
 	requested := authReq
@@ -66,15 +72,29 @@ func (h *Handler) finalizeLogin(ctx context.Context, identity connector.Identity
 		Groups:            identity.Groups,
 	}
 
+	// The authentication context this login establishes: only configured
+	// evidence counts (see authctx). Without it the login time is now, as
+	// before, but nothing is evidenced.
+	_, password := conn.(connector.PasswordConnector)
+	established, authTime := h.AuthContext.Login(authReq.ConnectorID, password && credentialsChecked, identity.Authentication, h.Now())
 	updater := func(a storage.AuthRequest) (storage.AuthRequest, error) {
+		// One login per authorization request: a second one would inherit
+		// the first one's MFA and consent state.
+		if a.LoggedIn {
+			return a, errAlreadyLoggedIn
+		}
 		a.LoggedIn = true
 		a.Claims = claims
 		a.ConnectorData = identity.ConnectorData
-		a.AuthTime = h.Now()
+		a.AuthTime = authTime
+		a.AuthContext.ACR = established.ACR
+		a.AuthContext.AMR = established.AMR
+		a.AuthContext.Evidenced = established.Evidenced
+		a.AuthContext.Age = established.Age
 		return a, nil
 	}
 	if err := h.Storage.UpdateAuthRequest(ctx, authReq.ID, updater); err != nil {
-		return storage.AuthRequest{}, fmt.Errorf("failed to update auth request: %v", err)
+		return storage.AuthRequest{}, fmt.Errorf("failed to update auth request: %w", err)
 	}
 	// Keep the in-memory copy in sync with what was persisted so later reads
 	// (the next-step decision below) see the identity we just stored.
@@ -97,6 +117,8 @@ func (h *Handler) finalizeLogin(ctx context.Context, identity connector.Identity
 		Client:          identifiedClient(authReq),
 		Principal:       &audit.Principal{Subject: claims.UserID, Connector: authReq.ConnectorID},
 		RequestedScopes: authReq.Scopes,
+		RequestedACR:    authReq.AuthContext.RequestedACR,
+		ACR:             authReq.AuthContext.ACR,
 	})
 
 	offlineAccessRequested := false

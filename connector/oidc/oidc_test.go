@@ -1689,3 +1689,79 @@ func TestTokenIdentityCanceled(t *testing.T) {
 	var unavailableErr *connector.UpstreamUnavailableError
 	require.False(t, errors.As(err, &unavailableErr), "a canceled request is not an upstream outage: %v", err)
 }
+
+// TestStepUp: the connector forwards a request's max_age and acr_values
+// upstream and reports the verified ID token's auth_time, acr and amr, but
+// not userinfo's. Malformed values are left out.
+func TestStepUp(t *testing.T) {
+	authTime := time.Now().Add(-time.Minute).Truncate(time.Second)
+	for name, tc := range map[string]struct {
+		idToken  map[string]interface{}
+		userInfo map[string]interface{}
+		want     *connector.AuthEvidence
+		wantErr  bool
+	}{
+		"verified context": {
+			idToken: map[string]interface{}{"auth_time": authTime.Unix(), "acr": "urn:idp:mfa", "amr": []string{"pwd", "otp"}},
+			want:    &connector.AuthEvidence{AuthTime: authTime, ACR: "urn:idp:mfa", AMR: []string{"pwd", "otp"}},
+		},
+		"none asserted":    {idToken: map[string]interface{}{}, want: &connector.AuthEvidence{}},
+		"userinfo ignored": {idToken: map[string]interface{}{}, userInfo: map[string]interface{}{"sub": "subvalue", "acr": "urn:idp:mfa", "auth_time": authTime.Unix()}, want: &connector.AuthEvidence{}},
+		// Malformed values are no evidence, but do not fail the login.
+		"string auth_time":  {idToken: map[string]interface{}{"auth_time": "1700000000", "acr": "urn:idp:mfa"}, want: &connector.AuthEvidence{ACR: "urn:idp:mfa"}},
+		"numeric acr":       {idToken: map[string]interface{}{"acr": 2}, want: &connector.AuthEvidence{}},
+		"amr not an array":  {idToken: map[string]interface{}{"amr": "pwd"}, want: &connector.AuthEvidence{}},
+		"amr with a number": {idToken: map[string]interface{}{"amr": []interface{}{"pwd", 1}}, want: &connector.AuthEvidence{}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			tok := map[string]interface{}{"sub": "subvalue", "name": "namevalue", "email": "emailvalue", "email_verified": true}
+			for k, v := range tc.idToken {
+				tok[k] = v
+			}
+			var overrides []map[string]interface{}
+			if tc.userInfo != nil {
+				overrides = append(overrides, tc.userInfo)
+			}
+			testServer, err := setupServer(tok, true, overrides...)
+			require.NoError(t, err)
+			defer testServer.Close()
+			conn, err := newConnector(Config{
+				Issuer: testServer.URL, ClientID: "clientID", ClientSecret: "clientSecret",
+				RedirectURI: testServer.URL + "/callback", GetUserInfo: tc.userInfo != nil,
+				AcrValues: []string{"urn:idp:static"},
+			})
+			require.NoError(t, err)
+
+			scopes := connector.Scopes{Authentication: &connector.AuthRequirements{MaxAge: 300, ACRValues: []string{"urn:idp:mfa", "urn:idp:hwk"}}}
+			loginURL, _, err := conn.LoginURL(scopes, testServer.URL+"/callback", "state")
+			require.NoError(t, err)
+			u, err := url.Parse(loginURL)
+			require.NoError(t, err)
+			require.Equal(t, "300", u.Query().Get("max_age"))
+			require.Equal(t, "urn:idp:mfa urn:idp:hwk", u.Query().Get("acr_values"), "the request's values replace the configured ones")
+
+			req, err := newRequestWithAuthCode(testServer.URL, "someCode")
+			require.NoError(t, err)
+			identity, err := conn.HandleCallback(scopes, []byte(`{"codeChallenge":"","codeChallengeMethod":""}`), req)
+			if tc.wantErr {
+				require.Error(t, err)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, tc.want, identity.Authentication)
+		})
+	}
+
+	// Without requirements the configured acr_values and no max_age.
+	testServer, err := setupServer(map[string]interface{}{"sub": "s"}, true)
+	require.NoError(t, err)
+	defer testServer.Close()
+	conn, err := newConnector(Config{Issuer: testServer.URL, ClientID: "c", ClientSecret: "s", RedirectURI: testServer.URL + "/callback", AcrValues: []string{"urn:idp:static"}})
+	require.NoError(t, err)
+	loginURL, _, err := conn.LoginURL(connector.Scopes{}, testServer.URL+"/callback", "state")
+	require.NoError(t, err)
+	u, err := url.Parse(loginURL)
+	require.NoError(t, err)
+	require.False(t, u.Query().Has("max_age"))
+	require.Equal(t, "urn:idp:static", u.Query().Get("acr_values"))
+}

@@ -179,7 +179,9 @@ be the token's connector. The client's `allowedConnectors` and the
 connector's `grantTypes` apply to the token's connector either way. Identity
 claims come from the stored identity of the last login, as the refresh grant
 issues them, and only for the scopes the token was approved for (`email`,
-`profile`, `groups`). `auth_time` is the last login.
+`profile`, `groups`). `auth_time`, `acr` and `amr` are those of the login
+that granted the token ([step-up.md](step-up.md)); a token from before Dex
+stored them reports the last login and no `acr`.
 
 ## Issued ID-JAG
 
@@ -196,7 +198,8 @@ Header `typ: oauth-id-jag+jwt`, signed with Dex's keys (`jwks_uri`).
 | `aud_tenant` | the target's `audienceTenant` |
 | `email` | only when verified |
 | `name`, `preferred_username`, `groups` | only when the target lists them |
-| `auth_time` | from the ID token; for a refresh token, the last login |
+| `auth_time` | from the ID token; for a refresh token, the login that granted it |
+| `acr`, `amr` | the subject's verified authentication context, as above ([step-up.md](step-up.md)); absent when none was established |
 | `cnf` | `{"jkt": …}`, the key of the request's DPoP proof, for targets with `dpop: true` ([id-jag-dpop.md](id-jag-dpop.md)) |
 | `authorization_details` | the granted details, for targets with `authorizationDetailTypes` ([below](#authorization-details)) |
 

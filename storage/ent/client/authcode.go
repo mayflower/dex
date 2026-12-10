@@ -32,6 +32,7 @@ func (d *Database) CreateAuthCode(ctx context.Context, code storage.AuthCode) er
 		SetClientSource(code.ClientSource).
 		SetDpopJkt(code.DPoPJKT).
 		SetAuthorizationDetails(encodeDetails(code.AuthorizationDetails)).
+		SetAuthContext(encodeAuthContext(code.AuthContext)).
 		Save(ctx)
 	if err != nil {
 		return convertDBError("create auth code: %w", err)

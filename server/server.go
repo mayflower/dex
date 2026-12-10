@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
 	"slices"
 	"strings"
@@ -19,6 +20,7 @@ import (
 	"github.com/dexidp/dex/pkg/httpclient"
 	"github.com/dexidp/dex/server/assertion"
 	"github.com/dexidp/dex/server/audit"
+	"github.com/dexidp/dex/server/authctx"
 	"github.com/dexidp/dex/server/authflow"
 	"github.com/dexidp/dex/server/backchannel"
 	"github.com/dexidp/dex/server/cimd"
@@ -51,6 +53,9 @@ type Server struct {
 
 	// dpop verifies DPoP proofs (RFC 9449); nil when DPoP is disabled.
 	dpop *dpop.Verifier
+	// authContext decides authentication freshness and assurance; nil
+	// when not configured.
+	authContext *authctx.Policy
 
 	// In-memory cache of opened connectors.
 	connectors *connectors.Cache
@@ -149,6 +154,10 @@ func newServer(ctx context.Context, c Config) (*Server, error) {
 	if s.dpop, err = dpopVerifier(c, s.issuerURL.String(), s.replay, rc.now); err != nil {
 		return nil, fmt.Errorf("server: %w", err)
 	}
+	if err := c.AuthenticationContext.Validate(slices.Sorted(maps.Keys(c.MFAProviders))); err != nil {
+		return nil, fmt.Errorf("server: %w", err)
+	}
+	s.authContext = authctx.New(c.AuthenticationContext)
 	if c.AssertionTrust != nil {
 		specs := c.AssertionProfiles
 		if specs == nil {
@@ -185,6 +194,7 @@ func newServer(ctx context.Context, c Config) (*Server, error) {
 
 		ClientMetadataEnabled: c.ClientMetadata != nil,
 		Storage:               c.Storage,
+		ACRValues:             s.authContext.ACRValues(),
 	}
 
 	if err := s.openConnectors(ctx, c); err != nil {
@@ -454,6 +464,7 @@ func (s *Server) mount(routes router.Mux, c Config, rc resolvedConfig) {
 			MFAEnabled:             len(c.MFAProviders) > 0,
 			DefaultMFAChain:        c.DefaultMFAChain,
 			SkipApproval:           c.SkipApprovalScreen,
+			AuthContext:            s.authContext,
 		},
 		&mfa.Handler{
 			Clients:         clients,
@@ -465,6 +476,7 @@ func (s *Server) mount(routes router.Mux, c Config, rc resolvedConfig) {
 			DefaultMFAChain: c.DefaultMFAChain,
 			Now:             rc.now,
 			Connectors:      s.connectors,
+			AuthContext:     s.authContext,
 		},
 		&consent.Handler{
 			Clients:      clients,

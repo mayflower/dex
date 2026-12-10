@@ -165,10 +165,9 @@ func (g *refresh) Authorize(ctx context.Context, req *Request, client storage.Cl
 		}
 	}
 
-	authTime := time.Time{}
-	if userIdent != nil {
-		authTime = userIdent.LastLogin
-	}
+	// A refresh reissues the authentication context of the login that
+	// granted the token; it is not a new authentication.
+	authTime, acr, amr := refreshAuthContext(*refreshToken, userIdent)
 
 	// When sessions are enabled, downstream refresh is disconnected from the
 	// upstream provider: use the claims cached in UserIdentity at the last login
@@ -207,6 +206,8 @@ func (g *refresh) Authorize(ctx context.Context, req *Request, client storage.Cl
 		ConnectorID: refreshToken.ConnectorID,
 		Nonce:       refreshToken.Nonce,
 		AuthTime:    authTime,
+		ACR:         acr,
+		AMR:         amr,
 		SessionID:   sessionID,
 		// Bound to the proof key; for a bound refresh token that is its key.
 		DPoPJKT: proofJKT(req),
@@ -493,4 +494,25 @@ func upstreamRejected(err error) bool {
 	}
 	var retrieveErr *xoauth2.RetrieveError
 	return errors.As(err, &retrieveErr) && retrieveErr.ErrorCode == oauth2.InvalidGrant
+}
+
+// refreshAuthContext is the authentication context a refresh token carries:
+// the auth_time, acr and amr of the login that granted it
+// (mayflower/dex#17). A token from before Dex stored them has none; it
+// keeps the old behavior, the user's last login (when sessions recorded
+// one), without acr or amr.
+func refreshAuthContext(rt storage.RefreshToken, ui *storage.UserIdentity) (time.Time, string, []string) {
+	if len(rt.AuthContext.RequestedACR) > 0 {
+		// A refresh token never stores requirements: this is the marker of
+		// a stored context that could not be read (ent). Claim nothing
+		// rather than a fresher last login.
+		return time.Time{}, "", nil
+	}
+	if c := rt.AuthContext; !c.AuthTime.IsZero() {
+		return c.AuthTime, c.ACR, c.AMR
+	}
+	if ui != nil {
+		return ui.LastLogin, "", nil
+	}
+	return time.Time{}, "", nil
 }

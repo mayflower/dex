@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -143,6 +144,10 @@ func buildWebAuthnUser(identity storage.UserIdentity, authenticatorID string) *w
 	}
 }
 
+// errWebAuthnRegistered refuses a registration for an authenticator the
+// user already has a key for.
+var errWebAuthnRegistered = errors.New("webauthn credential already registered")
+
 // handleWebAuthnRegisterBegin starts the WebAuthn registration ceremony.
 func (h *Handler) handleWebAuthnRegisterBegin(w http.ResponseWriter, r *http.Request) {
 	mfa, provider, ok := h.validateWebAuthnAPIRequest(w, r)
@@ -151,6 +156,19 @@ func (h *Handler) handleWebAuthnRegisterBegin(w http.ResponseWriter, r *http.Req
 	}
 
 	ctx := r.Context()
+	// Registration is first-use enrollment only. A user who has a key
+	// proves it; anyone holding just the first factor must not add one.
+	if len(mfa.identity.WebAuthnCredentials[mfa.authenticatorID]) > 0 {
+		writeJSONError(w, http.StatusForbidden, "A security key is already registered.")
+		return
+	}
+	// An enrollment proves only the first factor: this request gets no
+	// MFA authentication context, whatever happens next in it.
+	if err := h.markEnrolling(ctx, mfa.authReq.ID); err != nil {
+		h.Logger.ErrorContext(ctx, "failed to update auth request", "err", err)
+		writeJSONError(w, http.StatusInternalServerError, "Internal server error.")
+		return
+	}
 	user := buildWebAuthnUser(mfa.identity, mfa.authenticatorID)
 	user.credentials = nil // don't exclude existing credentials during registration
 
@@ -197,18 +215,24 @@ func (h *Handler) handleWebAuthnRegisterFinish(w http.ResponseWriter, r *http.Re
 
 	newCred := convertCredential(credential, h.Now())
 	if err := h.Storage.UpdateUserIdentity(ctx, mfa.authReq.Claims.UserID, mfa.authReq.ConnectorID, func(old storage.UserIdentity) (storage.UserIdentity, error) {
+		if len(old.WebAuthnCredentials[mfa.authenticatorID]) > 0 {
+			return old, errWebAuthnRegistered
+		}
 		if old.WebAuthnCredentials == nil {
 			old.WebAuthnCredentials = make(map[string][]storage.WebAuthnCredential)
 		}
 		old.WebAuthnCredentials[mfa.authenticatorID] = append(old.WebAuthnCredentials[mfa.authenticatorID], newCred)
 		return old, nil
-	}); err != nil {
+	}); errors.Is(err, errWebAuthnRegistered) {
+		writeJSONError(w, http.StatusForbidden, "A security key is already registered.")
+		return
+	} else if err != nil {
 		h.Logger.ErrorContext(ctx, "failed to store credential", "err", err)
 		writeJSONError(w, http.StatusInternalServerError, "Internal server error.")
 		return
 	}
 
-	h.writeCompleteMFAStepResponse(w, r, mfa)
+	h.writeCompleteMFAStepResponse(w, r, mfa, true)
 }
 
 // handleWebAuthnLoginBegin starts the WebAuthn login ceremony.
@@ -300,7 +324,7 @@ func (h *Handler) handleWebAuthnLoginFinish(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	h.writeCompleteMFAStepResponse(w, r, mfa)
+	h.writeCompleteMFAStepResponse(w, r, mfa, false)
 }
 
 // validateWebAuthnAPIRequest validates a WebAuthn JSON API request.
@@ -353,9 +377,9 @@ func (h *Handler) loadWebAuthnSession(authReq storage.AuthRequest) (*webauthn.Se
 }
 
 // writeCompleteMFAStepResponse completes the MFA step and writes a JSON redirect response.
-func (h *Handler) writeCompleteMFAStepResponse(w http.ResponseWriter, r *http.Request, mfa *mfaRequestContext) {
+func (h *Handler) writeCompleteMFAStepResponse(w http.ResponseWriter, r *http.Request, mfa *mfaRequestContext, enrolled bool) {
 	ctx := r.Context()
-	redirectURL, err := h.CompleteStep(ctx, mfa.authReq, mfa.authenticatorID)
+	redirectURL, err := h.CompleteStep(ctx, mfa.authReq, mfa.authenticatorID, enrolled)
 	if err != nil {
 		h.Logger.ErrorContext(ctx, "failed to complete MFA step", "err", err)
 		writeJSONError(w, http.StatusInternalServerError, "Internal server error.")

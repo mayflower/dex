@@ -170,7 +170,8 @@ its resource consent.
   approved (and the connector supports refresh).
 
 The access token's `sub` is the user's subject, the same value as in the ID
-token. `auth_time` records the user's authentication.
+token. `auth_time` records the user's authentication; `acr` and `amr` its
+verified context, when one was established ([step-up.md](step-up.md)).
 
 ## Refresh tokens
 
@@ -251,6 +252,7 @@ Header `typ: at+jwt`, signed with Dex's signing keys. Claims:
 | `iat`, `exp` | lifetime from the resource, independent of the ID token lifetime |
 | `jti` | unique identifier |
 | `auth_time` | authorization code only: when the user authenticated |
+| `acr`, `amr` | authorization code only: the verified authentication context class and methods ([step-up.md](step-up.md)) |
 | `cnf` | DPoP-bound tokens only: `{"jkt": "<key thumbprint>"}` ([dpop.md](dpop.md)) |
 
 The token carries no identity claims. A client's `clientCredentialsClaims`
