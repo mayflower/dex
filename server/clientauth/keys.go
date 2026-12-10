@@ -208,18 +208,21 @@ func (k *KeyResolver) entry(uri string) *keyEntry {
 // caller that disconnects cannot make the attempt fail and so block key
 // refresh for everyone.
 func (k *KeyResolver) fetch(ctx context.Context, uri string, e *keyEntry) {
-	e.attempted = k.now()
 	if sem := k.semaphore(); sem != nil {
 		select {
 		case sem <- struct{}{}:
 			defer func() { <-sem }()
 		default:
+			// No fetch happened, so none counts against MinRefresh: the next
+			// request for this URI tries again instead of failing for the
+			// whole refresh interval because other URIs held every slot.
 			if k.Logger != nil {
 				k.Logger.WarnContext(ctx, "too many concurrent client jwks fetches", "jwks_uri", uri)
 			}
 			return
 		}
 	}
+	e.attempted = k.now()
 	keys, err := k.download(context.WithoutCancel(ctx), uri)
 	if err != nil {
 		if k.Logger != nil {

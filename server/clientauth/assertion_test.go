@@ -583,6 +583,11 @@ func TestKeyResolverConcurrencyBound(t *testing.T) {
 	require.Zero(t, other.fetches.Load())
 	close(release)
 	<-done
+	// The refused fetch did not count against MinRefresh: once a slot is
+	// free, the next request fetches b's keys at once.
+	_, oerr = e.authenticate(t, sign(t, k, "b", nil), nil)
+	require.Nil(t, oerr)
+	require.EqualValues(t, 1, other.fetches.Load())
 }
 
 // TestKeyResolverVerifyURI checks the key resolver for a plain key set URL,
