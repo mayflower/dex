@@ -275,11 +275,12 @@ event names the grant's principal. Without a `reuseInterval`, a client that
 refreshes one token concurrently, for example from two browser tabs, can lose
 its grant. Such deployments should set a short `reuseInterval`, such as `3s`.
 Within that interval the previous secret returns the current token instead.
-A token sent in the legacy raw-ID form carries no secret, so it is refused
-without revoking anything. Dex cannot tell an older replaced secret from a
-made-up one, so a token's ID with any wrong secret counts as reuse. The ID,
-which appears in logs and the admin API, therefore lets its holder end the
-grant, but never use it.
+Only the secret the last rotation replaced counts as reuse. Any other wrong
+secret, and the legacy raw-ID form, which carries none, is refused without
+revoking anything: a token's ID appears in logs and the admin API, and must
+not let its holder end the grant. A secret older than the last rotation
+cannot be told apart from a made-up one, so presenting it is refused without
+revocation as well.
 
 **Expiry.** `expiry.refreshTokens.validIfNotUsedFor` (inactivity) and
 `absoluteLifetime` are unset by default, as upstream: a refresh token that is

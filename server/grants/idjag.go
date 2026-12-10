@@ -406,8 +406,15 @@ func (g *idJAG) subject(ctx context.Context, req *Request, client storage.Client
 	}
 	// Same rule as introspection: ending the session revokes the tokens of a
 	// client bound to it.
-	if c.SessionID != "" && client.RefreshBoundToSession() && !g.sessions.Alive(ctx, c.SessionID) {
-		return nil, invalid("session_ended")
+	if c.SessionID != "" && client.RefreshBoundToSession() {
+		alive, err := g.sessions.Check(ctx, c.SessionID)
+		if err != nil {
+			g.logger.ErrorContext(ctx, "failed to check the subject token's session", "err", err)
+			return nil, &oauth2.Error{Type: oauth2.ServerError, Status: http.StatusInternalServerError}
+		}
+		if !alive {
+			return nil, invalid("session_ended")
+		}
 	}
 	return &idJAGSubject{
 		sub: idToken.Subject, userID: subject.UserId, connectorID: subject.ConnId,
@@ -467,6 +474,10 @@ func (g *idJAG) refreshSubject(ctx context.Context, req *Request, client storage
 	}
 	r := &refresh{storage: g.storage, issuer: g.issuer, policy: g.refreshPolicy, sessions: g.sessions, sessionsEnabled: true, now: g.now, logger: g.logger, lifecycle: g.lifecycle}
 	if _, oerr := r.sessionID(ctx, rt, client); oerr != nil {
+		if oerr.Type == oauth2.ServerError {
+			// A storage failure, not an ended session.
+			return nil, oerr
+		}
 		return nil, invalid("session_ended")
 	}
 	ui, err := g.storage.GetUserIdentity(ctx, rt.Claims.UserID, rt.ConnectorID)

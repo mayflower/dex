@@ -272,7 +272,10 @@ func (rt *RefreshStore) RotateBound(ctx context.Context, storageToken *storage.R
 
 		case rotationEnabled && reusingAllowed:
 			if old.Token != requestToken.Token && old.ObsoleteToken != requestToken.Token {
-				return old, ErrRefreshTokenReused
+				// Rotated twice by concurrent requests since the lookup,
+				// all within the reuse interval: a client racing itself,
+				// refused without ending its grant.
+				return old, ErrRefreshTokenInvalid
 			}
 
 			// Return the previously generated token for requests carrying an obsolete one.

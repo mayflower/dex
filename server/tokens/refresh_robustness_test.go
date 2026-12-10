@@ -189,10 +189,14 @@ func TestLookupRefreshTokenReuse(t *testing.T) {
 	require.NoError(t, lookup("current"))
 	require.ErrorIs(t, lookup("previous"), ErrRefreshTokenReused)
 	require.ErrorIs(t, lookup("previous"), ErrRefreshTokenInvalid, "reuse is an invalid token to every caller")
-	require.ErrorIs(t, lookup("older"), ErrRefreshTokenReused)
-	err := lookup("")
-	require.ErrorIs(t, err, ErrRefreshTokenInvalid)
-	require.NotErrorIs(t, err, ErrRefreshTokenReused)
+	// A secret never issued for this ID (or one older than the last
+	// rotation, which cannot be told apart from it), or none, proves nothing
+	// about the grant: invalid, but no reuse that would end the grant.
+	for _, secret := range []string{"older", "made-up", ""} {
+		err := lookup(secret)
+		require.ErrorIs(t, err, ErrRefreshTokenInvalid, secret)
+		require.NotErrorIs(t, err, ErrRefreshTokenReused, secret)
+	}
 }
 
 // TestRefreshStoreRotateConcurrentClaimIsReuse: a claim that finds the token
