@@ -1,0 +1,18 @@
+{
+  "_fixture": "Claims of a managed-agent WAG in the documented shape; iat, nbf, exp and jti are set by the test (nbf 15 s before iat, 45 s lifetime). The subject host is the sanitized example host, not Anthropic's.",
+  "header": {"typ": "oauth-wag+jwt", "alg": "ES256"},
+  "lifetimeSeconds": 45,
+  "notBeforeSkewSeconds": 15,
+  "claims": {
+    "iss": "{{issuer}}",
+    "sub": "wimse://identity.agents.example/issuers/iss_abcdefghijklmnopqrstuv/agent/agent_011CYm1BLqPXpQRk5khsSXrs",
+    "aud": ["{{audience}}"],
+    "tenant": "iss_abcdefghijklmnopqrstuv",
+    "workspace": "wrkspc_01",
+    "agent_id": "agent_011CYm1BLqPXpQRk5khsSXrs",
+    "nickname": "Ticket triage",
+    "platform": "managed_agents",
+    "aud_tenant": "acme-prod",
+    "scope": "orders.read"
+  }
+}

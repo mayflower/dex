@@ -69,6 +69,7 @@ func TestHandleDiscovery(t *testing.T) {
 			"client_secret_basic",
 			"client_secret_post",
 			"private_key_jwt",
+			"none",
 		},
 		AuthSigningAlgs: storage.ClientAuthSigningAlgorithms,
 		IntrospectionAuthMethods: []string{

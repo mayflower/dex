@@ -109,7 +109,6 @@ Content-Type: application/x-www-form-urlencoded
 grant_type=urn:ietf:params:oauth:grant-type:token-exchange
 &requested_token_type=urn:ietf:params:oauth:token-type:id-jag
 &subject_token=eyJ…&subject_token_type=urn:ietf:params:oauth:token-type:id_token
-&connector_id=corp
 &audience=https%3A%2F%2Fchat.example%2F
 &resource=https%3A%2F%2Fchat.example%2Fapi
 &scope=chat.read
@@ -125,12 +124,18 @@ grant_type=urn:ietf:params:oauth:grant-type:token-exchange
   required; an asymmetric-key client works the same way.
 - Exactly one `audience`.
 - No refresh token is issued. `actor_token` is refused.
+- `connector_id` is optional. Without it, the connector is the one named in
+  the subject of the client's own Dex ID token (or that of its refresh
+  token), so standard ID-JAG clients such as the MCP SEP-990 client of the
+  MCP Go SDK need no Dex-specific parameter. When given, it must be the
+  subject token's connector. The client's `allowedConnectors` and the
+  connector's `grantTypes` apply to that connector either way.
 
 ### Subject tokens
 
 | `subject_token_type` | Accepted when |
 | --- | --- |
-| `…:id_token` | a Dex ID token issued to this client through `connector_id`, unexpired, typed `JWT` (below); for a client bound to its session, the session is alive |
+| `…:id_token` | a Dex ID token issued to this client (through `connector_id`, when given), unexpired, typed `JWT` (below); for a client bound to its session, the session is alive |
 | `…:refresh_token` | the policy sets `refreshTokenSubjects` and sessions are enabled; the client's own current Dex refresh token, validated like at the refresh grant (below) |
 | anything else, including Dex access tokens and ID-JAGs | refused, `invalid_request` |
 

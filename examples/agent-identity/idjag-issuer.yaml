@@ -1,0 +1,37 @@
+# Dex as an enterprise IdP that issues ID-JAGs (docs/agent-identity/id-jag.md).
+# The agent signs its user in here and exchanges the ID token for an ID-JAG
+# for its registration at the tasks authorization server (idjag-resource-as.yaml).
+issuer: http://127.0.0.1:5556/dex
+
+storage:
+  type: memory
+
+web:
+  http: 127.0.0.1:5556
+
+oauth2:
+  skipApprovalScreen: true
+  tokenExchange:
+    tokenTypes:
+      - urn:ietf:params:oauth:token-type:id_token
+      - urn:ietf:params:oauth:token-type:id-jag
+
+# A development connector that signs every user in as the same test user.
+connectors:
+  - type: mockCallback
+    id: mock
+    name: Example
+
+staticClients:
+  - id: agent
+    name: Agent
+    secret: agent-secret
+    redirectURIs: ['http://127.0.0.1:5555/callback']
+    authorization:
+      idJAG:
+        targets:
+          - audience: http://127.0.0.1:5566/dex
+            # The agent's client ID at the tasks authorization server.
+            clientID: agent-at-tasks
+            resources: [https://tasks.example.com/api]
+            scopes: [tasks.read]

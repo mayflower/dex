@@ -198,9 +198,12 @@ rejected.
 
 ### Discovery
 
-`token_endpoint_auth_methods_supported` and
-`introspection_endpoint_auth_methods_supported` list `client_secret_basic`,
-`client_secret_post` and `private_key_jwt`;
+`token_endpoint_auth_methods_supported` lists `client_secret_basic`,
+`client_secret_post`, `private_key_jwt` and, last, `none` for public clients
+(registered or by metadata document, which always use S256 PKCE). Anthropic
+documents that Claude uses a metadata document only when `none` is listed.
+`introspection_endpoint_auth_methods_supported` lists the three
+authenticating methods;
 `token_endpoint_auth_signing_alg_values_supported` and
 `introspection_endpoint_auth_signing_alg_values_supported` list the asymmetric
 algorithms above.

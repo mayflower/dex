@@ -19,16 +19,47 @@ been exercised are listed as **untested**, never as passed.
   (#7), authorization lifecycle controls (#8), the interactive CIMD flow (#21),
   the client-bound device flow (#22), resource token exchange (#23), ID-JAG
   issuance (#9) and redemption (#10), DPoP (#13), DPoP-bound ID-JAGs and the
-  JWT-DPoP grant (#24).
-- Independent clients: `golang.org/x/oauth2` v0.38.0 and
-  `github.com/coreos/go-oidc/v3` v3.22.0 (pinned in `go.mod`; every run prints
-  the versions it used).
+  JWT-DPoP grant (#24), workload authorization grants (#11), user-to-agent
+  delegation (#12), and the interoperability fixes of #15 (ID-JAG issuance
+  without `connector_id`, `none` in `token_endpoint_auth_methods_supported`).
+- Independent clients and verifiers, pinned in `go.mod` (every run prints
+  the versions it used):
+  - `golang.org/x/oauth2` v0.38.0 and `github.com/coreos/go-oidc/v3` v3.22.0;
+  - the MCP Go SDK `github.com/modelcontextprotocol/go-sdk` v1.9.1: its
+    OAuth client (`auth.AuthorizationCodeHandler`, Client ID Metadata
+    Documents), its enterprise-managed authorization client
+    (`auth/extauth.EnterpriseHandler`, SEP-990) and its server-side bearer
+    middleware and protected resource metadata (RFC 9728);
+  - `github.com/golang-jwt/jwt/v5` v5.3.1 for token validation and for the
+    independent IdP and authorization server fixtures, which import no Dex
+    package.
+
+## Pinned references
+
+| Reference | Status | Exercised as |
+| --- | --- | --- |
+| RFC 6749, 6750, 7636, 7591 (`none`), 7662, 8414, 8628, 8707, 9068, 9207, 9449, 9728 | final | specified |
+| RFC 7523, RFC 10070 (client assertions and JWT bearer grants) | final | specified |
+| RFC 8693 (token exchange) | final | specified; the delegation profile (#12) is a local profile on top |
+| [draft-ietf-oauth-client-id-metadata-document-03](https://datatracker.ietf.org/doc/html/draft-ietf-oauth-client-id-metadata-document-03) (CIMD) | draft | draft -03 |
+| [draft-ietf-oauth-identity-assertion-authz-grant-06](https://datatracker.ietf.org/doc/html/draft-ietf-oauth-identity-assertion-authz-grant-06) (ID-JAG) | draft | draft -06 |
+| draft-carleton-workload-authz-grant-02 (WAG) | individual draft | draft -02 |
+| [MCP authorization 2026-07-28](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization) | MCP specification | as implemented by the MCP Go SDK v1.9.1 (whose code cites the 2025-11-25 revision); no blanket conformance claimed |
+| MCP SEP-990, enterprise-managed authorization | MCP extension | as implemented by the MCP Go SDK v1.9.1 |
+| [Anthropic WAG acceptance](https://platform.claude.com/docs/en/managed-agents/accept-workload-authorization-grants), [OpenAI](https://developers.openai.com/plugins/build/auth) and [Claude](https://claude.com/docs/connectors/building/authentication) client documentation | vendor beta / vendor documentation, read 2026-12-10 | sanitized fixtures only ([testdata](../../server/testdata/agent-identity/README.md)) |
 
 ## Running it
 
 ```sh
 make interop    # writes interop-results.json (go test -json) and prints a summary
 ```
+
+It runs the `TestInterop*` tests of `server`, the multi-instance replay race
+and `TestAgentIdentityExamples`, which builds `dex` and runs the
+[examples](../../examples/agent-identity/README.md). Live integrations
+(`TestInteropLive*`) are skipped unless explicitly invoked (below) and show
+as skipped in the summary. Nothing needs network access beyond the local
+test servers and the Go module cache.
 
 Without further setup, the two-replica test shares one in-process storage. That
 profile is recorded as *simulated*. With `DEX_ETCD_ENDPOINTS` (and the usual
@@ -134,6 +165,12 @@ Evidence types:
 | Delegation lifecycle: `delegation` control, delegation deletion, agent disablement and user-client revocation stop exchanges and retire tokens at introspection; another user's delegation to the same agent is unaffected; a deleted delegation created again (later or narrower) revives no token; audit (`actor`, `delegation`, no tokens) | #8, #12, #14 | Dex | single instance | `TestDelegationLifecycle`, `TestAuditDelegation` | pass |
 | Delegation across replicas: exchange on one replica, introspection with `act` on the other; cancellation through the shared storage refuses the next exchange and retires the token on both | #12 | Dex-to-Dex replicas | two replicas: memory (simulated), Postgres 16, MySQL 8.0, ent (Postgres), etcd 3.5 | `TestInteropDelegationAcrossReplicas` | pass |
 | Delegations round trip and API validation (derived ID, subject, actor, resource with a token-exchange grant for the client, scopes, bounded expiry; deletion revokes the reference) | #12 | Dex | memory, SQLite, Postgres 16, MySQL 8.0, ent (SQLite/Postgres/MySQL 8.0), etcd 3.5, Kubernetes (kind) | `storage/conformance` `DelegationCRUD`, `TestDelegationAPI`, `TestValidateDelegation` | pass |
+| MCP client end to end with the MCP Go SDK: protected resource metadata discovery from the `401`, authorization server metadata, Client ID Metadata Document, S256 PKCE and `resource` on authorization and token requests, consent, RFC 9207 `iss`, `offline_access` refresh token; the tool call reaches an MCP server behind the SDK's bearer middleware. The resource validates without Dex code (golang-jwt against the published JWKS: `typ` `at+jwt`, issuer, audience, expiry) and introspects: no token → `401` with `resource_metadata`; insufficient scope → `403 insufficient_scope`; token for another resource, Dex ID token and a forged scope → `401 invalid_token`; refresh keeps the scope; a disabled client's token (the resource introspects) refused by the resource, and the SDK's re-authorization ends at a `403` page without a code | MCP authorization 2026-07-28 (SDK v1.9.1), RFC 9728, RFC 8414, CIMD draft-03, RFC 7636, RFC 8707, RFC 9068, RFC 9207, RFC 7662, RFC 6750 | independent (MCP Go SDK client and server, golang-jwt) + fixture introspection | single instance | `TestInteropMCPSDK` | pass |
+| Enterprise-managed MCP authorization with the MCP Go SDK (`extauth.EnterpriseHandler`): ID token → ID-JAG at the IdP (no `connector_id`), ID-JAG → access token at the MCP server's authorization server (JWT bearer), tool call; three pairings: Dex IdP → Dex AS; independent IdP (golang-jwt) → Dex AS, which also refuses the independent IdP's ID-JAGs for another audience, client or resource, expired, without `jti`, typed `JWT` or with scope beyond the source; Dex IdP → independent AS (golang-jwt, draft-06 §5 checks: `typ`, issuer, audience, `client_id` at the AS, resource, `jti` single use) naming the signed-in user | MCP SEP-990 (SDK v1.9.1), ID-JAG draft-06, RFC 8693, RFC 7523 | independent client (MCP Go SDK); independent IdP and AS fixtures (golang-jwt), Dex-to-Dex | single instance each | `TestInteropMCPEnterpriseSDK` | pass |
+| ID-JAG issuance from a Dex ID token without `connector_id`: the connector comes from the client's own verified ID token; the client's `allowedConnectors` and the derived connector's `grantTypes` still apply; another client's or a tampered ID token refused (`Invalid subject_token.`) | ID-JAG draft-06, #15 | Dex | single instance | `TestIDJAGConnectorFromIDToken`, `TestTokenExchangeIDJAGRejected`, `TestInteropMCPEnterpriseSDK` | pass |
+| Signing-key rotation across replicas with their own local signers: one replica rotates; both sign with the new key and publish old and new keys; tokens from before and after verify against either replica's JWKS (golang-jwt) and a key set cached before the rotation (go-oidc refetch on unknown `kid`); ID tokens verify; a refresh token from before the rotation works; once its verification window has passed, the other replica's rotation retires the old key everywhere | RFC 7517, RFC 9068, OIDC Core 1.0 §10.1 | independent (x/oauth2, go-oidc, golang-jwt), Dex-to-Dex replicas | two replicas: memory (simulated), Postgres 16, MySQL 8.0, ent (Postgres), etcd 3.5 | `TestInteropKeyRotationAcrossReplicas` | pass |
+| Provider profiles from sanitized fixtures: discovery has what ChatGPT and Claude require (`client_id_metadata_document_supported`, `S256`, `iss`, `private_key_jwt` and `none` (the latter required for Claude per Anthropic's documentation, not observed), `offline_access`); ChatGPT-shaped CIMD client (`/oauth/client.json`, `/oauth/jwks.json`, `token_endpoint_auth_methods_supported`) with `private_key_jwt` and `resource` on the token request, redirect to its documented callback with `iss`, redemption without an assertion refused; Claude Code-shaped public client on a loopback port, refresh rotation, rotated token `invalid_grant`, other path refused; Anthropic-shaped managed-agent WAG redeemed once, replay and over-long lifetime refused | CIMD draft-03, RFC 8252, RFC 7523, WAG draft-02, vendor documentation | fixture (documented shapes, [testdata](../../server/testdata/agent-identity/README.md)) | single instance | `TestInteropProviderProfiles` | pass |
+| Runnable examples: the `dex` binary started with `examples/agent-identity` (ports moved only): Dex IdP issues an ID-JAG that a second Dex redeems and introspects; a WAG redeemed without a client; a user's token for the assistant, a delegation recorded over gRPC and the delegated exchange with `act` | ID-JAG draft-06, WAG draft-02, RFC 8693, #12 | Dex-to-Dex (binary, configuration files), fixture HTTP client and WIP | two processes / one process with gRPC | `TestAgentIdentityExamples` | pass |
 
 ## Untested roles
 
@@ -143,19 +180,67 @@ untested until their issue adds passing rows.
 | Role | Depends on |
 | --- | --- |
 | Rich Authorization Requests, step-up | #16, #17 |
-| MCP authorization 2026-07-28 end-to-end with a maintained MCP SDK | #2, #7, #20 |
 
 ## Live vendor integrations
 
 None has been executed. ChatGPT/Claude-style CIMD clients and Anthropic WAG
 remain **untested** until a run against real beta access has been recorded.
-Recorded fixtures and mocked responses do not count as live integration.
+Recorded fixtures and mocked responses do not count as live integration;
+the provider-profile rows above are fixture evidence.
+
+| Integration | Status | Procedure |
+| --- | --- | --- |
+| Anthropic managed agents, WAG redemption | untested (no beta access) | below |
+| Claude (hosted apps, Claude Code) as MCP client with CIMD | untested | below |
+| ChatGPT apps as MCP client with CIMD and `private_key_jwt` | untested | below |
+
+A live run is explicitly invoked and recorded; nothing runs against a
+vendor by default.
+
+- **WAG.** Deploy Dex over HTTPS with the trust entry and workload grant of
+  [wag.md](wag.md#provider-profile-anthropic-managed-agents-beta). Have the
+  managed agent obtain a WAG for Dex and pass it, within its 45 seconds, to
+
+  ```sh
+  DEX_LIVE_ISSUER=https://dex.example.com DEX_LIVE_RESOURCE=https://api.example.com \
+  DEX_LIVE_WAG=<the WAG> DEX_LIVE_RS_ID=<introspection client> DEX_LIVE_RS_SECRET=<secret> \
+    go test ./server -run TestInteropLiveWAG -v
+  ```
+
+  The test logs the provider's issuer, header, lifetime and claim names,
+  the redemption result and the introspection, never a token; it checks
+  that the grant is single use. Without the variables it is skipped.
+- **CIMD clients.** Deploy Dex over HTTPS with `clientIDMetadataDocuments`
+  enabled (and the ChatGPT document URL in `confidentialClients` for
+  `private_key_jwt`), an MCP server whose protected resource metadata names
+  Dex, and a resource with an `authorization_code` grant for the client's
+  document URL. Connect the server in the vendor's client and call a tool.
+  Record the client and its version, the date, Dex's discovery document,
+  the audit events of the run (they hold no tokens) and the result.
+
+A run is added to the matrix with evidence **live**, the client or provider
+version and the date, only from such a record.
 
 ## Known limitations of the baseline
 
 - Network, JWKS and upstream identity providers are simulated in-process
   (`httptest`); the mock connector stands in for an upstream IdP.
-- Signing-key rotation across replicas is not exercised yet: the local
-  signer's rotation period is longer than a test run.
+- Signing-key rotation is driven by a test clock for the signers; the
+  replicas' own time is real.
+- The MCP Go SDK sends no client secret for metadata-document clients, and
+  `golang.org/x/oauth2` auto-detects the client authentication style: its
+  first attempt for a public client is HTTP Basic with an empty secret,
+  which Dex answers with `invalid_client`; the retry with `client_id` in the
+  body succeeds. Both are client behaviors, visible as one failed `token`
+  audit event per redemption.
+- The vendor documentation does not publish complete metadata documents
+  (ChatGPT's signing algorithm and `grant_types`, Claude's `grant_types`);
+  the fixtures fill them as marked in each file.
+- Interoperability fixes found by #15: standard ID-JAG clients send no
+  `connector_id`, so Dex now takes the connector from the client's own ID
+  token; Anthropic documents that Claude uses a metadata document only when
+  `none` is in `token_endpoint_auth_methods_supported`, which Dex now
+  advertises. That client behavior is vendor-reported: the MCP Go SDK, the
+  only MCP client tested, uses a metadata document regardless.
 - The two-replica run without `DEX_ETCD_ENDPOINTS` uses shared in-process
   memory and is reported as simulated.

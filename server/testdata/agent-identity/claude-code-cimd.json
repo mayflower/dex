@@ -1,0 +1,9 @@
+{
+  "_fixture": "Documented shape only. Not published by Anthropic and filled in here: client_name, grant_types, response_types.",
+  "client_id": "{{origin}}/oauth/claude-code-client-metadata",
+  "client_name": "Claude Code",
+  "redirect_uris": ["http://localhost/callback", "http://127.0.0.1/callback"],
+  "grant_types": ["authorization_code", "refresh_token"],
+  "response_types": ["code"],
+  "token_endpoint_auth_method": "none"
+}

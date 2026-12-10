@@ -1,0 +1,56 @@
+# Dex as the authorization server of the tasks API, accepting ID-JAGs of the
+# enterprise IdP (idjag-issuer.yaml; docs/agent-identity/id-jag-acceptance.md).
+issuer: http://127.0.0.1:5566/dex
+
+storage:
+  type: memory
+
+web:
+  http: 127.0.0.1:5566
+
+oauth2:
+  grantTypes:
+    - authorization_code
+    - refresh_token
+    - urn:ietf:params:oauth:grant-type:jwt-bearer
+
+connectors:
+  - type: mockCallback
+    id: mock
+    name: Example
+
+# Trust in the IdP's ID-JAGs grants nothing by itself: the resource below
+# names the client and scopes they may yield.
+assertionTrust:
+  issuers:
+    - issuer: http://127.0.0.1:5556/dex
+      profiles: [id_jag]
+      principalKinds: [human]
+      algorithms: [RS256]
+      jwksURI: http://127.0.0.1:5556/dex/keys
+      maxLifetime: 10m
+
+resources:
+  - id: https://tasks.example.com/api
+    name: Tasks API
+    scopes: [tasks.read, tasks.write]
+    grants:
+      - clientID: agent-at-tasks
+        grantTypes: ["urn:ietf:params:oauth:grant-type:jwt-bearer"]
+        scopes: [tasks.read]
+        idJAG:
+          - issuer: http://127.0.0.1:5556/dex
+            scopes: [tasks.read]
+
+staticClients:
+  - id: agent-at-tasks
+    name: Agent
+    secret: agent-at-tasks-secret
+  # The tasks API, introspecting the tokens issued for it.
+  - id: tasks-api
+    name: Tasks API
+    secret: tasks-api-secret
+    authorization:
+      introspection:
+        enabled: true
+        accessTokenResources: [https://tasks.example.com/api]

@@ -286,6 +286,8 @@ func TestTokenExchangeIDJAGRejected(t *testing.T) {
 		modify    func(vals url.Values, subject func(clientID, connID string, scopes ...string) string)
 		wantCode  int
 		wantError string
+		// wantDescription, when set, pins the error description.
+		wantDescription string
 	}{
 		{
 			name: "public client",
@@ -308,10 +310,16 @@ func TestTokenExchangeIDJAGRejected(t *testing.T) {
 			wantError: oauth2.InvalidClient,
 		},
 		{
-			name:      "missing connector_id",
-			modify:    func(vals url.Values, _ func(string, string, ...string) string) { vals.Del("connector_id") },
-			wantCode:  http.StatusBadRequest,
-			wantError: oauth2.InvalidRequest,
+			// Without connector_id the connector comes from the client's own
+			// valid ID token; another client's token yields none.
+			name: "missing connector_id and another client's ID token",
+			modify: func(vals url.Values, subject func(string, string, ...string) string) {
+				vals.Del("connector_id")
+				vals.Set("subject_token", subject("other_client", "mock"))
+			},
+			wantCode:        http.StatusBadRequest,
+			wantError:       oauth2.InvalidRequest,
+			wantDescription: "Invalid subject_token.",
 		},
 		{
 			name:      "missing audience",
@@ -427,10 +435,14 @@ func TestTokenExchangeIDJAGRejected(t *testing.T) {
 			require.Equal(t, tc.wantCode, rr.Code, rr.Body.String())
 
 			var res struct {
-				Error string `json:"error"`
+				Error       string `json:"error"`
+				Description string `json:"error_description"`
 			}
 			require.NoError(t, json.NewDecoder(rr.Body).Decode(&res))
 			require.Equal(t, tc.wantError, res.Error)
+			if tc.wantDescription != "" {
+				require.Equal(t, tc.wantDescription, res.Description)
+			}
 		})
 	}
 }

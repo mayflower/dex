@@ -302,9 +302,10 @@ func TestInteropDiscoveryMatchesImplementation(t *testing.T) {
 		for _, alg := range dpopAlgs {
 			require.NotContains(t, []any{"none", "HS256", "HS384", "HS512"}, alg)
 		}
-		for _, list := range []string{"token_endpoint_auth_methods_supported", "introspection_endpoint_auth_methods_supported"} {
-			require.ElementsMatch(t, []any{"client_secret_basic", "client_secret_post", "private_key_jwt"}, doc[list], list)
-		}
+		// Public clients (with PKCE) use "none" at the token endpoint;
+		// introspection callers always authenticate.
+		require.ElementsMatch(t, []any{"client_secret_basic", "client_secret_post", "private_key_jwt", "none"}, doc["token_endpoint_auth_methods_supported"])
+		require.ElementsMatch(t, []any{"client_secret_basic", "client_secret_post", "private_key_jwt"}, doc["introspection_endpoint_auth_methods_supported"])
 		// Only asymmetric algorithms are published for private_key_jwt.
 		for _, list := range []string{"token_endpoint_auth_signing_alg_values_supported", "introspection_endpoint_auth_signing_alg_values_supported"} {
 			algs, _ := doc[list].([]any)

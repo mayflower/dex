@@ -94,6 +94,10 @@ func newIDJAGPolicyEnvSessions(t *testing.T, sessions bool, opts ...func(*Config
 		noRefresh := mockConnector("no-refresh-conn")
 		noRefresh.GrantTypes = []string{oauth2.GrantTypeTokenExchange}
 		require.NoError(t, c.Storage.CreateConnector(ctx, noRefresh))
+		// A connector that allows no token exchange.
+		noExchange := mockConnector("no-exchange-conn")
+		noExchange.GrantTypes = []string{oauth2.GrantTypeAuthorizationCode}
+		require.NoError(t, c.Storage.CreateConnector(ctx, noExchange))
 		c.RefreshTokenPolicy = tokens.NewRefreshStrategy(true, 24*time.Hour, 0, 0, nil)
 		for _, o := range opts {
 			o(c)
@@ -250,6 +254,7 @@ func TestIDJAGTargetBoundaries(t *testing.T) {
 			code, body := e.post(idJAGForm("agent", "agent-secret", id, oauth2.TokenTypeID, tc.audience, tc.resources, tc.scope))
 			require.Equal(t, tc.status, code, body)
 			require.Equal(t, tc.errCode, body["error"], body)
+			t.Logf("%v", body)
 		})
 	}
 }
@@ -384,6 +389,7 @@ func TestIDJAGClientBindingAndSubjects(t *testing.T) {
 			code, body := e.post(tc.form())
 			require.Equal(t, tc.status, code, body)
 			require.Equal(t, tc.errCode, body["error"], body)
+			t.Logf("%v", body)
 		})
 	}
 }
@@ -398,6 +404,47 @@ func TestIDJAGRefreshSubjectNeedsSessions(t *testing.T) {
 	require.Equal(t, "invalid_request", body["error"])
 	code, body = e.post(idJAGForm("agent", "agent-secret", e.idToken("agent"), oauth2.TokenTypeID, chatAS, []string{chatAPI}, "chat.read"))
 	require.Equal(t, http.StatusOK, code, body, "ID token subjects need no sessions")
+}
+
+// TestIDJAGConnectorFromIDToken: standard ID-JAG clients (draft-06, MCP
+// SEP-990) send no connector_id. The connector is the one in the client's
+// own verified ID token, and its restrictions apply.
+func TestIDJAGConnectorFromIDToken(t *testing.T) {
+	e := newIDJAGPolicyEnv(t)
+	idTokenVia := func(clientID, connID string) string {
+		tok, _, err := e.server.issuer.SignIDToken(e.Context(), tokens.Authorization{
+			Client: storage.Client{ID: clientID}, Claims: storage.Claims{UserID: mockUserID, Email: "kilgore@kilgore.trout", EmailVerified: true},
+			Scopes: []string{"openid", "email"}, ConnectorID: connID,
+		}, "", "")
+		require.NoError(e, err)
+		return tok
+	}
+	without := func(clientID, secret, subject string) url.Values {
+		form := idJAGForm(clientID, secret, subject, oauth2.TokenTypeID, chatAS, []string{chatAPI}, "chat.read")
+		form.Del("connector_id")
+		return form
+	}
+	code, body := e.post(without("agent", "agent-secret", e.idToken("agent")))
+	require.Equal(t, http.StatusOK, code, body, "connector derived from the ID token")
+
+	for _, tc := range []struct {
+		name          string
+		form          url.Values
+		status        int
+		errCode, desc string
+	}{
+		{"through a connector the client may not use", without("restricted", "restricted-secret", e.idToken("restricted")), 400, "invalid_grant", "Connector not allowed for this client."},
+		{"through a connector without token exchange", without("agent", "agent-secret", idTokenVia("agent", "no-exchange-conn")), 400, "invalid_request", "Requested connector does not support this grant type."},
+		{"issued to another client", without("agent", "agent-secret", e.idToken("restricted")), 400, "invalid_request", "Invalid subject_token."},
+		{"tampered", without("agent", "agent-secret", e.idToken("agent")+"x"), 400, "invalid_request", "Invalid subject_token."},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			code, body := e.post(tc.form)
+			require.Equal(t, tc.status, code, body)
+			require.Equal(t, tc.errCode, body["error"], body)
+			require.Equal(t, tc.desc, body["error_description"])
+		})
+	}
 }
 
 // TestIDJAGRefreshSubjectNeedsRefreshGrant: with the refresh grant disabled

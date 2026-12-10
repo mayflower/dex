@@ -181,9 +181,9 @@ func (g *idJAG) Authorize(ctx context.Context, req *Request, client storage.Clie
 	refreshSubject := req.SubjectTokenType == oauth2.TokenTypeRefresh
 	switch {
 	case req.SubjectTokenType == oauth2.TokenTypeID:
-		if req.ConnectorID == "" {
-			return nil, reject("missing_connector_id", &oauth2.Error{Type: oauth2.InvalidRequest, Description: "Missing connector_id.", Status: http.StatusBadRequest})
-		}
+		// Without connector_id, ConnectorID derived it from a valid ID token
+		// issued to the client; when it could not, subject verification
+		// refuses the token and logs why.
 	case refreshSubject && strict && policy.RefreshTokenSubjects:
 	default:
 		return nil, reject("invalid_subject_token_type", &oauth2.Error{Type: oauth2.InvalidRequest, Description: "Invalid subject_token_type.", Status: http.StatusBadRequest})
@@ -479,12 +479,30 @@ func (g *idJAG) refreshSubject(ctx context.Context, req *Request, client storage
 
 // connectorID is the connector the request's subject belongs to, so the
 // client's allowedConnectors and the connector's grantTypes apply to every
-// ID-JAG: connector_id for an ID token; for a refresh token without one, the
-// connector of the client's stored token. The token is only peeked at, for an
-// authenticated client and its own tokens; Authorize validates it in full.
+// ID-JAG: connector_id when given; without it, the connector of the client's
+// own subject token, which ID-JAG clients (draft-06, MCP SEP-990) do not
+// know as a Dex-specific parameter: the connector named in the subject of an
+// ID token Dex issued to the client, or that of the client's stored refresh
+// token. The token is only looked at for an authenticated client and its own
+// tokens; Authorize validates it in full.
 func (g *idJAG) connectorID(ctx context.Context, req *Request, client storage.Client) string {
-	if req.ConnectorID != "" || req.SubjectTokenType != oauth2.TokenTypeRefresh || !req.ClientAuth.Authenticated {
+	if req.ConnectorID != "" || !req.ClientAuth.Authenticated {
 		return req.ConnectorID
+	}
+	if req.SubjectTokenType == oauth2.TokenTypeID {
+		idToken, err := g.issuer.VerifyIDToken(ctx, req.SubjectToken, client.ID)
+		if err != nil {
+			return ""
+		}
+		var subject internal.IDTokenSubject
+		if err := internal.Unmarshal(idToken.Subject, &subject); err != nil || subject.ConnId == "" {
+			return ""
+		}
+		req.ConnectorID = subject.ConnId
+		return subject.ConnId
+	}
+	if req.SubjectTokenType != oauth2.TokenTypeRefresh {
+		return ""
 	}
 	token, oerr := parseRefreshToken(req.SubjectToken)
 	if oerr != nil {

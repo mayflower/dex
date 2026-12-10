@@ -1,0 +1,70 @@
+# Dex for agents of a workload platform (docs/agent-identity/wag.md) and for
+# an application whose users delegate tasks to those agents
+# (docs/agent-identity/delegation.md). The workload platform is the Workload
+# Identity Provider at http://127.0.0.1:5590 that signs the agents' WAGs.
+issuer: http://127.0.0.1:5576/dex
+
+storage:
+  type: memory
+
+web:
+  http: 127.0.0.1:5576
+
+# Delegations are recorded through the gRPC API. Use TLS and client
+# certificates outside of a local example (examples/grpc-client).
+grpc:
+  addr: 127.0.0.1:5577
+
+oauth2:
+  skipApprovalScreen: true
+
+connectors:
+  - type: mockCallback
+    id: mock
+    name: Example
+
+assertionTrust:
+  issuers:
+    - issuer: http://127.0.0.1:5590
+      profiles: [wag]
+      principalKinds: [workload]
+      algorithms: [ES256]
+      jwksURI: http://127.0.0.1:5590/jwks
+      maxLifetime: 1m
+
+resources:
+  - id: https://tasks.example.com/api
+    name: Tasks API
+    scopes: [tasks.read, tasks.write]
+    grants:
+      # The application: its users sign in for API access, and it exchanges
+      # a user's token, with an agent's WAG, for a delegated token.
+      - clientID: assistant-app
+        grantTypes:
+          - authorization_code
+          - urn:ietf:params:oauth:grant-type:token-exchange
+        scopes: [tasks.read, tasks.write]
+        tokenExchange:
+          - resource: https://tasks.example.com/api
+            scopeMappings:
+              - source: tasks.read
+                target: [tasks.read]
+    # The platform's report agent may obtain tokens for itself.
+    workloads:
+      - issuer: http://127.0.0.1:5590
+        subjects: [report-agent]
+        scopes: [tasks.read]
+        defaultScopes: [tasks.read]
+
+staticClients:
+  - id: assistant-app
+    name: Assistant
+    secret: assistant-app-secret
+    redirectURIs: ['http://127.0.0.1:5555/callback']
+  - id: tasks-api
+    name: Tasks API
+    secret: tasks-api-secret
+    authorization:
+      introspection:
+        enabled: true
+        accessTokenResources: [https://tasks.example.com/api]

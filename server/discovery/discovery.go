@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"sync/atomic"
@@ -233,6 +234,13 @@ func (h *Handler) Construct(ctx context.Context) Document {
 // authenticator implements.
 var clientAuthMethods = []string{storage.AuthMethodClientSecretBasic, storage.AuthMethodClientSecretPost, storage.AuthMethodPrivateKeyJWT}
 
+// tokenAuthMethods are those of the token endpoint, where public clients
+// (registered, or by metadata document) authenticate with "none" (RFC 7591
+// §2). It is listed last so that clients picking the first supported method
+// still authenticate when they hold credentials. Anthropic documents that
+// Claude uses a metadata document only when "none" is advertised.
+var tokenAuthMethods = append(slices.Clone(clientAuthMethods), storage.AuthMethodNone)
+
 func (h *Handler) construct(ctx context.Context) (Document, error) {
 	d := Document{
 		Issuer:         h.IssuerURL.String(),
@@ -250,7 +258,7 @@ func (h *Handler) construct(ctx context.Context) (Document, error) {
 		IDTokenAlgs:       []string{string(jose.RS256)},
 		CodeChallengeAlgs: h.PKCEMethods,
 		Scopes:            []string{"openid", "email", "groups", "profile", "offline_access"},
-		AuthMethods:       clientAuthMethods,
+		AuthMethods:       tokenAuthMethods,
 		AuthSigningAlgs:   storage.ClientAuthSigningAlgorithms,
 		// RFC 8414 §2: the introspection endpoint authenticates its callers
 		// with the same shared methods as the token endpoint.
