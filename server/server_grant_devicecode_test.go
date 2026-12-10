@@ -100,6 +100,27 @@ func TestDeviceTokenResponse(t *testing.T) {
 			expectedCode:  http.StatusBadRequest,
 		},
 		{
+			// RFC 8628 §3.5 with replicas: the previous poll was timed by
+			// another replica whose clock runs ahead; a poll up to two
+			// seconds early is not told to slow down.
+			testName: "Poll within the clock skew tolerance",
+			testDeviceToken: token(oauth2.DeviceTokenPending, func(tok *storage.DeviceToken) {
+				tok.LastRequestTime = now().Add(-4 * time.Second)
+				tok.PollIntervalSeconds = 5
+			}),
+			expectedError: oauth2.DeviceTokenPending,
+			expectedCode:  http.StatusBadRequest,
+		},
+		{
+			testName: "Poll earlier than the clock skew tolerance",
+			testDeviceToken: token(oauth2.DeviceTokenPending, func(tok *storage.DeviceToken) {
+				tok.LastRequestTime = now().Add(-2 * time.Second)
+				tok.PollIntervalSeconds = 5
+			}),
+			expectedError: oauth2.DeviceTokenSlowDown,
+			expectedCode:  http.StatusBadRequest,
+		},
+		{
 			testName: "Test Expired Device Token",
 			testDeviceToken: token(oauth2.DeviceTokenPending, func(tok *storage.DeviceToken) {
 				tok.Expiry = now().Add(-5 * time.Minute)

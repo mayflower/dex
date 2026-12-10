@@ -1430,6 +1430,7 @@ func testDeviceTokenCRUD(t *testing.T, s storage.Storage) {
 		old.Status = "approved"
 		old.Binding.ApprovalCode = "code1"
 		old.Binding.ConsentRecorded = true
+		old.Binding.BrowserBinding = strings.Repeat("b", 43)
 		return old, nil
 	}); err != nil {
 		t.Fatalf("failed to update device token: %v", err)
@@ -1439,7 +1440,7 @@ func testDeviceTokenCRUD(t *testing.T, s storage.Storage) {
 		t.Fatalf("failed to get device token: %v", err)
 	}
 	want := *binding
-	want.ApprovalCode, want.ConsentRecorded = "code1", true
+	want.ApprovalCode, want.ConsentRecorded, want.BrowserBinding = "code1", true, strings.Repeat("b", 43)
 	require.Equal(t, &want, got.Binding)
 	require.Equal(t, "approved", got.Status)
 }

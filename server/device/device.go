@@ -3,6 +3,8 @@ package device
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -14,6 +16,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 
@@ -61,12 +64,30 @@ type Handler struct {
 	// Clients is the shared client lookup. Nil resolves registered clients
 	// only.
 	Clients *clientlookup.Lookup
-	// SessionsEnabled and SkipApproval are the consent configuration: with
-	// sessions the approval page records the user's consent, and only a
-	// registered client skips it when SkipApproval is set. They decide
-	// whether an approval rests on recorded consent (see consentRecorded).
+	// SessionsEnabled is the consent configuration: with sessions the
+	// approval page, which a device authorization always shows, records the
+	// user's consent. It decides whether an approval rests on recorded
+	// consent (see consentRecorded).
 	SessionsEnabled bool
-	SkipApproval    bool
+	// GrantEnabled reports that the device_code grant is among the server's
+	// allowed grant types. Without it /device/code issues no codes: they
+	// could never be redeemed.
+	GrantEnabled bool
+
+	limiterOnce sync.Once
+	limiter     *attemptLimiter
+}
+
+// attempts is the limiter of failed user-code entries.
+func (h *Handler) attempts() *attemptLimiter {
+	h.limiterOnce.Do(func() {
+		now := h.Now
+		if now == nil {
+			now = time.Now
+		}
+		h.limiter = newAttemptLimiter(now)
+	})
+	return h.limiter
 }
 
 func (h *Handler) clients() *clientlookup.Lookup {
@@ -159,11 +180,26 @@ func (h *Handler) clientAuthenticator() *clientauth.Authenticator {
 // parseDeviceCodeRequest parses and validates the /device/code form.
 func (h *Handler) parseDeviceCodeRequest(r *http.Request) (deviceCodeRequest, *deviceFlowError) {
 	if err := r.ParseForm(); err != nil {
-		h.Logger.ErrorContext(r.Context(), "could not parse Device Request body", "err", err)
-		return deviceCodeRequest{}, &deviceFlowError{status: http.StatusNotFound, code: oauth2.InvalidRequest}
+		h.Logger.InfoContext(r.Context(), "could not parse device authorization request body", "err", err)
+		return deviceCodeRequest{}, &deviceFlowError{status: http.StatusBadRequest, code: oauth2.InvalidRequest, message: "The request body could not be parsed."}
 	}
+	// The parameters are sent in the body (RFC 8628 §3.1); client
+	// credentials must not be in the request URI (RFC 6749 §2.3.1), so the
+	// query string is not read, and credentials in it are refused rather
+	// than ignored.
+	query := r.URL.Query()
+	for _, p := range []string{"client_secret", "client_assertion", "client_assertion_type"} {
+		if query.Has(p) {
+			return deviceCodeRequest{}, &deviceFlowError{
+				status:  http.StatusBadRequest,
+				code:    oauth2.InvalidRequest,
+				message: "Client credentials must not be sent in the request URI.",
+			}
+		}
+	}
+	form := r.PostForm
 
-	method := r.Form.Get("code_challenge_method")
+	method := form.Get("code_challenge_method")
 	if method == "" {
 		method = oauth2.PKCEMethodPlain
 	}
@@ -177,13 +213,13 @@ func (h *Handler) parseDeviceCodeRequest(r *http.Request) (deviceCodeRequest, *d
 
 	// An RFC 8707 resource indicator requests an API authorization: the
 	// scopes are then the resource's (plus optional identity scopes).
-	resource, oerr := resources.ParseIndicator(r.Form["resource"])
+	resource, oerr := resources.ParseIndicator(form["resource"])
 	if oerr != nil {
 		return deviceCodeRequest{}, oauth2FlowError(oerr)
 	}
 	// RFC 9396 authorization details are not supported for the device
 	// flow; ignoring them would authorize more than was requested.
-	if r.Form.Has("authorization_details") {
+	if form.Has("authorization_details") {
 		return deviceCodeRequest{}, &deviceFlowError{
 			status:  http.StatusBadRequest,
 			code:    oauth2.InvalidAuthorizationDetails,
@@ -191,13 +227,13 @@ func (h *Handler) parseDeviceCodeRequest(r *http.Request) (deviceCodeRequest, *d
 		}
 	}
 
-	scopes := strings.Fields(r.Form.Get("scope"))
+	scopes := strings.Fields(form.Get("scope"))
 	if len(scopes) == 0 && resource == "" {
 		// per RFC 8628 §3.1 scope is optional, but dex requires at least 'openid'.
 		scopes = []string{"openid"}
 	}
 
-	creds, oerr := clientauth.Parse(r, r.Form)
+	creds, oerr := clientauth.Parse(r, form)
 	if oerr != nil {
 		return deviceCodeRequest{}, oauth2FlowError(oerr)
 	}
@@ -208,7 +244,7 @@ func (h *Handler) parseDeviceCodeRequest(r *http.Request) (deviceCodeRequest, *d
 		scopes:      scopes,
 		resource:    resource,
 		pkce: storage.PKCE{
-			CodeChallenge:       r.Form.Get("code_challenge"),
+			CodeChallenge:       form.Get("code_challenge"),
 			CodeChallengeMethod: method,
 		},
 	}, nil
@@ -234,7 +270,7 @@ func (h *Handler) createDeviceAuthorization(ctx context.Context, req deviceCodeR
 		Expiry:     expireTime,
 	}); err != nil {
 		h.Logger.ErrorContext(ctx, "failed to store device request", "err", err)
-		return nil, &deviceFlowError{status: http.StatusInternalServerError, code: oauth2.InvalidRequest}
+		return nil, &deviceFlowError{status: http.StatusInternalServerError, code: oauth2.ServerError}
 	}
 
 	if err := h.Storage.CreateDeviceToken(ctx, storage.DeviceToken{
@@ -253,7 +289,7 @@ func (h *Handler) createDeviceAuthorization(ctx context.Context, req deviceCodeR
 		},
 	}); err != nil {
 		h.Logger.ErrorContext(ctx, "failed to store device token", "err", err)
-		return nil, &deviceFlowError{status: http.StatusInternalServerError, code: oauth2.InvalidRequest}
+		return nil, &deviceFlowError{status: http.StatusInternalServerError, code: oauth2.ServerError}
 	}
 
 	u := h.IssuerURL
@@ -277,13 +313,14 @@ func (h *Handler) createDeviceAuthorization(ctx context.Context, req deviceCodeR
 
 func (h *Handler) handleDeviceCode(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		h.renderError(r, w, http.StatusBadRequest, "Invalid device code request type")
-		h.writeError(w, oauth2.InvalidRequest, "", http.StatusBadRequest)
+		w.Header().Set("Allow", http.MethodPost)
+		h.writeError(w, oauth2.InvalidRequest, "The device authorization endpoint accepts only POST.", http.StatusMethodNotAllowed)
 		return
 	}
 
 	req, ferr := h.parseDeviceCodeRequest(r)
 	if ferr != nil {
+		addBasicChallenge(w, r, ferr)
 		h.writeFlowError(r, w, ferr)
 		return
 	}
@@ -292,6 +329,11 @@ func (h *Handler) handleDeviceCode(w http.ResponseWriter, r *http.Request) {
 	// §3.1). The client authenticates again, with its own credentials, each
 	// time it polls.
 	res, oerr := h.clientAuthenticator().Authenticate(r.Context(), req.credentials, clientauth.PublicAllowed)
+	if oerr == nil && !h.GrantEnabled {
+		// The server does not allow the device_code grant: no client may
+		// use it (RFC 6749 §5.2), and a code could never be redeemed.
+		oerr = &oauth2.Error{Type: oauth2.UnauthorizedClient, Description: "The device authorization grant is not enabled.", Status: http.StatusBadRequest}
+	}
 	if oerr == nil && !res.Restrictions.AllowsGrant(oauth2.GrantTypeDeviceCode) {
 		// A metadata-resolved client may use only the grant types its
 		// document declares and Dex supports for such clients.
@@ -304,7 +346,9 @@ func (h *Handler) handleDeviceCode(w http.ResponseWriter, r *http.Request) {
 		oerr = res.Finalize(r.Context())
 	}
 	if oerr != nil {
-		h.writeFlowError(r, w, oauth2FlowError(oerr))
+		ferr := oauth2FlowError(oerr)
+		addBasicChallenge(w, r, ferr)
+		h.writeFlowError(r, w, ferr)
 		return
 	}
 
@@ -315,6 +359,20 @@ func (h *Handler) handleDeviceCode(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeDeviceCodeResponse(w, resp)
+}
+
+// addBasicChallenge prepares the response to a failed client authentication:
+// a client that authenticated with HTTP Basic gets 401 and a Basic challenge
+// (RFC 6749 §5.2). It sets headers only; the error is written by the caller.
+// A shared helper of the token endpoint may replace it.
+func addBasicChallenge(w http.ResponseWriter, r *http.Request, e *deviceFlowError) {
+	if e.code != oauth2.InvalidClient {
+		return
+	}
+	if authz := r.Header.Get("Authorization"); len(authz) > 6 && strings.EqualFold(authz[:6], "Basic ") {
+		w.Header().Set("WWW-Authenticate", `Basic realm="dex"`)
+		e.status = http.StatusUnauthorized
+	}
 }
 
 // authorizeResource applies the resource policy to a device authorization
@@ -381,45 +439,53 @@ func (h *Handler) verifyUserCode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	userCode := r.Form.Get("user_code")
+	userCode := r.PostForm.Get("user_code")
 	if userCode == "" {
 		h.renderError(r, w, http.StatusBadRequest, "No user code received")
 		return
 	}
 	userCode = normalizeUserCode(userCode)
 
-	// Find the user code among the outstanding requests.
-	deviceRequest, err := h.Storage.GetDeviceRequest(ctx, userCode)
-	if err != nil || h.Now().After(deviceRequest.Expiry) {
-		if err != nil && err != storage.ErrNotFound {
-			h.Logger.ErrorContext(ctx, "failed to get device request", "err", err)
-		}
-		if err := h.Templates.Device(r, w, h.getDeviceVerificationURI(), userCode, true); err != nil {
-			h.Logger.ErrorContext(ctx, "Server template error", "err", err)
-			h.renderError(r, w, http.StatusNotFound, "Page not found")
-		}
+	// Every entry takes an attempt; only an invalid code keeps it (RFC 8628
+	// §5.1). Once the limit is reached no code is looked up, so a valid one
+	// cannot be told from an invalid one either.
+	client := attemptKey(r)
+	if ok, wait := h.attempts().take(client); !ok {
+		h.Logger.InfoContext(ctx, "user code entry rate limited", "client", client)
+		w.Header().Set("Retry-After", strconv.Itoa(int(wait/time.Second)+1))
+		h.renderError(r, w, http.StatusTooManyRequests, "Too many invalid codes were entered. Wait a minute, then try again.")
 		return
 	}
 
-	deviceToken, err := h.Storage.GetDeviceToken(ctx, deviceRequest.DeviceCode)
-	if err != nil || deviceToken.Binding == nil || deviceToken.Status != oauth2.DeviceTokenPending {
-		// Unknown, decided already, or written before device codes were
-		// bound to their client: the device starts over.
-		if err != nil && err != storage.ErrNotFound {
-			h.Logger.ErrorContext(ctx, "failed to get device token", "err", err)
-		}
+	deviceRequest, challenge, browserSecret, ferr := h.startApproval(ctx, userCode)
+	if ferr != errInvalidUserCode {
+		h.attempts().giveBack(client)
+	}
+	switch {
+	case ferr == errInvalidUserCode:
 		if err := h.Templates.Device(r, w, h.getDeviceVerificationURI(), userCode, true); err != nil {
 			h.Logger.ErrorContext(ctx, "Server template error", "err", err)
 			h.renderError(r, w, http.StatusNotFound, "Page not found")
 		}
 		return
-	}
-	challenge, err := oauth2.CalculateCodeChallenge(deviceToken.Binding.ApprovalVerifier, oauth2.PKCEMethodS256)
-	if err != nil {
-		h.Logger.ErrorContext(ctx, "failed to derive device approval challenge", "err", err)
-		h.renderError(r, w, http.StatusInternalServerError, "")
+	case ferr != nil:
+		h.renderError(r, w, ferr.status, ferr.message)
 		return
 	}
+
+	// Only this browser completes the authorization (RFC 8628 §5.4): the
+	// device callback requires the value set here, whose hash the device
+	// token holds. A link to the authorization request below, sent to
+	// someone else, approves nothing.
+	http.SetCookie(w, &http.Cookie{
+		Name:     browserCookieName(deviceRequest.UserCode),
+		Value:    browserSecret,
+		Path:     h.IssuerURL.AbsPath("/device"),
+		MaxAge:   max(int(deviceRequest.Expiry.Sub(h.Now())/time.Second), 1),
+		HttpOnly: true,
+		Secure:   h.IssuerURL.Scheme == "https",
+		SameSite: http.SameSiteLaxMode,
+	})
 
 	// Redirect to the dex auth endpoint, which sends the user back to the device
 	// callback once they authenticate. The request carries no client
@@ -444,10 +510,97 @@ func (h *Handler) verifyUserCode(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, u.String(), http.StatusFound)
 }
 
+// errInvalidUserCode marks a user code that is unknown, expired or no longer
+// pending: the user is asked for the code again.
+var errInvalidUserCode = &deviceFlowError{status: http.StatusBadRequest}
+
+// startApproval looks up a pending device code by its user code and binds it
+// to the browser that entered it: it returns the device request, the PKCE
+// challenge of the authorization request to start, and the secret to set in
+// the browser, whose hash the device token now holds. A later entry of the
+// same code (another tab, or a reload) binds it anew.
+func (h *Handler) startApproval(ctx context.Context, userCode string) (storage.DeviceRequest, string, string, *deviceFlowError) {
+	serverError := &deviceFlowError{status: http.StatusInternalServerError, message: "Failed to look up the code."}
+
+	deviceRequest, err := h.Storage.GetDeviceRequest(ctx, userCode)
+	if err != nil {
+		if err != storage.ErrNotFound {
+			h.Logger.ErrorContext(ctx, "failed to get device request", "err", err)
+			return storage.DeviceRequest{}, "", "", serverError
+		}
+		return storage.DeviceRequest{}, "", "", errInvalidUserCode
+	}
+	if h.Now().After(deviceRequest.Expiry) {
+		return storage.DeviceRequest{}, "", "", errInvalidUserCode
+	}
+
+	secret := newVerifier()
+	var verifier string
+	bind := func(old storage.DeviceToken) (storage.DeviceToken, error) {
+		// Unknown, decided already, or written before device codes were
+		// bound to their client: the device starts over.
+		if old.Status != oauth2.DeviceTokenPending || old.Binding == nil {
+			return old, errDeviceDecided
+		}
+		old.Binding.BrowserBinding = browserHash(secret)
+		verifier = old.Binding.ApprovalVerifier
+		return old, nil
+	}
+	err = h.Storage.UpdateDeviceToken(ctx, deviceRequest.DeviceCode, bind)
+	for retry := 0; retry < 2 && err != nil && !errors.Is(err, errDeviceDecided) && err != storage.ErrNotFound; retry++ {
+		// A concurrent poll updated the token (optimistic concurrency).
+		err = h.Storage.UpdateDeviceToken(ctx, deviceRequest.DeviceCode, bind)
+	}
+	if err != nil {
+		if errors.Is(err, errDeviceDecided) || err == storage.ErrNotFound {
+			return storage.DeviceRequest{}, "", "", errInvalidUserCode
+		}
+		h.Logger.ErrorContext(ctx, "failed to bind device token to the browser", "err", err)
+		return storage.DeviceRequest{}, "", "", serverError
+	}
+	challenge, err := oauth2.CalculateCodeChallenge(verifier, oauth2.PKCEMethodS256)
+	if err != nil {
+		h.Logger.ErrorContext(ctx, "failed to derive device approval challenge", "err", err)
+		return storage.DeviceRequest{}, "", "", &deviceFlowError{status: http.StatusInternalServerError}
+	}
+	return deviceRequest, challenge, secret, nil
+}
+
+// browserCookieName is the cookie that binds the authorization of userCode
+// to the browser that entered it. Each user code has its own, so codes
+// entered in parallel in one browser do not displace each other.
+func browserCookieName(userCode string) string {
+	return "dex_device_" + userCode
+}
+
+// browserHash is what the device token stores of the browser's secret.
+func browserHash(secret string) string {
+	sum := sha256.Sum256([]byte(secret))
+	return base64.RawURLEncoding.EncodeToString(sum[:])
+}
+
+// fromBoundBrowser reports whether r comes from the browser the device
+// token's authorization was bound to at /device/auth/verify_code.
+func fromBoundBrowser(r *http.Request, userCode string, binding *storage.DeviceBinding) bool {
+	if binding == nil || binding.BrowserBinding == "" {
+		return false
+	}
+	c, err := r.Cookie(browserCookieName(userCode))
+	if err != nil || c.Value == "" {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(browserHash(c.Value)), []byte(binding.BrowserBinding)) == 1
+}
+
 func (h *Handler) handleDeviceCallback(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		h.Logger.ErrorContext(r.Context(), "unsupported method in device callback", "method", r.Method)
 		h.renderError(r, w, http.StatusBadRequest, "Method not allowed.")
+		return
+	}
+
+	if errCode := r.FormValue("error"); errCode != "" {
+		h.endDeviceAuthorization(w, r, errCode)
 		return
 	}
 
@@ -475,15 +628,6 @@ func (h *Handler) completeDeviceAuthorization(w http.ResponseWriter, r *http.Req
 	code := r.FormValue("code")
 	if userCode == "" || code == "" {
 		return "", &deviceFlowError{status: http.StatusBadRequest, message: "Request was missing parameters"}
-	}
-
-	// Authorization redirect callback from the OAuth2 auth flow.
-	if errMsg := r.FormValue("error"); errMsg != "" {
-		// Log the error details but don't expose them to the user.
-		h.Logger.ErrorContext(ctx, "OAuth2 authorization error",
-			"error", errMsg,
-			"error_description", r.FormValue("error_description"))
-		return "", &deviceFlowError{status: http.StatusBadRequest, message: "Authorization failed. Please try again."}
 	}
 
 	authCode, err := h.Storage.GetAuthCode(ctx, code)
@@ -515,6 +659,10 @@ func (h *Handler) completeDeviceAuthorization(w http.ResponseWriter, r *http.Req
 		return "", &deviceFlowError{status: status, message: "Invalid or expired device code."}
 	}
 	binding := deviceToken.Binding
+	if !fromBoundBrowser(r, userCode, binding) {
+		h.Logger.InfoContext(ctx, "device callback from a browser that did not enter the user code", "client_id", binding.ClientID)
+		return "", errOtherBrowser
+	}
 
 	// The code must be the approval of this device code: minted for the
 	// bound client (of the same source), for the device callback, for
@@ -541,9 +689,13 @@ func (h *Handler) completeDeviceAuthorization(w http.ResponseWriter, r *http.Req
 		return "", &deviceFlowError{status: http.StatusBadRequest, message: "The client is not available."}
 	}
 
-	consentRecorded := h.consentRecorded(binding.ClientSource)
+	consentRecorded := h.consentRecorded()
 
 	approve := func(old storage.DeviceToken) (storage.DeviceToken, error) {
+		if !fromBoundBrowser(r, userCode, old.Binding) {
+			// Bound to another browser since it was read.
+			return old, errNotBoundBrowser
+		}
 		if old.Status == oauth2.DeviceTokenApproved && old.Binding != nil && old.Binding.ApprovalCode == code {
 			// The same callback again (a reload).
 			return old, nil
@@ -566,6 +718,9 @@ func (h *Handler) completeDeviceAuthorization(w http.ResponseWriter, r *http.Req
 		if errors.Is(err, errDeviceDecided) {
 			return "", &deviceFlowError{status: http.StatusBadRequest, message: "This device code was already used."}
 		}
+		if errors.Is(err, errNotBoundBrowser) {
+			return "", errOtherBrowser
+		}
 		h.Logger.ErrorContext(ctx, "failed to update device token", "err", err)
 		return "", &deviceFlowError{status: http.StatusInternalServerError, message: "Failed to record the approval."}
 	}
@@ -573,18 +728,90 @@ func (h *Handler) completeDeviceAuthorization(w http.ResponseWriter, r *http.Req
 	return client.Name, nil
 }
 
-var errDeviceDecided = errors.New("device authorization already decided")
+var (
+	errDeviceDecided   = errors.New("device authorization already decided")
+	errNotBoundBrowser = errors.New("device authorization bound to another browser")
+	// errOtherBrowser answers a callback from a browser other than the one
+	// that entered the user code (RFC 8628 §5.4).
+	errOtherBrowser = &deviceFlowError{
+		status:  http.StatusBadRequest,
+		message: "This authorization was not started in this browser. Enter the code shown on your device yourself, in this browser.",
+	}
+)
 
-// consentRecorded reports whether an approval of a client with this source
-// rests on the user's recorded consent: the approval page was shown and
-// recorded the decision, or recorded consent let Dex skip it. Then the
-// tokens are released only while that consent is still recorded. It holds
-// whenever consent is recorded at all (sessions) and the page is not skipped
-// server-wide for the client (registered clients with SkipApproval). It is
-// decided by configuration, not by the consent present when the browser
-// reaches the callback, so a withdrawal before the callback is enforced too.
-func (h *Handler) consentRecorded(clientSource string) bool {
-	return h.SessionsEnabled && !(h.SkipApproval && clientSource == "")
+// endDeviceAuthorization handles a device callback that carries an error
+// instead of a code: the authorization request Dex started for the device
+// code ended unsuccessfully. access_denied (the user refused at the approval
+// page) ends the device flow, so that polling answers access_denied instead
+// of authorization_pending (RFC 8628 §3.5). The state is the user code, and only the browser the authorization
+// was bound to at /device/auth/verify_code ends it: someone who merely knows
+// the user code does not. Other errors leave the device code pending, so the
+// user may enter it again.
+func (h *Handler) endDeviceAuthorization(w http.ResponseWriter, r *http.Request, errCode string) {
+	ctx := r.Context()
+	// Log the error details but don't expose them to the user.
+	h.Logger.InfoContext(ctx, "device authorization ended with an error",
+		"error", errCode, "error_description", r.FormValue("error_description"))
+	failed := &deviceFlowError{status: http.StatusBadRequest, message: "Authorization failed. Please try again."}
+
+	userCode := r.FormValue("state")
+	if errCode != oauth2.AccessDenied || userCode == "" {
+		h.writeFlowError(r, w, failed)
+		return
+	}
+	deviceReq, err := h.Storage.GetDeviceRequest(ctx, userCode)
+	if err != nil || h.Now().After(deviceReq.Expiry) {
+		if err != nil && err != storage.ErrNotFound {
+			h.Logger.ErrorContext(ctx, "failed to get device request", "err", err)
+			h.renderError(r, w, http.StatusInternalServerError, "Failed to record the refusal.")
+			return
+		}
+		h.writeFlowError(r, w, failed)
+		return
+	}
+	deny := func(old storage.DeviceToken) (storage.DeviceToken, error) {
+		if !fromBoundBrowser(r, userCode, old.Binding) {
+			return old, errNotBoundBrowser
+		}
+		switch old.Status {
+		case oauth2.DeviceTokenDenied:
+			// The same callback again (a reload).
+			return old, nil
+		case oauth2.DeviceTokenPending:
+			old.Status = oauth2.DeviceTokenDenied
+			return old, nil
+		default:
+			return old, errDeviceDecided
+		}
+	}
+	err = h.Storage.UpdateDeviceToken(ctx, deviceReq.DeviceCode, deny)
+	for retry := 0; retry < 2 && err != nil && !errors.Is(err, errDeviceDecided) && !errors.Is(err, errNotBoundBrowser) && err != storage.ErrNotFound; retry++ {
+		// A concurrent poll updated the token (optimistic concurrency).
+		err = h.Storage.UpdateDeviceToken(ctx, deviceReq.DeviceCode, deny)
+	}
+	switch {
+	case err == nil:
+		h.renderError(r, w, http.StatusForbidden, "Access was denied. The device has not been authorized.")
+	case errors.Is(err, errNotBoundBrowser):
+		h.Logger.InfoContext(ctx, "device refusal from a browser that did not enter the user code", "client_id", deviceReq.ClientID)
+		h.writeFlowError(r, w, failed)
+	case errors.Is(err, errDeviceDecided), err == storage.ErrNotFound:
+		h.writeFlowError(r, w, failed)
+	default:
+		h.Logger.ErrorContext(ctx, "failed to deny device token", "err", err)
+		h.renderError(r, w, http.StatusInternalServerError, "Failed to record the refusal.")
+	}
+}
+
+// consentRecorded reports whether an approval rests on the user's recorded
+// consent: the approval page, which a device authorization always shows,
+// recorded the decision. Then the tokens are released only while that
+// consent is still recorded. It holds whenever consent is recorded at all
+// (sessions). It is decided by configuration, not by the consent present
+// when the browser reaches the callback, so a withdrawal before the callback
+// is enforced too.
+func (h *Handler) consentRecorded() bool {
+	return h.SessionsEnabled
 }
 
 // sameScopes reports whether a and b hold the same scopes, in any order.

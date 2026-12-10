@@ -391,7 +391,10 @@ type ApprovalClient struct {
 	DeclaredName string
 }
 
-func (t *Templates) Approval(r *http.Request, w http.ResponseWriter, authReqID, username, clientName string, scopes []string, resource *ApprovalResource, metadataClient *ApprovalClient) error {
+// device marks the authorization of a device (RFC 8628): the page tells the
+// user to continue only if they started it themselves on a device in their
+// possession (RFC 8628 §5.4).
+func (t *Templates) Approval(r *http.Request, w http.ResponseWriter, authReqID, username, clientName string, scopes []string, resource *ApprovalResource, metadataClient *ApprovalClient, device bool) error {
 	accesses := []string{}
 	for _, scope := range scopes {
 		access, ok := scopeDescriptions[scope]
@@ -411,8 +414,9 @@ func (t *Templates) Approval(r *http.Request, w http.ResponseWriter, authReqID, 
 		Scopes         []string
 		Resource       *ApprovalResource
 		MetadataClient *ApprovalClient
+		Device         bool
 		ReqPath        string
-	}{username, clientName, authReqID, accesses, resource, metadataClient, r.URL.Path}
+	}{username, clientName, authReqID, accesses, resource, metadataClient, device, r.URL.Path}
 	return renderTemplate(w, t.approvalTmpl, data)
 }
 

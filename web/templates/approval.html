@@ -5,6 +5,14 @@
 
   <hr class="dex-separator">
   <div>
+    {{ if .Device }}
+    <div class="dex-error-box" data-device-warning>
+      You are authorizing a device: <strong>{{ .Client }}</strong> on a device
+      asks for access to your account. Continue only if you started this
+      yourself, on a device that is in your possession. If someone sent you
+      this link or code, cancel.
+    </div>
+    {{ end }}
     {{ with .MetadataClient }}
     <div class="dex-subtle-text" data-metadata-client>
       This application is not registered with this server. It is identified by

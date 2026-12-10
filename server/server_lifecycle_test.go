@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"path"
 	"strings"
 	"sync"
 	"testing"
@@ -287,14 +286,8 @@ func TestAuthorizationControlDeviceRelease(t *testing.T) {
 		require.NoError(t, err)
 		var code device.DeviceCodeResponse
 		require.NoError(t, json.Unmarshal(raw, &code))
-		verify, err := url.Parse(issuer)
-		require.NoError(t, err)
-		verify.Path = path.Join(verify.Path, "/device/auth/verify_code")
-		resp, err := httpServer.Client().PostForm(verify.String(), url.Values{"user_code": {code.UserCode}})
-		require.NoError(t, err)
-		_, _ = io.ReadAll(resp.Body)
-		resp.Body.Close()
-		return code, resp
+		c, page, _ := approveDevice(t, httpServer.Client().Transport, issuer, code.UserCode, "mock")
+		return code, approveConsent(t, c, page)
 	}
 	approve := func(t *testing.T) string {
 		code, resp := start(t)

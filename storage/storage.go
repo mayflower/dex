@@ -955,6 +955,11 @@ type DeviceBinding struct {
 	// ConsentRecorded reports that the approval was covered by the user's
 	// recorded consent; the tokens are released only while it still is.
 	ConsentRecorded bool `json:"consentRecorded,omitempty"`
+	// BrowserBinding is the hash of a random value Dex set as a cookie in
+	// the browser that entered the user code. Only that browser completes
+	// or refuses the authorization (RFC 8628 §5.4): a link to the started
+	// authorization request, sent to someone else, does not.
+	BrowserBinding string `json:"browserBinding,omitempty"`
 }
 
 // EncodeDeviceBinding serializes a binding for backends that store it as

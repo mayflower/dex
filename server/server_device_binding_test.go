@@ -62,6 +62,16 @@ func approveConsent(t *testing.T, c *http.Client, page *http.Response) *http.Res
 	return resp
 }
 
+// approveDeviceFully enters the user code and approves the approval page,
+// which a device authorization always shows with the device warning (RFC 8628
+// §5.4). It returns the device success page.
+func approveDeviceFully(t *testing.T, transport http.RoundTripper, issuer, userCode, connID string) *http.Response {
+	t.Helper()
+	c, page, body := approveDevice(t, transport, issuer, userCode, connID)
+	require.Contains(t, body, "data-device-warning", "the approval page warns that a device is being authorized")
+	return approveConsent(t, c, page)
+}
+
 // deviceSuccess asserts that the browser ended on the device success page.
 func deviceSuccess(t *testing.T, resp *http.Response) {
 	t.Helper()
@@ -120,8 +130,7 @@ func TestInteropDeviceAPIAcrossReplicas(t *testing.T) {
 			conf.Endpoint.AuthStyle = oauth2.AuthStyleInParams
 			da, err := conf.DeviceAuth(r.ctx, oauth2.SetAuthURLParam("resource", r.resource))
 			require.NoError(t, err)
-			_, page, _ := approveDevice(t, r.balancer, r.issuer, da.UserCode, r.connID)
-			deviceSuccess(t, page)
+			deviceSuccess(t, approveDeviceFully(t, r.balancer, r.issuer, da.UserCode, r.connID))
 
 			da.Interval = 1
 			tok, err := conf.DeviceAccessToken(r.ctx, da, oauth2.SetAuthURLParam("resource", r.resource))
@@ -209,8 +218,7 @@ func TestDeviceClientBinding(t *testing.T) {
 		status, body = pollDevice(t, hc, issuer, code.DeviceCode, otherAuth)
 		expect(status, body, http.StatusBadRequest, "invalid_grant")
 
-		_, page, _ := approveDevice(t, hc.Transport, issuer, code.UserCode, "mock")
-		deviceSuccess(t, page)
+		deviceSuccess(t, approveDeviceFully(t, hc.Transport, issuer, code.UserCode, "mock"))
 
 		status, body = pollDevice(t, hc, issuer, code.DeviceCode, url.Values{"client_id": {"tv"}})
 		expect(status, body, http.StatusUnauthorized, "invalid_client")
@@ -232,8 +240,7 @@ func TestDeviceClientBinding(t *testing.T) {
 
 	t.Run("public", func(t *testing.T) {
 		code := startDevice(t, hc, issuer, url.Values{"client_id": {"pub"}, "scope": {"openid"}})
-		_, page, _ := approveDevice(t, hc.Transport, issuer, code.UserCode, "mock")
-		deviceSuccess(t, page)
+		deviceSuccess(t, approveDeviceFully(t, hc.Transport, issuer, code.UserCode, "mock"))
 		status, body := pollDevice(t, hc, issuer, code.DeviceCode, tvAuth)
 		expect(status, body, http.StatusBadRequest, "invalid_grant")
 
@@ -253,8 +260,7 @@ func TestDeviceClientBinding(t *testing.T) {
 
 	t.Run("concurrent polls release once", func(t *testing.T) {
 		code := startDevice(t, hc, issuer, with(tvAuth, "scope", "openid"))
-		_, page, _ := approveDevice(t, hc.Transport, issuer, code.UserCode, "mock")
-		deviceSuccess(t, page)
+		deviceSuccess(t, approveDeviceFully(t, hc.Transport, issuer, code.UserCode, "mock"))
 		var (
 			wg       sync.WaitGroup
 			mu       sync.Mutex
@@ -308,11 +314,8 @@ func TestDeviceReleaseEnforcement(t *testing.T) {
 	approved := func(t *testing.T) device.DeviceCodeResponse {
 		code := startDevice(t, hc, issuer, apiRequest)
 		c, page, body := approveDevice(t, hc.Transport, issuer, code.UserCode, "mock")
-		if strings.HasSuffix(page.Request.URL.Path, "/approval") {
-			require.Contains(t, body, "api.read", "the approval page names the resource scope")
-			page = approveConsent(t, c, page)
-		}
-		deviceSuccess(t, page)
+		require.Contains(t, body, "api.read", "the approval page names the resource scope")
+		deviceSuccess(t, approveConsent(t, c, page))
 		return code
 	}
 
@@ -379,8 +382,7 @@ func TestDeviceReleaseEnforcement(t *testing.T) {
 
 	t.Run("openid only needs no recorded consent", func(t *testing.T) {
 		code := startDevice(t, hc, issuer, url.Values{"client_id": {"pub"}, "scope": {"openid"}})
-		_, page, _ := approveDevice(t, hc.Transport, issuer, code.UserCode, "mock")
-		deviceSuccess(t, page)
+		deviceSuccess(t, approveDeviceFully(t, hc.Transport, issuer, code.UserCode, "mock"))
 		status, body := pollDevice(t, hc, issuer, code.DeviceCode, pub)
 		require.Equal(t, http.StatusOK, status, body)
 	})
@@ -433,8 +435,7 @@ func TestAuditDeviceFlow(t *testing.T) {
 	require.Equal(t, http.StatusBadRequest, status)
 	status, _ = pollDevice(t, hc, issuer, code.DeviceCode, url.Values{"client_id": {"other"}, "client_secret": {"other-secret"}})
 	require.Equal(t, http.StatusBadRequest, status)
-	_, page, _ := approveDevice(t, hc.Transport, issuer, code.UserCode, "mock")
-	deviceSuccess(t, page)
+	deviceSuccess(t, approveDeviceFully(t, hc.Transport, issuer, code.UserCode, "mock"))
 	status, body := pollDevice(t, hc, issuer, code.DeviceCode, tvAuth)
 	require.Equal(t, http.StatusOK, status, body)
 
@@ -487,8 +488,8 @@ func TestDeviceDenialNeedsOwnRequest(t *testing.T) {
 	require.Equal(t, dexoauth2.DeviceTokenPending, tok.Status, "a foreign request does not end the device flow")
 
 	// The device's own request, refused for the same reason, does.
-	_, page, _ := approveDevice(t, hc.Transport, issuer, code.UserCode, "mock")
-	require.NotEqual(t, http.StatusOK, page.StatusCode)
+	c, page, _ := approveDevice(t, hc.Transport, issuer, code.UserCode, "mock")
+	require.NotEqual(t, http.StatusOK, approveConsent(t, c, page).StatusCode)
 	status, body := pollDevice(t, hc, issuer, code.DeviceCode, url.Values{"client_id": {"pub"}})
 	require.Equal(t, http.StatusBadRequest, status, body)
 	require.Equal(t, "access_denied", body["error"])

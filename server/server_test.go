@@ -1571,23 +1571,9 @@ func TestOAuth2DeviceFlow(t *testing.T) {
 					t.Errorf("Unexpected Device Code Response Format %v", string(responseBody))
 				}
 
-				// Mock the user hitting the verification URI and posting the form
-				verifyURL, _ := url.Parse(issuer.String())
-				verifyURL.Path = path.Join(verifyURL.Path, "/device/auth/verify_code")
-				urlData := url.Values{}
-				urlData.Set("user_code", deviceCode.UserCode)
-				resp, err = http.PostForm(verifyURL.String(), urlData)
-				if err != nil {
-					t.Errorf("Error Posting Form: %v", err)
-				}
-				defer resp.Body.Close()
-				responseBody, err = io.ReadAll(resp.Body)
-				if err != nil {
-					t.Errorf("Could read verification response %v", err)
-				}
-				if resp.StatusCode != http.StatusOK {
-					t.Errorf("%v - Unexpected Response Type.  Expected 200 got  %v.  Response: %v", tc.name, resp.StatusCode, string(responseBody))
-				}
+				// The user enters the code at the verification URI and
+				// approves the device.
+				deviceSuccess(t, approveDeviceFully(t, httpServer.Client().Transport, issuer.String(), deviceCode.UserCode, "mock"))
 
 				// Hit the Token Endpoint, and try and get an access token
 				tokenURL, _ := url.Parse(issuer.String())

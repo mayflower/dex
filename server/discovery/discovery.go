@@ -95,7 +95,7 @@ type Document struct {
 	Token          string `json:"token_endpoint"`
 	Keys           string `json:"jwks_uri"`
 	UserInfo       string `json:"userinfo_endpoint"`
-	DeviceEndpoint string `json:"device_authorization_endpoint"`
+	DeviceEndpoint string `json:"device_authorization_endpoint,omitempty"`
 	Introspect     string `json:"introspection_endpoint"`
 	EndSession     string `json:"end_session_endpoint,omitempty"`
 	// BackchannelLogout and BackchannelLogoutSession advertise OIDC Back-Channel
@@ -371,6 +371,10 @@ func (h *Handler) construct(ctx context.Context) (Document, error) {
 	sort.Strings(d.ResponseTypes)
 
 	d.GrantTypes = h.GrantTypes
+	// RFC 8628 §4: the device authorization endpoint exists only with its grant.
+	if !slices.Contains(h.GrantTypes, oauth2.GrantTypeDeviceCode) {
+		d.DeviceEndpoint = ""
+	}
 
 	if h.SessionsEnabled {
 		d.EndSession = h.IssuerURL.AbsURL("/logout")

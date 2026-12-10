@@ -105,8 +105,13 @@ func (h *Handler) buildApprovedURL(authReq storage.AuthRequest) string {
 // user approves each task grant as requested. Earlier consent to a scope, even
 // the broad scope the details narrow, does not approve them, and details are
 // not recorded as consent.
+//
+// A device authorization is never exempt (RFC 8628 §5.4): the user is always
+// asked to confirm that they started it on a device in their possession, so
+// a link or code sent by someone else cannot approve that person's device
+// without the user's knowledge.
 func Satisfied(ctx context.Context, store storage.Storage, skipApproval bool, authReq *storage.AuthRequest, client clientlookup.Client) bool {
-	if authReq.ForceApprovalPrompt || len(authReq.AuthorizationDetails) > 0 {
+	if authReq.ForceApprovalPrompt || len(authReq.AuthorizationDetails) > 0 || IsDevice(authReq.RedirectURI) {
 		return false
 	}
 	metadata := client.Provenance.StoredSource() != ""
@@ -124,6 +129,14 @@ func Satisfied(ctx context.Context, store storage.Storage, skipApproval bool, au
 		return false
 	}
 	return covered(ui, client, authReq.Resource, authReq.Scopes)
+}
+
+// IsDevice reports whether an authorization request is the one Dex starts
+// for the device flow: its redirect is the device callback, recognized by
+// its path as the auth flow does.
+func IsDevice(redirectURI string) bool {
+	u, err := url.Parse(redirectURI)
+	return err == nil && strings.HasSuffix(u.Path, oauth2.DeviceCallbackURI)
 }
 
 // Held reports whether the user's consent to client for resource ("" for
@@ -257,7 +270,7 @@ func (h *Handler) handleApproval(w http.ResponseWriter, r *http.Request) {
 				api.Details = append(api.Details, templates.ApprovalDetail{Type: d.Type, Actions: d.Actions, Identifier: d.Identifier})
 			}
 		}
-		if err := h.Templates.Approval(r, w, authReq.ID, authReq.Claims.Username, client.Name, scopes, api, metadataClient); err != nil {
+		if err := h.Templates.Approval(r, w, authReq.ID, authReq.Claims.Username, client.Name, scopes, api, metadataClient, IsDevice(authReq.RedirectURI)); err != nil {
 			h.Logger.ErrorContext(ctx, "server template error", "err", err)
 		}
 	case http.MethodPost:

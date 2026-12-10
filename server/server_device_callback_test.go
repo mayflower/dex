@@ -1,6 +1,8 @@
 package server
 
 import (
+	"crypto/sha256"
+	"encoding/base64"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -15,6 +17,16 @@ import (
 	"github.com/dexidp/dex/storage"
 )
 
+// browserSecret is the binding secret the tests' browser holds.
+const browserSecret = "browser-binding-secret-0123456789-abcdefghij"
+
+// browserBindingHash is what the device token stores of a browser's binding
+// secret: its SHA-256, base64url encoded.
+func browserBindingHash(secret string) string {
+	sum := sha256.Sum256([]byte(secret))
+	return base64.RawURLEncoding.EncodeToString(sum[:])
+}
+
 func TestDeviceCallback(t *testing.T) {
 	t0 := time.Now()
 
@@ -24,6 +36,9 @@ func TestDeviceCallback(t *testing.T) {
 		state string
 		code  string
 		error string
+		// cookie is the browser's binding secret: "" sends the one the
+		// device token is bound to, "-" none.
+		cookie string
 	}
 
 	// The device token's approval verifier and the challenge of the
@@ -64,6 +79,7 @@ func TestDeviceCallback(t *testing.T) {
 			ClientID:         "testclient",
 			Scopes:           []string{"openid", "profile", "email"},
 			ApprovalVerifier: verifier,
+			BrowserBinding:   browserBindingHash(browserSecret),
 		}
 	}
 	baseDeviceToken := storage.DeviceToken{
@@ -298,6 +314,39 @@ func TestDeviceCallback(t *testing.T) {
 			expectedResponseCode: http.StatusBadRequest,
 		},
 		{
+			// RFC 8628 §5.4: the callback comes from a browser that did not
+			// enter the user code, e.g. one that followed a link to the
+			// authorization request sent by the device's owner.
+			testName:             "Callback from a browser without the binding",
+			values:               formValues{state: "XXXX-XXXX", code: "somecode", cookie: "-"},
+			testAuthCode:         baseAuthCode,
+			testDeviceRequest:    baseDeviceRequest,
+			testDeviceToken:      baseDeviceToken,
+			expectedResponseCode: http.StatusBadRequest,
+		},
+		{
+			testName:             "Callback from another browser",
+			values:               formValues{state: "XXXX-XXXX", code: "somecode", cookie: "another-browser"},
+			testAuthCode:         baseAuthCode,
+			testDeviceRequest:    baseDeviceRequest,
+			testDeviceToken:      baseDeviceToken,
+			expectedResponseCode: http.StatusBadRequest,
+		},
+		{
+			// Entered by an earlier version, which bound no browser.
+			testName:          "Device token without a browser binding",
+			values:            baseFormValues,
+			testAuthCode:      baseAuthCode,
+			testDeviceRequest: baseDeviceRequest,
+			testDeviceToken: func() storage.DeviceToken {
+				tok := baseDeviceToken
+				tok.Binding = binding()
+				tok.Binding.BrowserBinding = ""
+				return tok
+			}(),
+			expectedResponseCode: http.StatusBadRequest,
+		},
+		{
 			// The approval is recorded; nothing is redeemed or minted.
 			testName:             "Successful Approval",
 			values:               baseFormValues,
@@ -364,6 +413,13 @@ func TestDeviceCallback(t *testing.T) {
 			u.RawQuery = q.Encode()
 			req, _ := http.NewRequest("GET", u.String(), nil)
 			req.Header.Set("Content-Type", "application/x-www-form-urlencoded; param=value")
+			switch tc.values.cookie {
+			case "":
+				req.AddCookie(&http.Cookie{Name: "dex_device_" + tc.values.state, Value: browserSecret})
+			case "-":
+			default:
+				req.AddCookie(&http.Cookie{Name: "dex_device_" + tc.values.state, Value: tc.values.cookie})
+			}
 
 			rr := httptest.NewRecorder()
 			s.ServeHTTP(rr, req)
@@ -389,6 +445,8 @@ func TestDeviceCallback(t *testing.T) {
 				}
 			} else if rr.Code == http.StatusOK {
 				t.Errorf("%s: unexpected success", tc.testName)
+			} else if got, err := s.storage.GetDeviceToken(ctx, "devicecode"); err == nil && got.Status == oauth2.DeviceTokenApproved {
+				t.Errorf("%s: a refused callback recorded an approval", tc.testName)
 			}
 
 			if len(tc.expectedServerResponse) > 0 {

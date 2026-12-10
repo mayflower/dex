@@ -45,7 +45,7 @@ func TestHandleDeviceCode(t *testing.T) {
 			clientID:             "test",
 			requestType:          "GET",
 			scopes:               []string{"openid", "profile", "email"},
-			expectedResponseCode: http.StatusBadRequest,
+			expectedResponseCode: http.StatusMethodNotAllowed,
 			expectedContentType:  "application/json",
 		},
 		{
@@ -336,6 +336,7 @@ func TestDeviceCodeClientAuthentication(t *testing.T) {
 		{"unknown client", url.Values{"client_id": {"nope"}}, "", "", http.StatusUnauthorized, ""},
 		{"wrong secret in form", url.Values{"client_id": {"conf"}, "client_secret": {"wrong"}}, "", "", http.StatusUnauthorized, ""},
 		{"wrong secret in basic auth", url.Values{}, "conf", "wrong", http.StatusUnauthorized, ""},
+		{"unknown client in basic auth", url.Values{}, "nope", "s3cret", http.StatusUnauthorized, ""},
 		// RFC 6749 §2.3: a client must not use more than one authentication method.
 		{"basic auth and form secret together", url.Values{"client_id": {"conf"}, "client_secret": {"s3cret"}}, "conf", "s3cret", http.StatusBadRequest, ""},
 		{"conflicting client ids", url.Values{"client_id": {"other"}}, "conf", "s3cret", http.StatusBadRequest, ""},
@@ -365,6 +366,16 @@ func TestDeviceCodeClientAuthentication(t *testing.T) {
 
 			if rr.Code != tc.expectedCode {
 				t.Fatalf("expected status %d, got %d: %s", tc.expectedCode, rr.Code, rr.Body)
+			}
+			// RFC 6749 §5.2: a client that failed to authenticate with HTTP
+			// Basic gets a Basic challenge.
+			challenge := rr.Header().Get("WWW-Authenticate")
+			if tc.basicID != "" && rr.Code == http.StatusUnauthorized {
+				if !strings.HasPrefix(challenge, "Basic ") {
+					t.Errorf("expected a Basic challenge, got %q", challenge)
+				}
+			} else if challenge != "" {
+				t.Errorf("unexpected challenge %q", challenge)
 			}
 			if tc.expectedID == "" {
 				return

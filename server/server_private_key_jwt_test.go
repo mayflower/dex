@@ -11,11 +11,9 @@ import (
 	"crypto/elliptic"
 	"crypto/rand"
 	"encoding/json"
-	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"path"
 	"strings"
 	"testing"
 	"time"
@@ -241,14 +239,7 @@ func TestPrivateKeyJWTDeviceFlow(t *testing.T) {
 
 	// The user approves; the device callback re-checks the client without
 	// the assertion.
-	verify, err := url.Parse(issuer)
-	require.NoError(t, err)
-	verify.Path = path.Join(verify.Path, "/device/auth/verify_code")
-	resp, err := httpServer.Client().PostForm(verify.String(), url.Values{"user_code": {code.UserCode}})
-	require.NoError(t, err)
-	page, _ := io.ReadAll(resp.Body)
-	resp.Body.Close()
-	require.Equal(t, http.StatusOK, resp.StatusCode, string(page))
+	deviceSuccess(t, approveDeviceFully(t, httpServer.Client().Transport, issuer, code.UserCode, "mock"))
 
 	// Credentials presented while polling are verified, not ignored: a
 	// replayed assertion is rejected.

@@ -1,9 +1,15 @@
 package consent
 
 import (
+	"io"
+	"log/slog"
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/dexidp/dex/server/clientlookup"
+	"github.com/dexidp/dex/storage"
+	"github.com/dexidp/dex/storage/memory"
 )
 
 func TestScopesCoveredByConsent(t *testing.T) {
@@ -77,4 +83,25 @@ func TestConsentIsolatedBetweenClients(t *testing.T) {
 	// client-a should have consent.
 	require.True(t, scopesCoveredByConsent(approvedForA["client-a"], []string{"openid", "email"}),
 		"consent for client-a should cover client-a's requested scopes")
+}
+
+// TestSatisfiedNeverForDevice: a device authorization always asks (RFC 8628
+// §5.4), whether approval is skipped server-wide or consent was recorded.
+func TestSatisfiedNeverForDevice(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	store := memory.New(logger)
+	ctx := t.Context()
+	require.NoError(t, store.CreateUserIdentity(ctx, storage.UserIdentity{
+		UserID: "u", ConnectorID: "c", Consents: map[string][]string{"tv": {"openid", "profile"}},
+	}))
+	client := clientlookup.Client{Client: storage.Client{ID: "tv"}}
+	for _, redirect := range []string{"/device/callback", "/dex/device/callback", "https://dex.example.com/dex/device/callback"} {
+		req := &storage.AuthRequest{ClientID: "tv", RedirectURI: redirect, Scopes: []string{"openid", "profile"}, Claims: storage.Claims{UserID: "u"}, ConnectorID: "c"}
+		require.False(t, Satisfied(ctx, store, true, req, client), redirect)
+		require.False(t, Satisfied(ctx, store, false, req, client), redirect)
+	}
+	// The same request of the code flow is satisfied.
+	req := &storage.AuthRequest{ClientID: "tv", RedirectURI: "https://app.example.com/callback", Scopes: []string{"openid", "profile"}, Claims: storage.Claims{UserID: "u"}, ConnectorID: "c"}
+	require.True(t, Satisfied(ctx, store, true, req, client))
+	require.True(t, Satisfied(ctx, store, false, req, client))
 }

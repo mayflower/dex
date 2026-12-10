@@ -106,18 +106,25 @@ func (g *deviceCode) Authorize(ctx context.Context, req *Request, client storage
 
 	switch deviceToken.Status {
 	case oauth2.DeviceTokenPending:
-		// Rate limiting: increase the poll interval until the device waits
-		// long enough.
+		// Rate limiting (RFC 8628 §3.5): increase the poll interval until
+		// the device waits long enough. Decided inside the atomic update,
+		// against the last poll as stored, so concurrent polls cannot all
+		// pass; the previous poll may have been timed by another replica's
+		// clock, so a poll up to pollSkew early is still in time.
 		slowDown := false
-		pollInterval := deviceToken.PollIntervalSeconds
-		if now.Before(deviceToken.LastRequestTime.Add(time.Second * time.Duration(pollInterval))) {
-			slowDown = true
-			pollInterval += 5
-		} else {
-			pollInterval = 5
-		}
 		updater := func(old storage.DeviceToken) (storage.DeviceToken, error) {
-			old.PollIntervalSeconds = pollInterval
+			slowDown = false
+			if old.Status != oauth2.DeviceTokenPending {
+				// Decided since it was read: the next poll sees it.
+				return old, nil
+			}
+			interval := time.Duration(old.PollIntervalSeconds) * time.Second
+			if interval > 0 && now.Before(old.LastRequestTime.Add(interval-pollSkew)) {
+				slowDown = true
+				old.PollIntervalSeconds += 5
+			} else {
+				old.PollIntervalSeconds = 5
+			}
 			old.LastRequestTime = now
 			return old, nil
 		}
@@ -202,6 +209,10 @@ func (g *deviceCode) release(ctx context.Context, req *Request, client storage.C
 	}
 	return resp, nil
 }
+
+// pollSkew is how much earlier than its interval a device poll may arrive
+// and still not be told to slow down: the clocks of replicas differ a little.
+const pollSkew = 2 * time.Second
 
 // updateDeviceToken updates a device token, retrying a few times: a poll and
 // the user's approval may update one device token concurrently, and backends

@@ -441,7 +441,7 @@ func (s *Server) mount(routes router.Mux, c Config, rc resolvedConfig) {
 		},
 		&device.Handler{
 			SessionsEnabled:  sessions.Enabled(),
-			SkipApproval:     c.SkipApprovalScreen,
+			GrantEnabled:     slices.Contains(rc.grantTypes, oauth2.GrantTypeDeviceCode),
 			Clients:          clients,
 			ClientAuth:       clientAuth,
 			IssuerURL:        s.issuerURL,
