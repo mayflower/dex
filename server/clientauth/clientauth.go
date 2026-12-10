@@ -129,8 +129,26 @@ func invalidRequest(desc string) *oauth2.Error {
 	return &oauth2.Error{Type: oauth2.InvalidRequest, Description: desc, Status: http.StatusBadRequest}
 }
 
+// invalidClient is the single answer to every failed client authentication:
+// an unknown client, a wrong credential, a disallowed method and a public
+// client where authentication is required are indistinguishable, so the
+// response reveals neither whether a client exists nor how it is registered.
 func invalidClient() *oauth2.Error {
 	return &oauth2.Error{Type: oauth2.InvalidClient, Description: "Invalid client credentials.", Status: http.StatusUnauthorized}
+}
+
+// Realm is the realm of the Basic challenge sent with invalid_client.
+const Realm = "dex"
+
+// Challenge sets the WWW-Authenticate header an invalid_client response with
+// status 401 must carry (RFC 6749 §5.2; RFC 9110 §15.5.2). The challenge
+// names the Basic scheme, the only Authorization scheme a client
+// authenticates with. Every endpoint that authenticates clients calls it
+// before it writes an error response; it does nothing for other errors.
+func Challenge(w http.ResponseWriter, typ string, status int) {
+	if typ == oauth2.InvalidClient && status == http.StatusUnauthorized {
+		w.Header().Set("WWW-Authenticate", `Basic realm="`+Realm+`"`)
+	}
 }
 
 // Parse reads the client credentials of a request: from the HTTP Basic
@@ -138,6 +156,9 @@ func invalidClient() *oauth2.Error {
 // other parameters from. A request that uses more than one method, names two
 // different clients, repeats a credential parameter or encodes a credential
 // improperly is rejected rather than resolved by precedence (RFC 6749 §2.3).
+// A parameter sent without a value counts as omitted (RFC 6749 §3.1, §3.2).
+// A malformed Basic header is a failed authentication: invalid_client with
+// status 401 (RFC 6749 §5.2).
 func Parse(r *http.Request, form url.Values) (Credentials, *oauth2.Error) {
 	for _, p := range []string{"client_id", "client_secret", paramClientAssertion, paramClientAssertionType} {
 		if len(form[p]) > 1 {
@@ -145,7 +166,7 @@ func Parse(r *http.Request, form url.Values) (Credentials, *oauth2.Error) {
 		}
 	}
 	formID := form.Get("client_id")
-	if form.Has(paramClientAssertion) || form.Has(paramClientAssertionType) {
+	if form.Get(paramClientAssertion) != "" || form.Get(paramClientAssertionType) != "" {
 		return parseAssertion(r, form, formID)
 	}
 
@@ -154,20 +175,20 @@ func Parse(r *http.Request, form url.Values) (Credentials, *oauth2.Error) {
 	if authz := r.Header.Get("Authorization"); authz != "" && hasScheme(authz, "Basic") {
 		basicID, basicSecret, ok := r.BasicAuth()
 		if !ok {
-			return Credentials{}, invalidRequest("Malformed Basic authorization header.")
+			return Credentials{}, invalidClient()
 		}
 		id, err := url.QueryUnescape(basicID)
 		if err != nil {
-			return Credentials{}, invalidRequest("client_id improperly encoded")
+			return Credentials{}, invalidClient()
 		}
 		secret, err := url.QueryUnescape(basicSecret)
 		if err != nil {
-			return Credentials{}, invalidRequest("client_secret improperly encoded")
+			return Credentials{}, invalidClient()
 		}
 		if id == "" {
 			return Credentials{}, invalidClient()
 		}
-		if form.Has("client_secret") {
+		if formSecret != "" {
 			return Credentials{}, invalidRequest("Multiple client authentication methods are not allowed.")
 		}
 		if formID != "" && formID != id {
@@ -336,7 +357,7 @@ func (a *Authenticator) authenticate(ctx context.Context, resolved clientlookup.
 func (a *Authenticator) identifyPublic(ctx context.Context, client storage.Client, method Method, req Requirement) (Result, *oauth2.Error) {
 	if req == Required {
 		a.Logger.InfoContext(ctx, "client authentication required, but the client is public", "client_id", client.ID)
-		return Result{}, &oauth2.Error{Type: oauth2.InvalidClient, Description: "Client authentication is required.", Status: http.StatusUnauthorized}
+		return Result{}, invalidClient()
 	}
 	return Result{Client: client, Method: method}, nil
 }

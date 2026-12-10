@@ -385,8 +385,21 @@ func (h *Handler) handleToken(w http.ResponseWriter, r *http.Request) {
 		reject(&oauth2.Error{Type: oauth2.InvalidRequest, Status: http.StatusBadRequest}, "")
 		return
 	}
+	// Empty parameters count as omitted, and a single-valued parameter must
+	// not be repeated (RFC 6749 §3.2), for every grant: no grant reads a
+	// first value that another one contradicts. RFC 8707 resource and RFC
+	// 8693 audience may repeat; repeated authorization_details are refused
+	// with the RFC 9396 error by parseDetails.
+	if oerr := oauth2.NormalizeParams(r.PostForm, "resource", "audience", "authorization_details"); oerr != nil {
+		reject(oerr, "")
+		return
+	}
 
 	grantType := r.PostFormValue("grant_type")
+	if grantType == "" {
+		reject(&oauth2.Error{Type: oauth2.InvalidRequest, Description: "Missing grant_type parameter.", Status: http.StatusBadRequest}, "")
+		return
+	}
 	if !h.dispatch(w, r, grantType) {
 		h.Logger.ErrorContext(ctx, "unsupported grant type", "grant_type", grantType)
 		// The action is a fixed value: the caller's grant_type must not
@@ -583,7 +596,9 @@ func parseDetails(ctx context.Context, grant Grant, req *Request) *oauth2.Error 
 		return nil
 	}
 	if _, ok := grant.(DetailsGrant); !ok {
-		return &oauth2.Error{Type: oauth2.InvalidRequest, Description: "authorization_details is not supported for this grant type.", Status: http.StatusBadRequest}
+		// RFC 9396 §6: details the grant cannot honor are
+		// invalid_authorization_details.
+		return rar.Invalid("authorization_details is not supported for this grant type.")
 	}
 	switch {
 	case len(req.rawDetails) > 1:
@@ -726,6 +741,7 @@ func (h *Handler) writeError(ctx context.Context, w http.ResponseWriter, err err
 	if oerr.DPoPNonce != "" {
 		w.Header().Set(dpop.NonceHeader, oerr.DPoPNonce)
 	}
+	clientauth.Challenge(w, oerr.Type, oerr.Status)
 	oauth2.WriteErrorResponse(h.Logger, w, oerr.Type, oerr.Description, oerr.Status)
 }
 

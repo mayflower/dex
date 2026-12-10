@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -663,7 +664,14 @@ func TestRARTokenExchange(t *testing.T) {
 // types; audit records detail types, never object identifiers.
 func TestRARDiscoveryAndAudit(t *testing.T) {
 	var log auditLog
-	e := newRAREnv(t, auditConfig(&log, nil))
+	// Discovery reads the types from storage at most every few seconds; the
+	// clock moves past that once the resources are registered.
+	var skew atomic.Int64
+	e := newRAREnv(t, func(c *Config) {
+		auditConfig(&log, nil)(c)
+		c.Now = func() time.Time { return time.Now().Add(time.Duration(skew.Load())) }
+	})
+	skew.Store(int64(10 * time.Second))
 	discover := func() map[string]any {
 		resp, err := e.client.Get(e.issuer + "/.well-known/openid-configuration")
 		require.NoError(t, err)
@@ -672,7 +680,7 @@ func TestRARDiscoveryAndAudit(t *testing.T) {
 		require.NoError(t, json.NewDecoder(resp.Body).Decode(&meta))
 		return meta
 	}
-	require.Equal(t, []any{taskType}, discover()["authorization_details_types_supported"], "read per request, after the resource was registered")
+	require.Equal(t, []any{taskType}, discover()["authorization_details_types_supported"], "read from storage, after the resource was registered")
 
 	status, tok := e.postToken(t, "task-svc", "task-svc-secret", url.Values{
 		"grant_type": {"client_credentials"}, "resource": {taskAPI},
@@ -715,6 +723,7 @@ func TestRARDiscoveryAndAudit(t *testing.T) {
 		r.AuthorizationDetailTypes = nil
 		return r, nil
 	}))
+	skew.Store(int64(20 * time.Second))
 	require.NotContains(t, discover(), "authorization_details_types_supported")
 }
 

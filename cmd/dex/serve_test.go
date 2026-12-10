@@ -1,11 +1,13 @@
 package main
 
 import (
+	"bytes"
 	"crypto/tls"
 	"log/slog"
 	"strings"
 	"testing"
 
+	"github.com/go-jose/go-jose/v4"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -215,6 +217,31 @@ func TestParseCipherSuites(t *testing.T) {
 			}
 			require.NoError(t, err)
 			tt.validate(t, got)
+		})
+	}
+}
+
+// TestWarnIDTokenAlgorithm: a signer other than RS256 leaves RS256 out of
+// id_token_signing_alg_values_supported (OIDC Discovery 1.0 §3), which is
+// logged at startup.
+func TestWarnIDTokenAlgorithm(t *testing.T) {
+	for _, tc := range []struct {
+		alg  jose.SignatureAlgorithm
+		warn bool
+	}{
+		{alg: ""},
+		{alg: jose.RS256},
+		{alg: jose.ES256, warn: true},
+	} {
+		t.Run(string(tc.alg), func(t *testing.T) {
+			var buf bytes.Buffer
+			warnIDTokenAlgorithm(slog.New(slog.NewTextHandler(&buf, nil)), tc.alg)
+			if !tc.warn {
+				require.Empty(t, buf.String())
+				return
+			}
+			require.Contains(t, buf.String(), "level=WARN")
+			require.Contains(t, buf.String(), "algorithm="+string(tc.alg))
 		})
 	}
 }

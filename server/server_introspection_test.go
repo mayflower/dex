@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -464,6 +465,7 @@ func TestIntrospectionCallerAuthorization(t *testing.T) {
 	tests := []struct {
 		name       string
 		caller     *caller
+		header     string
 		form       url.Values
 		wantStatus int
 		wantError  string
@@ -483,6 +485,14 @@ func TestIntrospectionCallerAuthorization(t *testing.T) {
 		{name: "refresh token needs its own permission", caller: &caller{"access-only", "ao-secret"}, form: url.Values{"token": {testRefresh}}, wantStatus: http.StatusOK, wantActive: false},
 		{name: "access-only caller sees access tokens", caller: &caller{"access-only", "ao-secret"}, form: url.Values{"token": {testAccess}}, wantStatus: http.StatusOK, wantActive: true},
 		{name: "unknown token for authorized caller", caller: &caller{introspectorID, introspectorSecret}, form: url.Values{"token": {"garbage"}}, wantStatus: http.StatusOK, wantActive: false},
+		// A malformed Basic header is a failed authentication (RFC 6749 §5.2).
+		{name: "malformed basic header", header: "Basic !!!", form: url.Values{"token": {testAccess}}, wantStatus: http.StatusUnauthorized, wantError: "invalid_client"},
+		{name: "basic id improperly encoded", header: "Basic " + base64.StdEncoding.EncodeToString([]byte("%zz:x")), form: url.Values{"token": {testAccess}}, wantStatus: http.StatusUnauthorized, wantError: "invalid_client"},
+		// Empty parameters count as omitted; none may repeat (RFC 6749 §3.2).
+		{name: "empty token", caller: &caller{introspectorID, introspectorSecret}, form: url.Values{"token": {""}}, wantStatus: http.StatusBadRequest, wantError: "invalid_request"},
+		{name: "repeated token", caller: &caller{introspectorID, introspectorSecret}, form: url.Values{"token": {testAccess, otherAccess}}, wantStatus: http.StatusBadRequest, wantError: "invalid_request"},
+		{name: "repeated token_type_hint", caller: &caller{introspectorID, introspectorSecret}, form: url.Values{"token": {testAccess}, "token_type_hint": {"access_token", "refresh_token"}}, wantStatus: http.StatusBadRequest, wantError: "invalid_request"},
+		{name: "basic with empty client_secret", caller: &caller{introspectorID, introspectorSecret}, form: url.Values{"token": {testAccess}, "client_secret": {""}}, wantStatus: http.StatusOK, wantActive: true},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -491,13 +501,16 @@ func TestIntrospectionCallerAuthorization(t *testing.T) {
 			if tc.caller != nil {
 				req.SetBasicAuth(tc.caller.id, tc.caller.secret)
 			}
+			if tc.header != "" {
+				req.Header.Set("Authorization", tc.header)
+			}
 			rr := httptest.NewRecorder()
 			s.ServeHTTP(rr, req)
 
 			require.Equal(t, tc.wantStatus, rr.Code, rr.Body.String())
 			require.Equal(t, "no-store", rr.Header().Get("Cache-Control"))
 			if tc.wantStatus == http.StatusUnauthorized {
-				require.NotEmpty(t, rr.Header().Get("WWW-Authenticate"))
+				require.Equal(t, `Basic realm="dex"`, rr.Header().Get("WWW-Authenticate"))
 			}
 			var resp map[string]any
 			require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))

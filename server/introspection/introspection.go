@@ -279,7 +279,8 @@ func (h *Handler) getTokenFromRequest(r *http.Request) (string, TokenTypeEnum, e
 		return "", 0, newIntrospectBadRequestError("Unable to parse HTTP body, make sure to send a properly formatted form request body.")
 	} else if len(r.PostForm) == 0 {
 		return "", 0, newIntrospectBadRequestError("The POST body can not be empty.")
-	} else if !r.PostForm.Has("token") {
+	} else if r.PostForm.Get("token") == "" {
+		// An empty token is a missing one (RFC 6749 §3.2, RFC 7662 §2.1).
 		return "", 0, newIntrospectBadRequestError("The POST body doesn't contain 'token' parameter.")
 	}
 
@@ -424,6 +425,11 @@ func (h *Handler) introspectAPIAccessToken(ctx context.Context, token string) (*
 	if errors.Is(err, tokens.ErrNotAPIAccessToken) {
 		return nil, false, nil
 	}
+	if errors.Is(err, signer.ErrKeysUnavailable) {
+		// An outage says nothing about the token: never report it inactive.
+		h.Logger.ErrorContext(ctx, "introspection: signing keys unavailable", "err", err)
+		return nil, true, newIntrospectInternalServerError()
+	}
 	if err != nil {
 		return nil, true, newIntrospectInactiveTokenError()
 	}
@@ -513,9 +519,14 @@ func (h *Handler) introspectAccessToken(ctx context.Context, token string) (*Int
 	if api, ok, err := h.introspectAPIAccessToken(ctx, token); ok {
 		return api, err
 	}
-	verifier := oidc.NewVerifier(h.Issuer, &signer.KeySet{Signer: h.Signer, AcceptAccessTokens: true}, &oidc.Config{SkipClientIDCheck: true})
+	keys := &signer.KeySet{Signer: h.Signer, AcceptAccessTokens: true}
+	verifier := oidc.NewVerifier(h.Issuer, keys, &oidc.Config{SkipClientIDCheck: true})
 	idToken, err := verifier.Verify(ctx, token)
 	if err != nil {
+		if keys.KeysUnavailable() {
+			h.Logger.ErrorContext(ctx, "introspection: signing keys unavailable", "err", err)
+			return nil, newIntrospectInternalServerError()
+		}
 		return nil, newIntrospectInactiveTokenError()
 	}
 
@@ -610,6 +621,13 @@ func (h *Handler) handle(w http.ResponseWriter, r *http.Request) {
 		h.writeError(w, oauth2.InvalidRequest, "Unable to parse HTTP body, make sure to send a properly formatted form request body.", http.StatusBadRequest)
 		return
 	}
+	// Empty parameters count as omitted; none may be repeated (RFC 6749
+	// §3.2, RFC 7662 §2.1), so a second token cannot ride along.
+	if oerr := oauth2.NormalizeParams(r.PostForm); oerr != nil {
+		ev.Reason = oerr.Type
+		h.writeError(w, oerr.Type, oerr.Description, oerr.Status)
+		return
+	}
 
 	// 1. Authenticate the caller (RFC 7662 §2.1). Public-client identification
 	// is not enough: the endpoint discloses token metadata.
@@ -617,9 +635,7 @@ func (h *Handler) handle(w http.ResponseWriter, r *http.Request) {
 	if oerr != nil {
 		ev.Reason = oerr.Type
 		ev.AttemptedClientID = clientauth.AttemptedClientID(r, r.PostForm)
-		if oerr.Status == http.StatusUnauthorized {
-			w.Header().Set("WWW-Authenticate", `Basic realm="dex"`)
-		}
+		clientauth.Challenge(w, oerr.Type, oerr.Status)
 		h.writeError(w, oerr.Type, oerr.Description, oerr.Status)
 		return
 	}
@@ -641,9 +657,7 @@ func (h *Handler) handle(w http.ResponseWriter, r *http.Request) {
 	// inactive one included, is given.
 	if oerr := callerAuth.Finalize(ctx); oerr != nil {
 		ev.Reason = oerr.Type
-		if oerr.Status == http.StatusUnauthorized {
-			w.Header().Set("WWW-Authenticate", `Basic realm="dex"`)
-		}
+		clientauth.Challenge(w, oerr.Type, oerr.Status)
 		h.writeError(w, oerr.Type, oerr.Description, oerr.Status)
 		return
 	}

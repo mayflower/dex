@@ -2,6 +2,7 @@ package clientauth
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"io"
 	"log/slog"
@@ -91,16 +92,53 @@ func TestParse(t *testing.T) {
 			form:    url.Values{"client_id": {"a"}, "client_assertion_type": {"urn:ietf:params:oauth:client-assertion-type:jwt-bearer"}, "client_assertion": {"x.y.z"}},
 			wantErr: oauth2.InvalidClient,
 		},
+		// A malformed Basic header is a failed authentication with the
+		// header's scheme (RFC 6749 §5.2): 401 invalid_client.
 		{
 			name:    "malformed basic header",
 			header:  "Basic !!!notbase64",
-			wantErr: oauth2.InvalidRequest,
+			wantErr: oauth2.InvalidClient,
+		},
+		{
+			name:    "basic header without colon",
+			header:  "Basic " + base64.StdEncoding.EncodeToString([]byte("client-only")),
+			wantErr: oauth2.InvalidClient,
 		},
 		{
 			name:        "improperly encoded basic id",
 			header:      "Basic " + basicValue("%zz", "s"),
 			basicSecret: "",
-			wantErr:     oauth2.InvalidRequest,
+			wantErr:     oauth2.InvalidClient,
+		},
+		{
+			name:    "improperly encoded basic secret",
+			header:  "Basic " + basicValue("a", "%zz"),
+			wantErr: oauth2.InvalidClient,
+		},
+		// Parameters sent without a value count as omitted (RFC 6749 §3.2).
+		{
+			name:        "basic and empty post secret",
+			form:        url.Values{"client_secret": {""}},
+			basicID:     "a",
+			basicSecret: "s",
+			want:        Credentials{ClientID: "a", Secret: "s", Method: MethodSecretBasic},
+		},
+		{
+			name: "post with empty secret",
+			form: url.Values{"client_id": {"a"}, "client_secret": {""}},
+			want: Credentials{ClientID: "a", Method: MethodNone},
+		},
+		{
+			name:        "basic and empty assertion parameters",
+			form:        url.Values{"client_assertion_type": {""}, "client_assertion": {""}},
+			basicID:     "a",
+			basicSecret: "s",
+			want:        Credentials{ClientID: "a", Secret: "s", Method: MethodSecretBasic},
+		},
+		{
+			name: "empty assertion type with client_id",
+			form: url.Values{"client_id": {"a"}, "client_assertion_type": {""}},
+			want: Credentials{ClientID: "a", Method: MethodNone},
 		},
 		{
 			name:    "empty basic id",
@@ -127,6 +165,9 @@ func TestParse(t *testing.T) {
 			if tc.wantErr != "" {
 				require.NotNil(t, oerr)
 				require.Equal(t, tc.wantErr, oerr.Type)
+				if tc.wantErr == oauth2.InvalidClient {
+					require.Equal(t, http.StatusUnauthorized, oerr.Status)
+				}
 				return
 			}
 			require.Nil(t, oerr)
@@ -199,6 +240,17 @@ func TestAuthenticate(t *testing.T) {
 		})
 	}
 
+	// An unauthenticated caller cannot tell a registered public client from
+	// an unknown one where authentication is required.
+	t.Run("public client indistinguishable from unknown client", func(t *testing.T) {
+		_, public := a.Authenticate(ctx, Credentials{ClientID: "public", Method: MethodNone}, Required)
+		_, unknown := a.Authenticate(ctx, Credentials{ClientID: "unknown", Method: MethodNone}, Required)
+		require.NotNil(t, public)
+		require.Equal(t, unknown, public)
+		_, publicSecret := a.Authenticate(ctx, Credentials{ClientID: "public-with-secret", Secret: "psecret", Method: MethodSecretBasic}, Required)
+		require.Equal(t, unknown, publicSecret)
+	})
+
 	t.Run("storage failure", func(t *testing.T) {
 		fa := &Authenticator{Storage: failingStorage{s}, Logger: logger}
 		_, oerr := fa.Authenticate(ctx, Credentials{ClientID: "confidential", Secret: "secret", Method: MethodSecretBasic}, Required)
@@ -206,4 +258,23 @@ func TestAuthenticate(t *testing.T) {
 		require.Equal(t, oauth2.ServerError, oerr.Type)
 		require.NotContains(t, oerr.Description, "secret")
 	})
+}
+
+func TestChallenge(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		typ    string
+		status int
+		want   string
+	}{
+		{name: "invalid_client", typ: oauth2.InvalidClient, status: http.StatusUnauthorized, want: `Basic realm="dex"`},
+		{name: "invalid_client without 401", typ: oauth2.InvalidClient, status: http.StatusBadRequest},
+		{name: "other error", typ: oauth2.InvalidRequest, status: http.StatusBadRequest},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			Challenge(w, tc.typ, tc.status)
+			require.Equal(t, tc.want, w.Header().Get("WWW-Authenticate"))
+		})
+	}
 }

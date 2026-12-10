@@ -47,12 +47,33 @@ rejected.
 | Credentials in the `Authorization: Basic` header **and** a `client_secret` form parameter | Basic header silently won | `400 invalid_request` | Send the secret in one place only |
 | `Authorization: Basic` names one client and the `client_id` form parameter another | Basic header silently won | `400 invalid_request` | Send one client identifier |
 | A credential parameter (`client_id`, `client_secret`, …) is repeated | First value used | `400 invalid_request` | Send each parameter once |
-| A malformed `Authorization: Basic` header together with form credentials | Header ignored, form credentials used | `400 invalid_request` | Fix or drop the header |
+| A malformed `Authorization: Basic` header (bad base64, no `:`, bad percent-encoding), also together with form credentials | Header ignored, form credentials used | `401 invalid_client` | Fix or drop the header |
 | `client_assertion` / `client_assertion_type` parameters alongside a secret | Ignored | `400 invalid_request` | Use one method |
 | `client_assertion` from a client that has no `private_key_jwt` registration | Ignored | `401 invalid_client` | Register the client's keys (below) or drop the assertion |
 | A public client that has a registered secret uses `client_credentials` with that secret | `400 unauthorized_client` from the grant | `401 invalid_client` from the shared authentication phase | Register a confidential client for service use |
 | A device polls `grant_type=…device_code` without `client_id`, or a confidential client polls without its credentials | Accepted: the device code identified the request | `401 invalid_client` | Send the client's authentication with every poll (RFC 8628 §3.4) |
 | A client polls a device code issued to another client | Accepted | `invalid_grant` | — |
+| A single-valued token-endpoint parameter (`grant_type`, `scope`, `code`, `subject_token`, …) is repeated | First value used | `400 invalid_request` | Send each parameter once; only `resource` and `audience` may repeat |
+
+Parameters sent without a value are treated as if they were omitted, as
+RFC 6749 §3.1 and §3.2 require: `client_secret=` next to Basic credentials,
+or an empty `client_assertion_type`, no longer counts as a second method. A
+token request without `grant_type`, and a `client_assertion` without
+`client_assertion_type`, now get `400 invalid_request` (a missing
+parameter) instead of `unsupported_grant_type` and `invalid_client`. At the
+token endpoint and the introspection endpoint every parameter may appear
+once; only `resource` (RFC 8707) and `audience` (RFC 8693) may repeat, and a
+repeated `authorization_details` is `invalid_authorization_details`
+(RFC 9396).
+
+The token and introspection endpoints send every `401 invalid_client` with
+`WWW-Authenticate: Basic realm="dex"`, the challenge for the only
+`Authorization` scheme a client authenticates with (RFC 6749 §5.2). They set
+it with `clientauth.Challenge`. A failed authentication always answers
+`Invalid client credentials.`: an unknown client, a wrong credential, a
+method the client may not use and a public client where authentication is
+required cannot be told apart, so the response does not reveal which clients
+exist or how they are registered.
 
 Error responses never echo credential values. Storage failures while resolving
 a client return `500 server_error` and never fall back to treating the client as
@@ -118,7 +139,7 @@ reason is logged (`client assertion rejected`, `reason=…`) and never returned:
 | The signature verifies with a key registered for the client. `kid`, `alg` and `use` must match when present. `jku`, `x5u`, `jwk` and `x5c` headers are ignored | RFC 7523 §3 item 9 |
 | `iss` and `sub` both equal the client ID | RFC 7523 §3 items 1–2 |
 | `aud` is Dex's issuer as its **only** value (string or one-element array). The token endpoint URL is not accepted | RFC 10070 §4 |
-| `exp` is present and not past; `nbf` and `iat`, if present, are not in the future (one minute of clock skew) | RFC 7523 §3 items 4–6 |
+| `exp` is present and not past; `nbf` and `iat`, if present, are not in the future (one minute of clock skew). Each is a JSON number, not necessarily an integer, between 0 and 253402300799 (year 9999); a string or an out-of-range value rejects the assertion | RFC 7523 §3 items 4–6; RFC 7519 §2 |
 | `jti` is present and has not been used before by this client | RFC 7523 §3 item 7 |
 
 Local requirements beyond the RFCs:

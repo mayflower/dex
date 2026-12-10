@@ -241,3 +241,71 @@ func TestKeysCacheControlLocalSigner(t *testing.T) {
 	require.Equal(t, http.StatusOK, rr.Code)
 	require.Equal(t, "max-age=240, must-revalidate", rr.Header().Get("Cache-Control"))
 }
+
+// TestDocumentRequestURIUnsupported: request_uri_parameter_supported
+// defaults to true when omitted (OIDC Discovery 1.0 §3), so the document
+// states false.
+func TestDocumentRequestURIUnsupported(t *testing.T) {
+	b, err := testHandler(t, false).document(context.Background())
+	require.NoError(t, err)
+	var raw map[string]any
+	require.NoError(t, json.Unmarshal(b, &raw))
+	require.Contains(t, raw, "request_uri_parameter_supported")
+	require.Equal(t, false, raw["request_uri_parameter_supported"])
+}
+
+// countingStorage counts ListResources calls and can fail them.
+type countingStorage struct {
+	storage.Storage
+	calls int
+	err   error
+}
+
+func (s *countingStorage) ListResources(ctx context.Context) ([]storage.Resource, error) {
+	s.calls++
+	if s.err != nil {
+		return nil, s.err
+	}
+	return s.Storage.ListResources(ctx)
+}
+
+// TestDocumentDetailTypesCached: discovery reads the resources from storage
+// at most once per detailTypesTTL, failures included, so unauthenticated
+// discovery traffic cannot drive storage load; a failure omits the types.
+func TestDocumentDetailTypesCached(t *testing.T) {
+	ctx := context.Background()
+	mem := memory.New(slog.New(slog.DiscardHandler))
+	require.NoError(t, mem.CreateResource(ctx, storage.Resource{
+		ID: "https://api.example.com", Scopes: []string{"read"},
+		AuthorizationDetailTypes: []storage.AuthorizationDetailType{{Type: "https://api.example.com/t"}},
+	}))
+	store := &countingStorage{Storage: mem}
+	now := time.Now()
+	h := testHandler(t, false)
+	h.Storage = store
+	h.Now = func() time.Time { return now }
+	types := func() []string {
+		t.Helper()
+		b, err := h.document(ctx)
+		require.NoError(t, err)
+		var doc Document
+		require.NoError(t, json.Unmarshal(b, &doc))
+		return doc.AuthorizationDetailsTypes
+	}
+
+	for range 10 {
+		require.Equal(t, []string{"https://api.example.com/t"}, types())
+	}
+	require.Equal(t, 1, store.calls)
+
+	now = now.Add(detailTypesTTL)
+	store.err = errors.New("storage unavailable")
+	require.Empty(t, types(), "a storage failure advertises nothing")
+	require.Empty(t, types())
+	require.Equal(t, 2, store.calls, "a failure is cached as well")
+
+	now = now.Add(detailTypesTTL)
+	store.err = nil
+	require.Equal(t, []string{"https://api.example.com/t"}, types())
+	require.Equal(t, 3, store.calls)
+}

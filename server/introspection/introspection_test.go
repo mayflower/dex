@@ -4,6 +4,8 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/rsa"
+	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -13,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-jose/go-jose/v4"
 	"github.com/stretchr/testify/require"
 
 	"github.com/dexidp/dex/server/oauth2"
@@ -181,4 +184,56 @@ func TestVisible(t *testing.T) {
 	require.False(t, Visible(p, VerifiedToken{Class: AccessToken}), "a token without a client is never visible")
 	require.False(t, Visible(nil, VerifiedToken{Class: AccessToken, ClientID: "a"}))
 	require.False(t, Visible(&storage.IntrospectionPolicy{AccessTokenClients: []string{"a"}}, VerifiedToken{Class: AccessToken, ClientID: "a"}), "a disabled policy shows nothing")
+}
+
+// keysDown is a signer whose validation keys cannot be read.
+type keysDown struct{ signer.Signer }
+
+func (keysDown) ValidationKeys(context.Context) ([]*jose.JSONWebKey, error) {
+	return nil, errors.New("storage unavailable")
+}
+
+// TestIntrospectKeysUnavailable: a signing-key outage is a server error,
+// never an inactive token, for both access token formats.
+func TestIntrospectKeysUnavailable(t *testing.T) {
+	ctx := context.Background()
+	logger := slog.New(slog.DiscardHandler)
+	store := memory.New(logger)
+	require.NoError(t, store.CreateClient(ctx, storage.Client{ID: "test", Secret: "s"}))
+	require.NoError(t, store.CreateClient(ctx, storage.Client{ID: "rs", Secret: "rs-secret", Authorization: &storage.ClientAuthorization{
+		Introspection: &storage.IntrospectionPolicy{Enabled: true, AccessTokenClients: []string{"test"}, AccessTokenResources: []string{"https://api.example.com"}},
+	}}))
+	sig, err := signer.NewMockSigner(nil)
+	require.NoError(t, err)
+	issURL, err := url.Parse(testIssuer)
+	require.NoError(t, err)
+	issuer := tokens.NewIssuer(store, sig, *issURL, time.Hour, time.Now, logger)
+
+	idToken, _, err := issuer.SignIDToken(ctx, tokens.Authorization{
+		Client: storage.Client{ID: "test"}, Claims: storage.Claims{UserID: "1"}, Scopes: []string{"openid"}, ConnectorID: "test",
+	}, "", "")
+	require.NoError(t, err)
+	sub, err := tokens.GenSubject("1", "test")
+	require.NoError(t, err)
+	apiToken, _, err := issuer.SignAPIAccessToken(ctx, tokens.APIAuthorization{
+		ClientID: "test", Subject: sub, Resource: "https://api.example.com", Scopes: []string{"read"}, Lifetime: time.Minute,
+	})
+	require.NoError(t, err)
+
+	h := &Handler{Issuer: testIssuer, Signer: keysDown{sig}, Storage: store, Logger: logger}
+	for name, token := range map[string]string{"access token": idToken, "resource-bound access token": apiToken} {
+		t.Run(name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPost, "https://test.tech/token/introspect", strings.NewReader(url.Values{"token": {token}}.Encode()))
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			req.SetBasicAuth("rs", "rs-secret")
+			rr := httptest.NewRecorder()
+			h.handle(rr, req)
+
+			require.Equal(t, http.StatusInternalServerError, rr.Code, rr.Body.String())
+			var body map[string]any
+			require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &body))
+			require.Equal(t, oauth2.ServerError, body["error"])
+			require.NotContains(t, body, "active")
+		})
+	}
 }

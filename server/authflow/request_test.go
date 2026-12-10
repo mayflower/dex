@@ -441,6 +441,27 @@ func TestParseAuthorizationRequest(t *testing.T) {
 				"client_id": "bar", "redirect_uri": "https://example.com/bar", "response_type": "code", "scope": "openid",
 			},
 		},
+		{
+			// OIDC Core §6.2; discovery says request_uri_parameter_supported: false.
+			name:                   "request_uri parameter",
+			clients:                []storage.Client{{ID: "foo", RedirectURIs: []string{"https://example.com/foo"}}},
+			supportedResponseTypes: []string{"code"},
+			queryParams: map[string]string{
+				"client_id": "foo", "redirect_uri": "https://example.com/foo", "response_type": "code", "scope": "openid",
+				"request_uri": "https://example.com/request.jwt",
+			},
+			expectedError: &redirectedAuthErr{Type: oauth2.RequestURINotSupported},
+		},
+		{
+			// RFC 6749 §3.1: a parameter sent without a value is omitted.
+			name:                   "empty resource parameter",
+			clients:                []storage.Client{{ID: "foo", RedirectURIs: []string{"https://example.com/foo"}}},
+			supportedResponseTypes: []string{"code"},
+			queryParams: map[string]string{
+				"client_id": "foo", "redirect_uri": "https://example.com/foo", "response_type": "code", "scope": "openid",
+				"resource": "",
+			},
+		},
 	}
 
 	for _, tc := range tests {

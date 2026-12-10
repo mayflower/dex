@@ -43,8 +43,11 @@ func InvalidTarget(desc string) *oauth2.Error {
 
 // ParseIndicator returns the single resource indicator of a request, or ""
 // when there is none. RFC 8707 allows several; one token serves one resource
-// here, so several are ambiguous and rejected rather than merged.
+// here, so several are ambiguous and rejected rather than merged. An empty
+// value is a parameter sent without a value, which counts as omitted (RFC
+// 6749 §3.1, §3.2).
 func ParseIndicator(values []string) (string, *oauth2.Error) {
+	values = slices.DeleteFunc(slices.Clone(values), func(v string) bool { return v == "" })
 	switch {
 	case len(values) == 0:
 		return "", nil

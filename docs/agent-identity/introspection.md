@@ -15,8 +15,9 @@ Tracking: [mayflower/dex#1](https://github.com/mayflower/dex/issues/1) · Implem
 1. **Caller authentication.** The caller authenticates with the shared client
    authenticator ([client-authentication.md](client-authentication.md)):
    `client_secret_basic` or `client_secret_post`. Identifying a public client
-   by `client_id` alone is not enough. Missing or invalid credentials return
-   `401 invalid_client` with a `WWW-Authenticate` header.
+   by `client_id` alone is not enough. Missing, invalid or malformed
+   credentials return `401 invalid_client` with
+   `WWW-Authenticate: Basic realm="dex"`.
 2. **Endpoint permission.** The authenticated client must have
    `authorization.introspection.enabled: true`. Otherwise Dex returns
    `403 unauthorized_client`. Authentication alone never grants access.
@@ -53,9 +54,14 @@ A properly authorized caller that queries an unknown, expired, revoked or
 | No or invalid caller credentials | `401 invalid_client` |
 | Public client, `client_id` only | `401 invalid_client` |
 | Authenticated, no introspection permission | `403 unauthorized_client` |
-| Authorized, token missing from the request | `400 invalid_request` |
+| A parameter repeated, such as a second `token` | `400 invalid_request` |
+| Authorized, token missing or empty (`token=`) | `400 invalid_request` |
 | Authorized, token inactive or not visible | `200 {"active":false}` |
 | Authorized and visible | `200` with token metadata |
+| Signing keys or other storage unavailable | `500 server_error`, never `active:false` |
+
+Parameters sent without a value count as omitted, and no parameter may be
+repeated (RFC 6749 §3.2), so a request carries exactly one token.
 
 Discovery advertises the accepted caller methods as
 `introspection_endpoint_auth_methods_supported`.

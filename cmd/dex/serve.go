@@ -29,6 +29,7 @@ import (
 	gosundheithttp "github.com/AppsFlyer/go-sundheit/http"
 	"github.com/fsnotify/fsnotify"
 	"github.com/ghodss/yaml"
+	"github.com/go-jose/go-jose/v4"
 	grpcprometheus "github.com/grpc-ecosystem/go-grpc-prometheus"
 	"github.com/oklog/run"
 	"github.com/prometheus/client_golang/prometheus"
@@ -374,6 +375,9 @@ func runServe(options serveOptions) error {
 			return fmt.Errorf("failed to open vault signer: %v", err)
 		}
 		logger.Info("signer configured", "type", "vault")
+		if alg, err := signerInstance.Algorithm(context.Background()); err == nil {
+			warnIDTokenAlgorithm(logger, alg)
+		}
 	case "local":
 		localConfig, ok := c.Signer.Config.(*signer.LocalConfig)
 		if !ok {
@@ -390,6 +394,7 @@ func runServe(options serveOptions) error {
 			return fmt.Errorf("failed to open local signer: %v", err)
 		}
 		logger.Info("signer configured", "type", "local", "keys_rotation_period", localConfig.KeysRotationPeriod)
+		warnIDTokenAlgorithm(logger, localConfig.Algorithm)
 	case "": // Default to local signer
 		// Handle deprecated expiry.signingKeys configuration
 		if c.Expiry.SigningKeys != "" {
@@ -912,6 +917,19 @@ func newTLSReloader(logger *slog.Logger, certFile, keyFile, caFile string, baseC
 }
 
 // loadTLSConfig loads the given file paths into a [tls.Config]
+// warnIDTokenAlgorithm warns when ID tokens are not signed with RS256. Dex
+// signs every ID token with its signer's single algorithm, so discovery then
+// leaves RS256 out of id_token_signing_alg_values_supported, which OIDC
+// Discovery 1.0 §3 requires, and relying parties that verify only RS256
+// cannot verify Dex's ID tokens.
+func warnIDTokenAlgorithm(logger *slog.Logger, alg jose.SignatureAlgorithm) {
+	if alg == "" || alg == jose.RS256 {
+		return
+	}
+	logger.Warn("ID tokens are not signed with RS256: OIDC Discovery 1.0 requires RS256 support, relying parties limited to RS256 cannot verify them",
+		"algorithm", string(alg))
+}
+
 func loadTLSConfig(certFile, keyFile, caFile string, baseConfig *tls.Config) (*tls.Config, error) {
 	cert, err := tls.LoadX509KeyPair(certFile, keyFile)
 	if err != nil {

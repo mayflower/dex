@@ -3,6 +3,7 @@ package userinfo
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -10,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-jose/go-jose/v4"
 	"github.com/stretchr/testify/require"
 
 	"github.com/dexidp/dex/server/signer"
@@ -65,10 +67,17 @@ func TestUserInfo(t *testing.T) {
 			authorization: "Bearer " + signAccessToken(t, issuer),
 			wantStatus:    http.StatusOK,
 		},
+		// RFC 6750 §3.1: without authentication information, no error code,
+		// neither in the challenge nor in the body.
 		{
 			name:             "no authorization header",
 			wantStatus:       http.StatusUnauthorized,
-			wantError:        "access_denied",
+			wantAuthenticate: "Bearer",
+		},
+		{
+			name:             "unsupported scheme",
+			authorization:    "DPoP " + signAccessToken(t, issuer),
+			wantStatus:       http.StatusUnauthorized,
 			wantAuthenticate: "Bearer",
 		},
 		{
@@ -98,6 +107,10 @@ func TestUserInfo(t *testing.T) {
 
 			require.Equal(t, tc.wantStatus, rr.Code, rr.Body.String())
 			require.Equal(t, tc.wantAuthenticate, rr.Header().Get("WWW-Authenticate"))
+			if tc.wantStatus == http.StatusUnauthorized && tc.wantError == "" {
+				require.Empty(t, rr.Body.String())
+				return
+			}
 
 			var body map[string]any
 			require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &body))
@@ -108,4 +121,30 @@ func TestUserInfo(t *testing.T) {
 			require.Equal(t, "jane@example.com", body["email"])
 		})
 	}
+}
+
+// keysDown is a signer whose validation keys cannot be read.
+type keysDown struct{ signer.Signer }
+
+func (keysDown) ValidationKeys(context.Context) ([]*jose.JSONWebKey, error) {
+	return nil, errors.New("storage unavailable")
+}
+
+// TestUserInfoKeysUnavailable: a signing-key outage is a server error, not
+// an invalid token a client would discard.
+func TestUserInfoKeysUnavailable(t *testing.T) {
+	h := testHandler(t)
+	token := signAccessToken(t, testIssuerFor(t, h, time.Now))
+	h.Signer = keysDown{h.Signer}
+
+	req := httptest.NewRequest(http.MethodGet, testIssuer+"/userinfo", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	rr := httptest.NewRecorder()
+	h.handle(rr, req)
+
+	require.Equal(t, http.StatusInternalServerError, rr.Code, rr.Body.String())
+	require.Empty(t, rr.Header().Get("WWW-Authenticate"))
+	var body map[string]any
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &body))
+	require.Equal(t, "server_error", body["error"])
 }

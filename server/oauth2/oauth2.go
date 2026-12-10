@@ -15,6 +15,9 @@ const (
 	InvalidGrant            = "invalid_grant"
 	InvalidClient           = "invalid_client"
 	InvalidTarget           = "invalid_target"
+	// RequestURINotSupported is the OIDC Core §6.2 error for a request_uri
+	// parameter, which Dex does not support.
+	RequestURINotSupported = "request_uri_not_supported"
 	// InvalidAuthorizationDetails is the RFC 9396 §5 error for authorization
 	// details that are unknown, malformed or not permitted.
 	InvalidAuthorizationDetails = "invalid_authorization_details"

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync/atomic"
 
 	jose "github.com/go-jose/go-jose/v4"
 )
@@ -12,6 +13,11 @@ import (
 // TypeAccessToken is the JWT "typ" header (RFC 9068) of the access tokens Dex
 // issues to clients that have an ID-JAG policy.
 const TypeAccessToken = "at+jwt"
+
+// ErrKeysUnavailable wraps a failure to read the signer's validation keys,
+// such as a storage outage. It says nothing about the token: callers answer
+// it with a server error, never as an invalid token.
+var ErrKeysUnavailable = errors.New("signing keys unavailable")
 
 // KeySet implements the oidc.KeySet interface backed by a Dex Signer,
 // verifying a JWT's signature against the signer's current validation keys.
@@ -21,6 +27,17 @@ type KeySet struct {
 	// verifiers that take an access token, such as userinfo and introspection,
 	// set it, so a typed access token is refused where an ID token is required.
 	AcceptAccessTokens bool
+
+	// keysFailed records that a verification failed because the validation
+	// keys could not be read. Verifiers that do not wrap the KeySet's error,
+	// such as go-oidc's, lose ErrKeysUnavailable; KeysUnavailable reports it.
+	keysFailed atomic.Bool
+}
+
+// KeysUnavailable reports whether a verification through k failed because
+// the signer's validation keys could not be read (ErrKeysUnavailable).
+func (k *KeySet) KeysUnavailable() bool {
+	return k.keysFailed.Load()
 }
 
 func (k *KeySet) VerifySignature(ctx context.Context, jwt string) (payload []byte, err error) {
@@ -49,7 +66,8 @@ func (k *KeySet) VerifySignature(ctx context.Context, jwt string) (payload []byt
 
 	keys, err := k.Signer.ValidationKeys(ctx)
 	if err != nil {
-		return nil, err
+		k.keysFailed.Store(true)
+		return nil, fmt.Errorf("%w: %w", ErrKeysUnavailable, err)
 	}
 
 	for _, key := range keys {

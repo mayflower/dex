@@ -68,8 +68,11 @@ func (h *Handler) handle(w http.ResponseWriter, r *http.Request) {
 
 	scheme, rawIDToken := credentials(r)
 	if scheme == "" || scheme == "DPoP" && h.DPoP == nil {
+		// No authentication information, or an unsupported method: RFC 6750
+		// §3.1 wants the challenge without an error code, so the body
+		// carries none either.
 		w.Header().Set("WWW-Authenticate", h.challenge(""))
-		h.writeError(w, oauth2.AccessDenied, "Invalid bearer token.", http.StatusUnauthorized)
+		w.WriteHeader(http.StatusUnauthorized)
 		return
 	}
 	invalidToken := func() {
@@ -77,10 +80,17 @@ func (h *Handler) handle(w http.ResponseWriter, r *http.Request) {
 		h.writeError(w, oauth2.InvalidToken, "Invalid bearer token.", http.StatusUnauthorized)
 	}
 
-	verifier := oidc.NewVerifier(h.Issuer, &signer.KeySet{Signer: h.Signer, AcceptAccessTokens: true}, &oidc.Config{SkipClientIDCheck: true})
+	keys := &signer.KeySet{Signer: h.Signer, AcceptAccessTokens: true}
+	verifier := oidc.NewVerifier(h.Issuer, keys, &oidc.Config{SkipClientIDCheck: true})
 	idToken, err := verifier.Verify(ctx, rawIDToken)
 	if err != nil {
 		h.Logger.ErrorContext(ctx, "failed to verify ID token", "err", err)
+		if keys.KeysUnavailable() {
+			// An outage says nothing about the token: a client must not
+			// discard it as invalid.
+			h.writeError(w, oauth2.ServerError, "", http.StatusInternalServerError)
+			return
+		}
 		// RFC 6750 §3.1, referenced by OIDC Core §5.3.3: an expired, malformed or
 		// otherwise invalid access token is answered with 401 and invalid_token,
 		// so that a client knows to refresh it rather than give up.

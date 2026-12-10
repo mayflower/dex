@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -157,7 +158,8 @@ func TestParseAssertion(t *testing.T) {
 		"conflicting client_id":  {form: url.Values{"client_id": {"other"}, "client_assertion_type": {AssertionTypeJWTBearer}, "client_assertion": {valid}}, wantErr: oauth2.InvalidRequest},
 		"unknown assertion type": {form: url.Values{"client_assertion_type": {"urn:example:saml"}, "client_assertion": {valid}}, wantErr: oauth2.InvalidClient},
 		"missing assertion":      {form: url.Values{"client_assertion_type": {AssertionTypeJWTBearer}}, wantErr: oauth2.InvalidRequest},
-		"missing type":           {form: url.Values{"client_assertion": {valid}}, wantErr: oauth2.InvalidClient},
+		"missing type":           {form: url.Values{"client_assertion": {valid}}, wantErr: oauth2.InvalidRequest},
+		"empty type":             {form: url.Values{"client_assertion_type": {""}, "client_assertion": {valid}}, wantErr: oauth2.InvalidRequest},
 		"with client_secret":     {form: url.Values{"client_secret": {"s"}, "client_assertion_type": {AssertionTypeJWTBearer}, "client_assertion": {valid}}, wantErr: oauth2.InvalidRequest},
 		"with basic":             {form: url.Values{"client_assertion_type": {AssertionTypeJWTBearer}, "client_assertion": {valid}}, basic: true, wantErr: oauth2.InvalidRequest},
 		"repeated assertion":     {form: url.Values{"client_assertion_type": {AssertionTypeJWTBearer}, "client_assertion": {valid, valid}}, wantErr: oauth2.InvalidRequest},
@@ -215,6 +217,12 @@ func TestAuthenticateAssertion(t *testing.T) {
 		"jku header ignored": sign(t, ec, "svc", func(o *assertionOpts) {
 			o.headers = map[jose.HeaderKey]any{"jku": "https://attacker.example/jwks"}
 		}),
+		// RFC 7519 §2: a NumericDate need not be an integer.
+		"non-integer dates": sign(t, ec, "svc", func(o *assertionOpts) {
+			o.claims["exp"] = float64(time.Now().Add(time.Minute).Unix()) + 0.5
+			o.claims["iat"] = float64(time.Now().Unix()) - 0.25
+			o.claims["nbf"] = float64(time.Now().Unix()) - 0.75
+		}),
 	}
 	for name, raw := range positive {
 		t.Run("accepts "+name, func(t *testing.T) {
@@ -248,6 +256,29 @@ func TestAuthenticateAssertion(t *testing.T) {
 		"secret-only client": sign(t, ec, "secret-only", nil),
 		"public client":      sign(t, ec, "public", nil),
 		"unknown client":     sign(t, ec, "nobody", nil),
+		// A NumericDate is a JSON number in range; anything else is
+		// malformed, never ignored or wrapped around.
+		"string exp": sign(t, ec, "svc", func(o *assertionOpts) {
+			o.claims["exp"] = strconv.FormatInt(time.Now().Add(time.Minute).Unix(), 10)
+		}),
+		"string nbf": sign(t, ec, "svc", func(o *assertionOpts) {
+			o.claims["nbf"] = strconv.FormatInt(time.Now().Unix(), 10)
+		}),
+		"huge nbf": sign(t, ec, "svc", func(o *assertionOpts) {
+			o.claims["nbf"] = 1e300
+		}),
+		"nbf beyond int64": sign(t, ec, "svc", func(o *assertionOpts) {
+			o.claims["nbf"] = json.Number("9223372036854775808")
+		}),
+		"huge iat": sign(t, ec, "svc", func(o *assertionOpts) {
+			o.claims["iat"] = 1e19
+		}),
+		"negative iat": sign(t, ec, "svc", func(o *assertionOpts) {
+			o.claims["iat"] = -1
+		}),
+		"boolean exp": sign(t, ec, "svc", func(o *assertionOpts) {
+			o.claims["exp"] = true
+		}),
 	}
 	for name, raw := range negative {
 		t.Run("rejects "+name, func(t *testing.T) {

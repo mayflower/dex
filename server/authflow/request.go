@@ -280,6 +280,11 @@ func (h *Handler) parseAuthorizationRequest(r *http.Request) (*storage.AuthReque
 	if q.Get("request") != "" {
 		return nil, "", newredirectedAuthErr(oauth2.RequestNotSupported, "Server does not support request parameter.")
 	}
+	// Nor request_uri (OIDC Core §6.2); discovery says so with
+	// request_uri_parameter_supported: false.
+	if q.Get("request_uri") != "" {
+		return nil, "", newredirectedAuthErr(oauth2.RequestURINotSupported, "Server does not support request_uri parameter.")
+	}
 
 	// An RFC 8707 resource indicator turns the request into an API
 	// authorization through the code flow (see validateResourceRequest).

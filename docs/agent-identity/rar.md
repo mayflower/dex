@@ -94,9 +94,11 @@ Validation rejects the following, both at startup and in the API:
 - a duplicate or malformed action.
 
 Discovery advertises the types of all registered resources in
-`authorization_details_types_supported` (RFC 9396 §10). It reads them for each
-request, so a type added through the gRPC API appears without a restart. With
-no types configured, the member is omitted.
+`authorization_details_types_supported` (RFC 9396 §10). It reads them from
+storage at most every 5 seconds, so a type added through the gRPC API appears
+within seconds and without a restart, and unauthenticated discovery requests
+cannot drive storage load. With no types configured, or while storage cannot
+be read, the member is omitted.
 
 ## Where details are accepted
 
@@ -110,7 +112,7 @@ no types configured, the member is omitted.
 | Delegated exchange ([delegation.md](delegation.md)) | As above. In addition, the delegation and the actor WAG's `scope` must carry the scope that each detail narrows. Delegations cannot be changed, so this holds for the token's lifetime. |
 | ID-JAG issuance ([id-jag.md](id-jag.md#authorization-details)) | Only for targets that list `authorizationDetailTypes`, and only for exactly one resource. Details do not replace a scope: a target that lists scopes still requires one, so the ID-JAG always states its scope ceiling. |
 | ID-JAG redemption ([id-jag-acceptance.md](id-jag-acceptance.md#authorization-details)) | The ID-JAG's details are enforced under the resource's contract, or the ID-JAG is refused. An ID-JAG with details but no `scope` claim grants the details and no scope. |
-| Device flow, WAG redemption, password, standard token exchange, ID tokens | `authorization_details` is refused, never ignored. |
+| Device flow, WAG redemption, password, standard token exchange, ID tokens | `authorization_details` is refused with `invalid_authorization_details`, never ignored. |
 
 ## Consent
 

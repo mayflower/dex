@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"math"
 	"net/http"
 	"net/url"
 	"strings"
@@ -57,14 +58,17 @@ const (
 // agree; a client_id parameter, if present, must name the same client. A
 // client assertion combined with another method is rejected.
 func parseAssertion(r *http.Request, form url.Values, formID string) (Credentials, *oauth2.Error) {
-	if form.Get(paramClientAssertionType) != AssertionTypeJWTBearer {
+	switch typ := form.Get(paramClientAssertionType); {
+	case typ == "":
+		return Credentials{}, invalidRequest("client_assertion_type is required.")
+	case typ != AssertionTypeJWTBearer:
 		return Credentials{}, &oauth2.Error{Type: oauth2.InvalidClient, Description: "Unsupported client authentication method.", Status: http.StatusUnauthorized}
 	}
 	raw := form.Get(paramClientAssertion)
 	if raw == "" {
 		return Credentials{}, invalidRequest("client_assertion is required.")
 	}
-	if r.Header.Get("Authorization") != "" && hasScheme(r.Header.Get("Authorization"), "Basic") || form.Has("client_secret") {
+	if r.Header.Get("Authorization") != "" && hasScheme(r.Header.Get("Authorization"), "Basic") || form.Get("client_secret") != "" {
 		return Credentials{}, invalidRequest("Multiple client authentication methods are not allowed.")
 	}
 	id, ok := unverifiedAssertionClient(raw)
@@ -107,9 +111,9 @@ type assertionClaims struct {
 	Issuer    string       `json:"iss"`
 	Subject   string       `json:"sub"`
 	Audience  audience     `json:"aud"`
-	Expiry    *json.Number `json:"exp"`
-	NotBefore *json.Number `json:"nbf"`
-	IssuedAt  *json.Number `json:"iat"`
+	Expiry    *numericDate `json:"exp"`
+	NotBefore *numericDate `json:"nbf"`
+	IssuedAt  *numericDate `json:"iat"`
 	ID        string       `json:"jti"`
 }
 
@@ -130,15 +134,38 @@ func (a *audience) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
-func numericDate(n *json.Number) (time.Time, bool) {
+// maxNumericDate bounds a NumericDate to the years 1970 through 9999, which
+// time.Time represents exactly; anything beyond is not a plausible date.
+const maxNumericDate = 253402300799
+
+// numericDate is a JWT NumericDate (RFC 7519 §2): a JSON number of seconds
+// since the epoch, which need not be an integer. A string, or a number that
+// is negative, not finite or beyond maxNumericDate, fails decoding, so a
+// malformed exp, nbf or iat rejects the assertion instead of being ignored.
+type numericDate struct{ time.Time }
+
+func (n *numericDate) UnmarshalJSON(b []byte) error {
+	var f float64
+	if len(b) == 0 || b[0] == '"' {
+		return errors.New("NumericDate must be a JSON number")
+	}
+	if err := json.Unmarshal(b, &f); err != nil {
+		return err
+	}
+	if math.IsNaN(f) || f < 0 || f > maxNumericDate {
+		return errors.New("NumericDate out of range")
+	}
+	sec, frac := math.Modf(f)
+	n.Time = time.Unix(int64(sec), int64(frac*float64(time.Second)))
+	return nil
+}
+
+// at returns the time of n and whether the claim was present.
+func (n *numericDate) at() (time.Time, bool) {
 	if n == nil {
 		return time.Time{}, false
 	}
-	f, err := n.Float64()
-	if err != nil {
-		return time.Time{}, false
-	}
-	return time.Unix(int64(f), 0), true
+	return n.Time, true
 }
 
 // typeCompatible reports whether a JOSE typ header is acceptable for client
@@ -229,7 +256,7 @@ func (a *Authenticator) authenticateAssertion(ctx context.Context, client storag
 	if len(claims.Audience) != 1 || claims.Audience[0] != a.Issuer {
 		return fail(reasonAudience)
 	}
-	exp, ok := numericDate(claims.Expiry)
+	exp, ok := claims.Expiry.at()
 	if !ok || claims.ID == "" {
 		return fail(reasonMissingClaim)
 	}
@@ -246,10 +273,10 @@ func (a *Authenticator) authenticateAssertion(ctx context.Context, client storag
 	if exp.After(now.Add(MaxAssertionLifetime)) {
 		return fail(reasonLifetime)
 	}
-	if nbf, ok := numericDate(claims.NotBefore); ok && nbf.After(now.Add(assertionLeeway)) {
+	if nbf, ok := claims.NotBefore.at(); ok && nbf.After(now.Add(assertionLeeway)) {
 		return fail(reasonNotYetValid)
 	}
-	if iat, ok := numericDate(claims.IssuedAt); ok && iat.After(now.Add(assertionLeeway)) {
+	if iat, ok := claims.IssuedAt.at(); ok && iat.After(now.Add(assertionLeeway)) {
 		return fail(reasonNotYetValid)
 	}
 

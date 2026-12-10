@@ -49,6 +49,15 @@ one is recorded, provider behavior counts as covered by fixtures only.
 Protecting the introspection endpoint is an intentional compatibility
 change. See the [upgrade steps](introspection.md#upgrade-steps).
 
+Dex signs every ID token with its signer's single key and algorithm. With an
+ES256 signer (`signer.config.algorithm: ES256`, or a Vault EC key), RS256 is
+missing from `id_token_signing_alg_values_supported`, which OIDC Discovery
+1.0 §3 requires, and relying parties that verify only RS256 cannot verify
+Dex's ID tokens. Signing with RS256 alongside would need a second signing key
+in every key storage backend and in Vault, so Dex instead logs a warning at
+startup. Keep the default RS256 signer unless all relying parties accept
+ES256.
+
 ## Upstream contribution status
 
 Nothing from this work has been proposed to `dexidp/dex` yet. Upstream

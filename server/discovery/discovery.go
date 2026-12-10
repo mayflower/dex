@@ -9,6 +9,7 @@ import (
 	"slices"
 	"sort"
 	"strconv"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -62,7 +63,19 @@ type Handler struct {
 	doc atomic.Pointer[[]byte]
 	// base is the cached document doc was marshaled from.
 	base atomic.Pointer[Document]
+
+	// typesMu guards the cached authorization details types, read from
+	// storage at most once per detailTypesTTL so that unauthenticated
+	// discovery traffic cannot drive storage load. Holding it during the
+	// read also keeps concurrent requests to one storage call.
+	typesMu      sync.Mutex
+	types        []string
+	typesExpires time.Time
 }
+
+// detailTypesTTL is how long the authorization details types read from
+// storage are served before they are read again.
+const detailTypesTTL = 5 * time.Second
 
 // renderError renders a user-facing HTML error page.
 func (h *Handler) renderError(r *http.Request, w http.ResponseWriter, status int, description string) {
@@ -113,6 +126,10 @@ type Document struct {
 	// AuthorizationResponseIss advertises the iss parameter in every
 	// authorization response (RFC 9207 §3).
 	AuthorizationResponseIss bool `json:"authorization_response_iss_parameter_supported"`
+	// RequestURIParameter is always false: Dex rejects request_uri with
+	// request_uri_not_supported. Omitting it would mean true (OIDC
+	// Discovery 1.0 §3).
+	RequestURIParameter bool `json:"request_uri_parameter_supported"`
 	// ClientIDMetadataDocument advertises Client ID Metadata Documents
 	// (draft-ietf-oauth-client-id-metadata-document-03 §5).
 	ClientIDMetadataDocument bool `json:"client_id_metadata_document_supported,omitempty"`
@@ -246,12 +263,28 @@ func (h *Handler) document(ctx context.Context) ([]byte, error) {
 }
 
 // detailTypes lists the authorization details types of the registered
-// resources. A storage failure omits them: discovery stays available and
-// advertises nothing it cannot confirm.
+// resources, from a cache refreshed at most every detailTypesTTL. A storage
+// failure omits them, and is cached like a result: discovery stays
+// available and advertises nothing it cannot confirm.
 func (h *Handler) detailTypes(ctx context.Context) []string {
 	if h.Storage == nil {
 		return nil
 	}
+	now := time.Now()
+	if h.Now != nil {
+		now = h.Now()
+	}
+	h.typesMu.Lock()
+	defer h.typesMu.Unlock()
+	if now.Before(h.typesExpires) {
+		return h.types
+	}
+	h.types, h.typesExpires = h.readDetailTypes(ctx), now.Add(detailTypesTTL)
+	return h.types
+}
+
+// readDetailTypes reads the authorization details types from storage.
+func (h *Handler) readDetailTypes(ctx context.Context) []string {
 	all, err := h.Storage.ListResources(ctx)
 	if err != nil {
 		h.Logger.ErrorContext(ctx, "failed to list resources for discovery", "err", err)
