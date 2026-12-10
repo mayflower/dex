@@ -36,8 +36,9 @@ All work packages of [#1](https://github.com/mayflower/dex/issues/1) are
 implemented on `master`, based on upstream `dexidp/dex` at
 [c38a23cb](https://github.com/dexidp/dex/commit/c38a23cb687da4bbd5db3496ecdc521e53821146).
 [interop.md](interop.md) pins the protocol versions and lists the evidence
-for each role. Independent clients and resources verify actual enforcement
-there.
+for each role. Where a row names independent clients or resources, they
+verify actual enforcement. Other rows test Dex against itself or at
+component level, and say so.
 
 Live integrations against third-party providers have not been run, because
 they need credentials this repository does not have.
@@ -67,8 +68,10 @@ planned. Upstream acceptance is not assumed.
 | DPoP (#13) | candidate, not yet proposed | RFC 9449 |
 | Client ID Metadata Documents (#7, #21) | candidate, not yet proposed | draft-03; needs a DEP while the draft moves |
 | ID-JAG issuance extensions and redemption, JWT-DPoP (#9, #10, #24) | candidate, not yet proposed | extends the merged upstream issuer; drafts (ID-JAG -06, JWT-DPoP -02) |
-| WAG redemption (#11) | retained locally for now | draft-02 with vendor-beta behavior |
+| WAG redemption, generic part (#11): clientless JWT bearer redemption of typed workload assertions, workload grants on resources, single-use replay and lifecycle checks | candidate, not yet proposed (DEP) | see [wag.md](wag.md#upstream-proposal) |
+| WAG provider profile (#11) | retained locally for now | pinned draft-02 revision with vendor-beta behavior |
 | Assertion trust, lifecycle controls, audit (#4, #8, #14) | candidate, not yet proposed | general facilities; issuer/tenant registrations stay deployment configuration |
-| Delegation (#12) | retained locally for now | local WAG + ID-JAG delegation semantics and agent task contracts are deployment-specific |
+| Generic RFC 8693 actor processing (#12): verified actor token, nested `act`, bounded chains | candidate, not yet proposed | see [delegation.md](delegation.md#upstream-direction) |
+| Delegation records and WAG-as-actor composition (#12) | retained locally for now | deployment profile; agent task contracts are not Dex's |
 | RAR and step-up protocol behavior (#16, #17) | candidate, not yet proposed | RFC 9396, RFC 9470; detail types and assurance mappings stay configuration |
 | Interop harness and examples (#15) | retained locally | evidence for this fork's matrix |

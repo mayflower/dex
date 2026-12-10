@@ -187,15 +187,6 @@ Evidence types:
 | Step-up storage round trip: requested acr values, established context, codes and refresh tokens (auth time kept across rotation); tokens from before the upgrade read as no context | RFC 9470, #17 | Dex | memory, SQLite, Postgres 16, MySQL 8.0, ent (SQLite/Postgres/MySQL 8.0), etcd 3.5, Kubernetes (kind) | `storage/conformance` | pass |
 | RAR storage round trip and API validation: details on auth requests, codes and refresh tokens (after rotation), resource detail types and ID-JAG source types; invalid types refused by configuration and gRPC | RFC 9396, #16 | Dex | memory, SQLite, Postgres 16, MySQL 8.0, ent (SQLite/Postgres/MySQL 8.0), etcd 3.5, Kubernetes (kind) | `storage/conformance`, `TestAuthorizationDetailTypesValidate`, `TestIDJAGTargetDetailTypesValidate`, `TestResourceAPI`, `TestUnmarshalConfigResources` | pass |
 
-## Untested roles
-
-These roles depend on features that are not implemented yet. They stay
-untested until their issue adds passing rows.
-
-| Role | Depends on |
-| --- | --- |
-| Rich Authorization Requests, step-up | #16, #17 |
-
 ## Live vendor integrations
 
 None has been executed. ChatGPT/Claude-style CIMD clients and Anthropic WAG
