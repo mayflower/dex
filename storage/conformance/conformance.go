@@ -22,8 +22,11 @@ import (
 
 const keyRoundTripPayload = "storage-keys-round-trip"
 
-// ensure that values being tested on never expire.
-var neverExpire = time.Now().UTC().Add(time.Hour * 24 * 365 * 100)
+// ensure that values being tested on never expire. It is whole seconds:
+// backends that store fractions of a second with less precision round them,
+// which could carry a time past .9995 s into the next second and fail
+// comparisons of Unix seconds.
+var neverExpire = time.Now().UTC().Add(time.Hour * 24 * 365 * 100).Truncate(time.Second)
 
 // defaultAuthTime is a non-zero time used as AuthTime default in tests.
 // testUnsetAuthTime covers the zero value separately.
