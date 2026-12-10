@@ -29,3 +29,46 @@ and authorization server. The plan and its work packages are tracked in
 | User-to-agent delegation with verified actors across exchanges | [#12](https://github.com/mayflower/dex/issues/12) | [delegation.md](delegation.md) |
 | Rich Authorization Requests (RFC 9396) for object/action permissions | [#16](https://github.com/mayflower/dex/issues/16) | [rar.md](rar.md) |
 | Step-up authentication: verified freshness and assurance (RFC 9470) | [#17](https://github.com/mayflower/dex/issues/17) | [step-up.md](step-up.md) |
+
+## Status and limitations
+
+All work packages of [#1](https://github.com/mayflower/dex/issues/1) are
+implemented on `master`, based on upstream `dexidp/dex` at
+[c38a23cb](https://github.com/dexidp/dex/commit/c38a23cb687da4bbd5db3496ecdc521e53821146).
+[interop.md](interop.md) pins the protocol versions and lists the evidence
+for each role. Independent clients and resources verify actual enforcement
+there.
+
+Live integrations against third-party providers have not been run, because
+they need credentials this repository does not have.
+[interop.md](interop.md#live-vendor-integrations) says how to run them. Until
+one is recorded, provider behavior counts as covered by fixtures only.
+
+Protecting the introspection endpoint is an intentional compatibility
+change. See the [upgrade steps](introspection.md#upgrade-steps).
+
+## Upstream contribution status
+
+Nothing from this work has been proposed to `dexidp/dex` yet. Upstream
+[PR #4611](https://github.com/dexidp/dex/pull/4611), merged, provides the
+ID-JAG issuer that [#9](https://github.com/mayflower/dex/issues/9) extends.
+[PR #4842](https://github.com/dexidp/dex/pull/4842) was closed without merge
+and served only as prior design evidence. Contributions follow Dex's
+[contribution and DEP process](https://github.com/dexidp/dex/blob/master/CONTRIBUTING.md)
+as small, focused changes. No single combined agent-IdP contribution is
+planned. Upstream acceptance is not assumed.
+
+| Capability | Status | Reason |
+| --- | --- | --- |
+| Shared client authentication, `private_key_jwt` (#18, #6) | candidate, not yet proposed | standard (RFC 6749, RFC 7523/10070), no deployment policy |
+| Protected introspection (#19) | candidate, not yet proposed | RFC 7662 §2.1; upstream likely needs a transition release ([note](introspection.md#upstream-contribution-note)) |
+| Replay storage (#5) | candidate, not yet proposed | generic primitive used by several standards |
+| Resource registry, RFC 9068 tokens, resource-bound code/refresh/device/exchange (#20, #2, #3, #22, #23) | candidate, not yet proposed (DEP) | standard mechanics (RFC 8707, RFC 9068, RFC 8693); significant feature, needs a DEP |
+| DPoP (#13) | candidate, not yet proposed | RFC 9449 |
+| Client ID Metadata Documents (#7, #21) | candidate, not yet proposed | draft-03; needs a DEP while the draft moves |
+| ID-JAG issuance extensions and redemption, JWT-DPoP (#9, #10, #24) | candidate, not yet proposed | extends the merged upstream issuer; drafts (ID-JAG -06, JWT-DPoP -02) |
+| WAG redemption (#11) | retained locally for now | draft-02 with vendor-beta behavior |
+| Assertion trust, lifecycle controls, audit (#4, #8, #14) | candidate, not yet proposed | general facilities; issuer/tenant registrations stay deployment configuration |
+| Delegation (#12) | retained locally for now | local WAG + ID-JAG delegation semantics and agent task contracts are deployment-specific |
+| RAR and step-up protocol behavior (#16, #17) | candidate, not yet proposed | RFC 9396, RFC 9470; detail types and assurance mappings stay configuration |
+| Interop harness and examples (#15) | retained locally | evidence for this fork's matrix |
