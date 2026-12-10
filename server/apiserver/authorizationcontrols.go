@@ -39,6 +39,14 @@ func fromAPITarget(t *api.AuthorizationTarget) (storage.AuthorizationTarget, err
 		if target.Issuer == "" || target.ConnectorID != "" {
 			return storage.AuthorizationTarget{}, status.Error(codes.InvalidArgument, "principal_kind requires issuer (and optionally tenant) instead of connector_id")
 		}
+		// A workload acts without a client of its own: it redeems its
+		// workload grant without client authentication, and as a delegated
+		// actor it is checked as a principal. A control for a workload and a
+		// client would never match, so it is refused instead of accepted and
+		// silently ignored.
+		if kind == assertion.KindWorkload && target.Scope == storage.ControlUserClient {
+			return storage.AuthorizationTarget{}, status.Error(codes.InvalidArgument, "a workload principal has no client: use a principal target")
+		}
 		// The trust context names the principal's namespace; the stored
 		// target is the principal tuple every issuance path checks.
 		target.ConnectorID = assertion.PrincipalNamespace(kind, target.Issuer, target.Tenant)

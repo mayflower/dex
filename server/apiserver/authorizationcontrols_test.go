@@ -59,6 +59,7 @@ func TestAuthorizationControlAPI(t *testing.T) {
 		"principal kind without issuer":   {Scope: "principal", PrincipalKind: "workload", Subject: "a"},
 		"unknown principal kind":          {Scope: "principal", PrincipalKind: "robot", Issuer: "https://wag.example", Subject: "a"},
 		"principal kind on client target": {Scope: "client", PrincipalKind: "human", Issuer: "https://idp.example", ClientId: "app"},
+		"workload with a client":          {Scope: "user_client", PrincipalKind: "workload", Issuer: "https://wag.example", Subject: "agent-1", ClientId: "app"},
 	} {
 		_, err := update(target, api.AuthorizationAction_AUTHORIZATION_ACTION_REVOKE)
 		require.Equal(t, codes.InvalidArgument, status.Code(err), name)

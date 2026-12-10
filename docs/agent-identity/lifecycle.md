@@ -18,7 +18,7 @@ An **authorization control** is a stored record for one **target**:
 | `issuer` | `issuer`, optional `tenant` | Every assertion principal of a trusted issuer, or of one tenant of it. An empty tenant covers all of the issuer's tenants. |
 | `principal` | `connector_id`, `subject` | One principal, by the stable identity tuple of [assertion-trust.md](assertion-trust.md): a connector user, an assertion principal (bound connector or synthetic namespace), or a client acting for itself (`connector_id: client_credentials`, `subject`: the client ID). |
 | `client` | `client_id` | Everything issued to one OAuth client. |
-| `user_client` | `connector_id`, `subject`, `client_id` | One principal's relationship with one client: consent withdrawal, "sign this app out". |
+| `user_client` | `connector_id`, `subject`, `client_id` | One principal's relationship with one client: consent withdrawal, "sign this app out". Not for workload principals, which act without a client of their own: the API refuses `principal_kind: workload` here. |
 | `delegation` | `delegation` | One delegation reference: the ID of a user-to-agent delegation ([delegation.md](delegation.md), #12). |
 
 A control has two effects:
