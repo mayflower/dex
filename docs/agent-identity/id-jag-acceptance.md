@@ -50,8 +50,8 @@ resources:
           - issuer: https://idp.example.com
             scopes: [orders.read]               # the most its ID-JAGs yield
           # - issuer: https://tenants.example.com
-          #   tenant: acme                      # only this tenant of the issuer
-          #   scopes: [orders.read]
+          #   tenant: acme                      # this tenant of a tenant-scoped issuer;
+          #   scopes: [orders.read]             # one source per tenant, none covers them all
 ```
 
 The JWT bearer grant is served, and advertised in discovery, when an issuer
@@ -66,8 +66,9 @@ Validation rejects:
 - relative issuers, `*` tenants, duplicate sources;
 - sources without scopes, or yielding scopes the grant does not permit;
 - in the configuration file, a source naming an issuer that
-  `assertionTrust` does not trust for `id_jag`, or a tenant for which it has
-  no tenant-scoped entry;
+  `assertionTrust` does not trust for `id_jag`, a tenant for which it has
+  no tenant-scoped entry, or no tenant for an issuer whose entries are all
+  tenant-scoped;
 - `audienceTenant` on an entry without the `id_jag` profile.
 
 The rules of [assertion-trust.md](assertion-trust.md) apply as well: exact

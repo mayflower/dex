@@ -77,7 +77,8 @@ type IDJAGSource struct {
 	// Issuer is the IdP's issuer identifier, compared exactly.
 	Issuer string `json:"issuer"`
 	// Tenant, when set, admits only ID-JAGs verified for this tenant of the
-	// issuer. Empty admits every tenant the trust configuration admits.
+	// issuer. Empty admits only ID-JAGs without a tenant: those of an issuer
+	// whose trust entry is not tenant-scoped.
 	Tenant string `json:"tenant,omitempty"`
 	// Scopes are the resource scopes ID-JAGs of this issuer may yield, at
 	// most those the ID-JAG itself grants.
@@ -367,22 +368,15 @@ func (g ResourceGrant) validateIDJAG() error {
 }
 
 // IDJAGSourceFor returns the grant's ID-JAG source for a verified issuer and
-// tenant: a source for that tenant, else one for every tenant of the issuer.
+// tenant: the source for exactly that partition. A source without a tenant
+// admits only ID-JAGs of an issuer the trust does not partition, never every
+// tenant of a partitioned one, so authority granted to one tenant cannot
+// reach another (as WorkloadGrant.Matches).
 func (g ResourceGrant) IDJAGSourceFor(issuer, tenant string) (IDJAGSource, bool) {
-	var allTenants *IDJAGSource
-	for i, src := range g.IDJAG {
-		if src.Issuer != issuer {
-			continue
-		}
-		if src.Tenant == tenant && tenant != "" {
+	for _, src := range g.IDJAG {
+		if src.Issuer == issuer && src.Tenant == tenant {
 			return src, true
 		}
-		if src.Tenant == "" {
-			allTenants = &g.IDJAG[i]
-		}
-	}
-	if allTenants != nil {
-		return *allTenants, true
 	}
 	return IDJAGSource{}, false
 }

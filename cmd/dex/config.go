@@ -352,7 +352,7 @@ func (c Config) storageResources() ([]storage.Resource, error) {
 					if src.Tenant != "" {
 						return nil, fmt.Errorf("resources: resource %q: grant for client %q names idJAG issuer %q tenant %q, which assertionTrust does not trust for the id_jag profile with that tenant", r.ID, g.ClientID, src.Issuer, src.Tenant)
 					}
-					return nil, fmt.Errorf("resources: resource %q: grant for client %q names idJAG issuer %q, which assertionTrust does not trust for the id_jag profile", r.ID, g.ClientID, src.Issuer)
+					return nil, fmt.Errorf("resources: resource %q: grant for client %q names idJAG issuer %q, which assertionTrust does not trust for the id_jag profile without a tenant partition (name the tenant of a tenant-scoped issuer)", r.ID, g.ClientID, src.Issuer)
 				}
 			}
 		}
@@ -373,9 +373,10 @@ func (c Config) storageResources() ([]storage.Resource, error) {
 	return resources, nil
 }
 
-// trustsIDJAG reports whether assertionTrust trusts issuer for ID-JAGs and,
-// for a tenant, has an entry scoped to that tenant: a source for a tenant
-// the trust does not partition could never match.
+// trustsIDJAG reports whether assertionTrust has an entry for issuer and the
+// id_jag profile whose partition is exactly tenant: an entry without a tenant
+// constraint for an empty tenant, the tenant-scoped entry otherwise. A source
+// for any other partition could never match.
 func (c Config) trustsIDJAG(issuer, tenant string) bool {
 	if c.AssertionTrust == nil {
 		return false
@@ -384,7 +385,7 @@ func (c Config) trustsIDJAG(issuer, tenant string) bool {
 		if e.Issuer != issuer || !slices.Contains(e.Profiles, assertion.ProfileIDJAG) {
 			continue
 		}
-		if tenant == "" || e.Tenant != nil && e.Tenant.Value == tenant {
+		if tenant == "" && e.Tenant == nil || tenant != "" && e.Tenant != nil && e.Tenant.Value == tenant {
 			return true
 		}
 	}

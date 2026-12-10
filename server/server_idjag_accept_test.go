@@ -127,7 +127,8 @@ func newIDJAGAcceptEnv(t *testing.T, opts ...func(*Config)) *idJAGAcceptEnv {
 		}
 		sources := []storage.IDJAGSource{
 			{Issuer: enterpriseIdP, Scopes: []string{"orders.read", "orders.write"}},
-			{Issuer: tenantIdP, Scopes: []string{"orders.read"}},
+			{Issuer: tenantIdP, Tenant: "acme", Scopes: []string{"orders.read"}},
+			{Issuer: tenantIdP, Tenant: "globex", Scopes: []string{"orders.read"}},
 			{Issuer: corpIdP, Scopes: []string{"orders.read"}},
 		}
 		for _, r := range []storage.Resource{

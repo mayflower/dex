@@ -213,12 +213,16 @@ func TestResourceIDJAGValidate(t *testing.T) {
 	s, ok := g.IDJAGSourceFor("https://idp.example.com", "acme")
 	require.True(t, ok)
 	require.Equal(t, "acme", s.Tenant, "a tenant's own source first")
-	s, ok = g.IDJAGSourceFor("https://idp.example.com", "globex")
+	_, ok = g.IDJAGSourceFor("https://idp.example.com", "globex")
+	require.False(t, ok, "a source without a tenant admits no tenant")
+	s, ok = g.IDJAGSourceFor("https://idp.example.com", "")
 	require.True(t, ok)
-	require.Empty(t, s.Tenant, "else the issuer-wide source")
+	require.Empty(t, s.Tenant, "an untenanted ID-JAG")
 	_, ok = g.IDJAGSourceFor("https://other.example.com", "")
 	require.False(t, ok)
 	g.IDJAG = g.IDJAG[1:]
 	_, ok = g.IDJAGSourceFor("https://idp.example.com", "globex")
 	require.False(t, ok, "a tenant source admits no other tenant")
+	_, ok = g.IDJAGSourceFor("https://idp.example.com", "")
+	require.False(t, ok, "nor an untenanted ID-JAG")
 }
