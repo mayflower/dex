@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"net"
 	"net/http"
 	"net/url"
 	"slices"
@@ -86,49 +85,7 @@ func (h *Handler) redirectWithError(w http.ResponseWriter, r *http.Request, auth
 }
 
 func validateRedirectURI(client storage.Client, redirectURI string) bool {
-	// Allow named RedirectURIs for both public and non-public clients.
-	// This is required to make PKCE-enabled web apps work when configured as public clients.
-	for _, uri := range client.RedirectURIs {
-		if redirectURI == uri {
-			return true
-		}
-		// RFC 8252 §7.3: a native (public) client's loopback redirect may
-		// use any port; everything else must match exactly.
-		if client.Public && loopbackPortMatch(uri, redirectURI) {
-			return true
-		}
-	}
-	// For non-public clients or when RedirectURIs is set, we allow only explicitly named RedirectURIs.
-	if !client.Public || len(client.RedirectURIs) > 0 {
-		return false
-	}
-
-	if redirectURI == oauth2.RedirectURIOOB || redirectURI == oauth2.DeviceCallbackURI {
-		return true
-	}
-
-	// Verify the host is a loopback form ("http://localhost:(port)(path)" etc).
-	u, err := url.Parse(redirectURI)
-	if err != nil {
-		return false
-	}
-	if u.Scheme != "http" {
-		return false
-	}
-	return isHostLocal(u.Host)
-}
-
-func isHostLocal(host string) bool {
-	if host == "localhost" || net.ParseIP(host).IsLoopback() {
-		return true
-	}
-
-	host, _, err := net.SplitHostPort(host)
-	if err != nil {
-		return false
-	}
-
-	return host == "localhost" || net.ParseIP(host).IsLoopback()
+	return oauth2.ValidRedirectURI(client.RedirectURIs, client.Public, redirectURI)
 }
 
 func validateConnectorID(connectors []storage.Connector, connectorID string) bool {
@@ -570,32 +527,6 @@ func (h *Handler) validateResourceRequest(ctx context.Context, clientID, grantTy
 		return nil, oerr
 	}
 	return target, nil
-}
-
-// loopbackPortMatch reports whether redirectURI equals the registered
-// loopback redirect except for the port (RFC 8252 §7.3): both http, the same
-// loopback host (127.0.0.1, [::1] or localhost), path and query, no
-// fragment or userinfo.
-func loopbackPortMatch(registered, redirectURI string) bool {
-	r, err := url.Parse(registered)
-	if err != nil {
-		return false
-	}
-	u, err := url.Parse(redirectURI)
-	if err != nil {
-		return false
-	}
-	loopback := func(host string) bool {
-		if host == "localhost" {
-			return true
-		}
-		ip := net.ParseIP(host)
-		return ip != nil && ip.IsLoopback()
-	}
-	return r.Scheme == "http" && u.Scheme == "http" &&
-		r.User == nil && u.User == nil && u.Fragment == "" && r.Fragment == "" &&
-		loopback(r.Hostname()) && r.Hostname() == u.Hostname() &&
-		r.EscapedPath() == u.EscapedPath() && r.RawQuery == u.RawQuery
 }
 
 // clients is the shared client lookup; without one, registered clients only.

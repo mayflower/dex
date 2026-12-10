@@ -147,6 +147,24 @@ authentication methods, `client_name`, `client_uri`, `logo_uri`). A change of
 any of them asks again (§10.5); a change of the client's keys does not.
 Revoking a client's consent through the API removes every version.
 
+The approval form carries the version the page showed (`client_version`).
+When the document changed by the time the user approves (a new version, or
+another replica with another cached copy), the page is shown again for the
+current version, so consent is never recorded for a version the user did
+not see. The response then goes only to a redirect URI the current document
+still lists; otherwise the approval ends with an error page. A custom theme
+should keep the `client_version` field in its approval form: without it,
+only the redirect URI check applies.
+
+The document's `scope` is display and consent data only: it does not limit
+the scopes the client may request. The scopes a metadata client receives
+are limited by what the user approves and, for API resources, by the
+resource grants the operator configured.
+
+**Logout.** `post_logout_redirect_uris` (OpenID Connect RP-Initiated Logout)
+are accepted in the document under the same rules as `redirect_uris` and
+honored at `/logout` like a registered client's.
+
 ### Issuer identification
 
 Every authorization response carries `iss` (RFC 9207), for registered and
@@ -293,7 +311,7 @@ ID's host controls the client, so Dex applies a changed document as it is:
 | --- | --- |
 | `redirect_uris` | Applies to new authorization requests. A code is redeemed with the `redirect_uri` it was issued for. Consent is asked again. |
 | Keys (`jwks`, `jwks_uri`, rotation) | Transparent: the next assertion is verified against the new keys. Consent stays. |
-| Authentication method | Applies to the next token request; outstanding grants stay. |
+| Authentication method | Applies to the next token request. A change between public and confidential (`none` ↔ `private_key_jwt`) changes the binding: outstanding codes and refresh tokens are no longer redeemed (see [Binding what is issued](#binding-what-is-issued)). Another change within one kind keeps them. |
 | Grant or response types | Apply to the next request; a refresh needs `refresh_token` in the current document. |
 | `client_name`, `client_uri`, `logo_uri` | Consent is asked again. |
 | `client_id` names another client (identity mismatch) | The document is rejected and the client's outstanding grants are **revoked** (§6.1), see below. |
@@ -306,6 +324,14 @@ before: replicas share no document cache. The control is in shared storage,
 so every replica refuses the client's refresh tokens, codes and access tokens
 issued before it, even after the document is valid again; new authorizations
 work. A client revoked within the last minute is not written again.
+
+The revocation retires what was issued **before** it. A replica that still
+holds the valid document in its cache (up to `maxTTL`) keeps serving the
+client until its copy expires or it sees the mismatch itself, and grants it
+issues in that time are not retired by the earlier revocation; nor are
+grants issued within a minute after a revocation, when a further mismatch
+writes nothing. To stop a client at once on every replica, `DISABLE` it
+with `UpdateAuthorizationControl`.
 
 Anyone can host a document that names another client, so a mismatch writes
 only for a client that was issued grants: when `/auth` issues the first code

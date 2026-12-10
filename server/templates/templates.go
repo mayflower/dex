@@ -389,6 +389,10 @@ type ApprovalClient struct {
 	Loopback bool
 	// DeclaredName is the document's client_name: display data only.
 	DeclaredName string
+	// Version identifies the document version the page shows. The approval
+	// form posts it as client_version, so consent is recorded only for that
+	// version.
+	Version string
 }
 
 // device marks the authorization of a device (RFC 8628): the page tells the

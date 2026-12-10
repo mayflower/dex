@@ -61,7 +61,7 @@ func hostOf(raw string) string {
 // loopback http with an ASCII host (server/cimd), so the host is shown as
 // the browser will reach it; a scheme other than https is shown too.
 func approvalClient(client clientlookup.Client, redirectURI string) *templates.ApprovalClient {
-	a := &templates.ApprovalClient{Host: hostOf(client.ID), RedirectHost: hostOf(redirectURI), DeclaredName: client.Name}
+	a := &templates.ApprovalClient{Host: hostOf(client.ID), RedirectHost: hostOf(redirectURI), DeclaredName: client.Name, Version: client.Provenance.ConsentDigest}
 	if u, err := url.Parse(redirectURI); err == nil {
 		if u.Scheme != "https" {
 			a.RedirectScheme = u.Scheme
@@ -293,21 +293,37 @@ func (h *Handler) handleApproval(w http.ResponseWriter, r *http.Request) {
 			h.deny(w, r, authReq)
 			return
 		}
+		// A metadata client's consent is keyed by its current document
+		// (see Key); a registered client's by its ID.
+		key := authReq.ClientID
+		if authReq.ClientSource != "" {
+			client, err := h.clients().Get(ctx, authReq.ClientID)
+			if err != nil || clientlookup.Binding(client.Provenance, client.Public) != authReq.ClientSource {
+				h.Logger.ErrorContext(ctx, "Failed to get client", "client_id", authReq.ClientID, "err", err)
+				h.renderError(r, w, http.StatusServiceUnavailable, "Failed to retrieve client.")
+				return
+			}
+			// The user approved the document version the page showed. When
+			// the document changed since (another replica's cache, or a new
+			// version), show the page again rather than record consent for
+			// a version the user did not see (CIMD draft-03 §10.5).
+			if shown := r.PostFormValue("client_version"); shown != "" && shown != client.Provenance.ConsentDigest {
+				h.Logger.InfoContext(ctx, "client metadata changed while the approval page was shown", "client_id", authReq.ClientID)
+				http.Redirect(w, r, r.URL.String(), http.StatusSeeOther)
+				return
+			}
+			// The response goes to a redirect URI the current document still
+			// lists.
+			if !oauth2.ValidRedirectURI(client.RedirectURIs, client.Public, authReq.RedirectURI) {
+				h.Logger.InfoContext(ctx, "redirect URI no longer in the client's metadata", "client_id", authReq.ClientID)
+				h.renderError(r, w, http.StatusBadRequest, "The client no longer uses this redirect URI.")
+				return
+			}
+			key = Key(client)
+		}
 		// Persist the approved scopes so a future request skips consent, then return
 		// to the dispatcher with the "approved" verifier.
 		if h.Sessions.Enabled() {
-			// A metadata client's consent is keyed by its current document
-			// (see Key); a registered client's by its ID.
-			key := authReq.ClientID
-			if authReq.ClientSource != "" {
-				client, err := h.clients().Get(ctx, authReq.ClientID)
-				if err != nil || clientlookup.Binding(client.Provenance, client.Public) != authReq.ClientSource {
-					h.Logger.ErrorContext(ctx, "Failed to get client", "client_id", authReq.ClientID, "err", err)
-					h.renderError(r, w, http.StatusServiceUnavailable, "Failed to retrieve client.")
-					return
-				}
-				key = Key(client)
-			}
 			if err := h.Storage.UpdateUserIdentity(ctx, authReq.Claims.UserID, authReq.ConnectorID, func(old storage.UserIdentity) (storage.UserIdentity, error) {
 				if old.Consents == nil {
 					old.Consents = make(map[string][]string)

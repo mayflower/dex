@@ -274,8 +274,9 @@ again.
 Legacy records expire with their device code (five minutes
 by default) and are removed by garbage collection, which also removes any
 client secret an earlier version stored. Clients that polled without
-`client_id` (accepted by earlier versions) must send it, as RFC 8628 §3.4
-requires.
+`client_id`, and confidential clients that polled without their client
+authentication (both accepted by earlier versions), must send it with every
+poll, as RFC 8628 §3.4 requires; otherwise the poll is `401 invalid_client`.
 
 Storage changes: `device_request.resource`, `device_token.binding` (JSON) and
 `refresh_token.resource_grant_type`, added by migration with empty defaults.

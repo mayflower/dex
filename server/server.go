@@ -507,6 +507,7 @@ func (s *Server) mount(routes router.Mux, c Config, rc resolvedConfig) {
 		&logout.Handler{
 			Audit:       s.audit,
 			Storage:     s.storage,
+			Clients:     clients,
 			Templates:   s.templates,
 			Logger:      s.logger,
 			Sessions:    sessions,

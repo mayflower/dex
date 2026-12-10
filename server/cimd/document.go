@@ -132,6 +132,7 @@ type Document struct {
 	ClientURI                         string          `json:"client_uri,omitempty"`
 	LogoURI                           string          `json:"logo_uri,omitempty"`
 	RedirectURIs                      []string        `json:"redirect_uris,omitempty"`
+	PostLogoutRedirectURIs            []string        `json:"post_logout_redirect_uris,omitempty"`
 	GrantTypes                        []string        `json:"grant_types,omitempty"`
 	ResponseTypes                     []string        `json:"response_types,omitempty"`
 	Scope                             string          `json:"scope,omitempty"`
@@ -252,6 +253,7 @@ func decodeDocument(body []byte) (Document, map[string]json.RawMessage, error) {
 		"client_uri":                            &doc.ClientURI,
 		"logo_uri":                              &doc.LogoURI,
 		"redirect_uris":                         &doc.RedirectURIs,
+		"post_logout_redirect_uris":             &doc.PostLogoutRedirectURIs,
 		"grant_types":                           &doc.GrantTypes,
 		"response_types":                        &doc.ResponseTypes,
 		"scope":                                 &doc.Scope,
@@ -315,7 +317,9 @@ func parseDocument(clientID string, body []byte, policy Policy) (clientlookup.Cl
 
 	// draft-03 §4.2: redirect URIs must be registered for redirect-based
 	// grants and are matched exactly later.
-	for _, u := range doc.RedirectURIs {
+	// Post-logout redirect URIs (OpenID Connect RP-Initiated Logout §3.1)
+	// follow the same rules.
+	for _, u := range slices.Concat(doc.RedirectURIs, doc.PostLogoutRedirectURIs) {
 		if err := validRedirectURI(u); err != nil {
 			return clientlookup.Client{}, "", terminal(ReasonRedirectURIs, err)
 		}
@@ -341,11 +345,12 @@ func parseDocument(clientID string, body []byte, policy Policy) (clientlookup.Cl
 	}
 
 	client := storage.Client{
-		ID:             clientID,
-		Name:           doc.ClientName,
-		RedirectURIs:   doc.RedirectURIs,
-		Public:         public,
-		Authentication: auth,
+		ID:                     clientID,
+		Name:                   doc.ClientName,
+		RedirectURIs:           doc.RedirectURIs,
+		PostLogoutRedirectURIs: doc.PostLogoutRedirectURIs,
+		Public:                 public,
+		Authentication:         auth,
 	}
 	if err := client.ValidateAuthentication(); err != nil {
 		return clientlookup.Client{}, "", terminal(ReasonAuthentication, err)

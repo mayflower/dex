@@ -13,6 +13,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -881,4 +882,92 @@ func TestCIMDAuthenticationDowngrade(t *testing.T) {
 	// A terminally invalid document makes its refresh tokens inactive.
 	f.set("/downgrade.json", func(w http.ResponseWriter) { w.WriteHeader(http.StatusNotFound) })
 	require.Equal(t, false, introspectRefresh(body["refresh_token"].(string)))
+}
+
+// TestCIMDConsentPinnedToShownVersion: the approval records consent only for
+// the document version the page showed (CIMD draft-03 §10.5), and the
+// response goes only to a redirect URI the current document lists.
+func TestCIMDConsentPinnedToShownVersion(t *testing.T) {
+	f := newCIMDFixture(t)
+	e := newInteropEnv(t, func(c *Config) {
+		enableCIMDUncached(f)(c)
+		c.SkipApprovalScreen = false
+	})
+	const second = "https://client.example/second"
+	id := f.serveJSON(t, "/pinned.json", cimdDoc(f.URL+"/pinned.json", nil))
+	c := browserFor(e.client.Transport, e.issuer)
+	noFollow := &http.Client{Transport: c.Transport, Jar: c.Jar, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	versionRE := regexp.MustCompile(`name="client_version" value="([0-9a-f]+)"`)
+
+	showPage := func() (*url.URL, string) {
+		authURL, _ := metadataAuthURL(e.issuer, id, interopRedirect, "mock", "", oidc.ScopeOpenID)
+		resp, err := c.Get(authURL)
+		require.NoError(t, err)
+		body, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		require.True(t, strings.HasSuffix(resp.Request.URL.Path, "/approval"), resp.Request.URL.String())
+		m := versionRE.FindSubmatch(body)
+		require.NotNil(t, m, "the approval form names the document version")
+		return resp.Request.URL, string(m[1])
+	}
+	approve := func(page *url.URL, version string) *http.Response {
+		resp, err := noFollow.PostForm(page.String(), url.Values{"req": {page.Query().Get("req")}, "approval": {"approve"}, "client_version": {version}})
+		require.NoError(t, err)
+		resp.Body.Close()
+		return resp
+	}
+
+	// The document changes while the page is shown: the page is shown again.
+	page, shown := showPage()
+	f.serveJSON(t, "/pinned.json", cimdDoc(f.URL+"/pinned.json", map[string]any{"redirect_uris": []string{interopRedirect, second}}))
+	resp := approve(page, shown)
+	require.Equal(t, http.StatusSeeOther, resp.StatusCode)
+	loc, err := resp.Location()
+	require.NoError(t, err)
+	require.Equal(t, page.Path, loc.Path, "back to the approval page")
+
+	// The shown version is approved.
+	page, shown = showPage()
+	resp = approve(page, shown)
+	require.Equal(t, http.StatusSeeOther, resp.StatusCode)
+	loc, err = resp.Location()
+	require.NoError(t, err)
+	require.NotEqual(t, page.Path, loc.Path, "on to the authorization response")
+
+	// The document drops the request's redirect URI while the page is shown.
+	page, _ = showPage()
+	f.serveJSON(t, "/pinned.json", cimdDoc(f.URL+"/pinned.json", map[string]any{"redirect_uris": []string{second}}))
+	resp = approve(page, "")
+	require.Equal(t, http.StatusBadRequest, resp.StatusCode)
+}
+
+// TestCIMDLogoutRedirect: a metadata client's post_logout_redirect_uris are
+// honored at logout like a registered client's (RP-Initiated Logout §3).
+func TestCIMDLogoutRedirect(t *testing.T) {
+	setSessionsEnabled(t, true)
+	f := newCIMDFixture(t)
+	e := newInteropEnv(t, func(c *Config) {
+		enableCIMD(f)(c)
+		c.SessionConfig = testSessionConfig()
+	})
+	const bye = "https://client.example/bye"
+	id := f.serveJSON(t, "/logout.json", cimdDoc(f.URL+"/logout.json", map[string]any{"post_logout_redirect_uris": []string{bye}}))
+	authURL, verifier := metadataAuthURL(e.issuer, id, interopRedirect, "mock", "", oidc.ScopeOpenID)
+	loc, _ := consentAndAuthorize(t, browserFor(e.client.Transport, e.issuer), authURL)
+	status, body := postForm(t, e.client, e.issuer+"/token", codeForm(url.Values{"client_id": {id}}, loc.Query().Get("code"), verifier))
+	require.Equal(t, http.StatusOK, status, body)
+	idToken, _ := body["id_token"].(string)
+	require.NotEmpty(t, idToken)
+
+	noFollow := &http.Client{Transport: e.client.Transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	logout := func(redirect string) *http.Response {
+		resp, err := noFollow.Get(e.issuer + "/logout?" + url.Values{"id_token_hint": {idToken}, "post_logout_redirect_uri": {redirect}, "state": {"s"}}.Encode())
+		require.NoError(t, err)
+		resp.Body.Close()
+		return resp
+	}
+	resp := logout(bye)
+	require.Contains(t, []int{http.StatusFound, http.StatusSeeOther}, resp.StatusCode)
+	require.True(t, strings.HasPrefix(resp.Header.Get("Location"), bye), resp.Header.Get("Location"))
+	require.Equal(t, http.StatusBadRequest, logout("https://client.example/elsewhere").StatusCode)
 }

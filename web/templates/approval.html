@@ -60,6 +60,7 @@
     <div class="theme-form-row">
       <form method="post">
         <input type="hidden" name="req" value="{{ .AuthReqID }}"/>
+        {{ with .MetadataClient }}<input type="hidden" name="client_version" value="{{ .Version }}"/>{{ end }}
         <input type="hidden" name="approval" value="approve">
         <button type="submit" class="dex-btn theme-btn--success">
             <span class="dex-btn-text">Grant Access</span>
