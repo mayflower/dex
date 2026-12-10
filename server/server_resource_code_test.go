@@ -27,6 +27,7 @@ import (
 	"github.com/dexidp/dex/storage"
 	"github.com/dexidp/dex/storage/ent"
 	"github.com/dexidp/dex/storage/etcd"
+	"github.com/dexidp/dex/storage/kubernetes"
 	"github.com/dexidp/dex/storage/memory"
 	"github.com/dexidp/dex/storage/sql"
 )
@@ -376,6 +377,12 @@ func replicaBackends(t *testing.T) map[string]func(t *testing.T) (storage.Storag
 		ns := "resource-replicas-" + uuid.NewString() + "/"
 		backends["etcd"] = twice(func() (storage.Storage, error) {
 			return (&etcd.Etcd{Endpoints: strings.Split(endpoints, ","), Namespace: ns}).Open(logger)
+		})
+	}
+	// Kubernetes, when a cluster is configured as for its storage tests.
+	if path := os.Getenv("DEX_KUBERNETES_CONFIG_PATH"); path != "" {
+		backends["kubernetes"] = twice(func() (storage.Storage, error) {
+			return (&kubernetes.Config{KubeConfigFile: path}).Open(logger)
 		})
 	}
 	return backends
