@@ -254,6 +254,16 @@ func (g *refresh) Authorize(ctx context.Context, req *Request, client storage.Cl
 		return nil, rotateError(err)
 	}
 
+	// The rotation may have waited for the upstream connector, longer than
+	// the settle window of a revocation (lifecycle.Checker): check again, so
+	// a revocation committed meanwhile is not answered with an active access
+	// token. The rotated refresh token keeps the grant's CreatedAt, so the
+	// revocation retires it as well.
+	if err := g.lifecycle.Active(ctx, lifecycle.Subject{ConnectorID: refreshToken.ConnectorID, UserID: refreshToken.Claims.UserID, ClientID: client.ID}, refreshToken.CreatedAt); err != nil {
+		g.logger.InfoContext(ctx, "refresh refused by authorization control after rotation", "client_id", client.ID, "err", err)
+		return nil, lifecycle.GrantError(err)
+	}
+
 	auth := tokens.Authorization{
 		Client:      client,
 		Claims:      tokens.ClaimsFromIdentity(ident),

@@ -51,7 +51,8 @@ issue a credential afterwards, and nothing is disabled to stop it. `REVOKE`
 therefore moves `revoked_before` a second time after the settle window. A
 credential issued by such an in-flight request is retired too, as long as
 the request took less than the settle window between its check and the
-issuance.
+issuance. A refresh that waits for the upstream connector, which can take
+longer, checks again after the connector answered and before it issues.
 
 Controls are never deleted, because deleting one would revive what it
 retired.
