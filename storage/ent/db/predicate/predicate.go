@@ -21,6 +21,9 @@ type AuthorizationControl func(*sql.Selector)
 // Connector is the predicate function for connector builders.
 type Connector func(*sql.Selector)
 
+// Delegation is the predicate function for delegation builders.
+type Delegation func(*sql.Selector)
+
 // DeviceRequest is the predicate function for devicerequest builders.
 type DeviceRequest func(*sql.Selector)
 

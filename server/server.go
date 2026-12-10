@@ -411,6 +411,7 @@ func (s *Server) mount(routes router.Mux, c Config, rc resolvedConfig) {
 			RefreshPolicy: c.RefreshTokenPolicy,
 			Sessions:      sessions,
 			Lifecycle:     lc,
+			Now:           rc.now,
 		},
 		&device.Handler{
 			SessionsEnabled:  sessions.Enabled(),

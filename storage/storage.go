@@ -169,6 +169,13 @@ type Storage interface {
 	ListAuthorizationControls(ctx context.Context) ([]AuthorizationControl, error)
 	UpdateAuthorizationControl(ctx context.Context, id string, updater func(c AuthorizationControl) (AuthorizationControl, error)) error
 
+	// Delegations (user-to-agent entitlements). CreateDelegation returns
+	// ErrAlreadyExists for an existing ID; DeleteDelegation cancels one.
+	CreateDelegation(ctx context.Context, d Delegation) error
+	GetDelegation(ctx context.Context, id string) (Delegation, error)
+	ListDelegations(ctx context.Context) ([]Delegation, error)
+	DeleteDelegation(ctx context.Context, id string) error
+
 	// GarbageCollect deletes all expired AuthCodes,
 	// AuthRequests, DeviceRequests, DeviceTokens, AuthSessions and ReplayEntries.
 	GarbageCollect(ctx context.Context, now time.Time) (GCResult, error)

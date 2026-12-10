@@ -22,6 +22,8 @@ type Tx struct {
 	AuthorizationControl *AuthorizationControlClient
 	// Connector is the client for interacting with the Connector builders.
 	Connector *ConnectorClient
+	// Delegation is the client for interacting with the Delegation builders.
+	Delegation *DelegationClient
 	// DeviceRequest is the client for interacting with the DeviceRequest builders.
 	DeviceRequest *DeviceRequestClient
 	// DeviceToken is the client for interacting with the DeviceToken builders.
@@ -178,6 +180,7 @@ func (tx *Tx) init() {
 	tx.AuthSession = NewAuthSessionClient(tx.config)
 	tx.AuthorizationControl = NewAuthorizationControlClient(tx.config)
 	tx.Connector = NewConnectorClient(tx.config)
+	tx.Delegation = NewDelegationClient(tx.config)
 	tx.DeviceRequest = NewDeviceRequestClient(tx.config)
 	tx.DeviceToken = NewDeviceTokenClient(tx.config)
 	tx.Keys = NewKeysClient(tx.config)

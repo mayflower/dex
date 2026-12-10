@@ -69,6 +69,7 @@ func RunTests(t *testing.T, newStorage func(t *testing.T) storage.Storage) {
 		{"ReplayEntry", testReplayEntry},
 		{"ResourceCRUD", testResourceCRUD},
 		{"AuthorizationControlCRUD", testAuthorizationControlCRUD},
+		{"DelegationCRUD", testDelegationCRUD},
 		{"ResourceAuthorizationContext", testResourceAuthorizationContext},
 		{"ClientAuthentication", testClientAuthentication},
 	})
@@ -2202,4 +2203,50 @@ func testAuthorizationControlCRUD(t *testing.T, s storage.Storage) {
 		}
 	}
 	require.True(t, found)
+}
+
+func testDelegationCRUD(t *testing.T, s storage.Storage) {
+	ctx := t.Context()
+	now := time.Now().UTC().Round(time.Millisecond)
+	actor := storage.DelegationActor{Issuer: "https://agents.example.com", Tenant: "acme", Subject: "agent-" + storage.NewID()}
+	d := storage.Delegation{
+		ClientID: "crm", ConnectorID: "corp", UserID: "user-" + storage.NewID(), Actor: actor,
+		Resource: "https://orders.example.com/api", Scopes: []string{"orders.read", "orders.write"}, Onward: true,
+		CreatedAt: now, Expiry: now.Add(24 * time.Hour),
+	}
+	d.ID = storage.DelegationID(d.ClientID, d.ConnectorID, d.UserID, d.Actor, d.Resource)
+	require.NoError(t, d.Validate())
+	require.NoError(t, s.CreateDelegation(ctx, d))
+	require.ErrorIs(t, s.CreateDelegation(ctx, d), storage.ErrAlreadyExists)
+
+	got, err := s.GetDelegation(ctx, d.ID)
+	require.NoError(t, err)
+	require.True(t, got.CreatedAt.Equal(d.CreatedAt) && got.Expiry.Equal(d.Expiry))
+	got.CreatedAt, got.Expiry = d.CreatedAt, d.Expiry
+	require.Equal(t, d, got)
+
+	other := d
+	other.Actor.Tenant = "globex"
+	other.ID = storage.DelegationID(other.ClientID, other.ConnectorID, other.UserID, other.Actor, other.Resource)
+	require.NotEqual(t, d.ID, other.ID, "the partition is part of the binding")
+	_, err = s.GetDelegation(ctx, other.ID)
+	require.ErrorIs(t, err, storage.ErrNotFound)
+	require.NoError(t, s.CreateDelegation(ctx, other))
+
+	list, err := s.ListDelegations(ctx)
+	require.NoError(t, err)
+	ids := make([]string, 0, len(list))
+	for _, l := range list {
+		ids = append(ids, l.ID)
+	}
+	require.Contains(t, ids, d.ID)
+	require.Contains(t, ids, other.ID)
+
+	require.NoError(t, s.DeleteDelegation(ctx, d.ID))
+	_, err = s.GetDelegation(ctx, d.ID)
+	require.ErrorIs(t, err, storage.ErrNotFound)
+	require.ErrorIs(t, s.DeleteDelegation(ctx, d.ID), storage.ErrNotFound)
+	_, err = s.GetDelegation(ctx, other.ID)
+	require.NoError(t, err, "deleting one delegation leaves another")
+	require.NoError(t, s.DeleteDelegation(ctx, other.ID))
 }

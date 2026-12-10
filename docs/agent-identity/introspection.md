@@ -37,6 +37,10 @@ Tracking: [mayflower/dex#1](https://github.com/mayflower/dex/issues/1) · Implem
    DPoP-bound tokens ([dpop.md](dpop.md#introspection)) add
    `cnf: {"jkt": "…"}`, and bound access tokens report `token_type: DPoP`.
 
+   Workload tokens ([wag.md](wag.md)) have no `client_id` and add
+   `assertion`. Delegated tokens ([delegation.md](delegation.md)) add `act`
+   and are active only while their delegations and actors are.
+
    A caller is **not** implicitly allowed to see its own tokens; list its own
    client ID if it needs that.
 

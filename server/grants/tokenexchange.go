@@ -14,6 +14,7 @@ import (
 	"github.com/dexidp/dex/server/connectors"
 	"github.com/dexidp/dex/server/lifecycle"
 	"github.com/dexidp/dex/server/oauth2"
+	"github.com/dexidp/dex/server/replay"
 	"github.com/dexidp/dex/server/tokens"
 	"github.com/dexidp/dex/storage"
 )
@@ -42,6 +43,10 @@ type tokenExchange struct {
 	// clients resolves the client a subject access token was issued to.
 	clients *clientlookup.Lookup
 	now     func() time.Time
+	// assertions verifies the actor token (a WAG) of a delegated exchange
+	// and replay consumes it; nil assertions disables delegation.
+	assertions *assertion.Store
+	replay     *replay.Guard
 }
 
 func (g *tokenExchange) isIDJAG(req *Request) bool {
@@ -128,11 +133,12 @@ func (g *tokenExchange) ConnectorID(ctx context.Context, req *Request, client st
 }
 
 func (g *tokenExchange) Authorize(ctx context.Context, req *Request, client storage.Client, conn connectors.Connector) (Responder, error) {
-	// Delegation (an actor acting for the subject) is not implemented in
-	// any branch; an actor token is refused rather than ignored, which would
-	// issue a token as if the subject had acted alone.
-	if req.ActorToken != "" || req.ActorTokenType != "" {
-		return nil, &oauth2.Error{Type: oauth2.InvalidRequest, Description: "actor_token is not supported: delegated token exchange is not implemented.", Status: http.StatusBadRequest}
+	// Delegation (an actor acting for the subject) is the local delegation
+	// profile of the resource exchange of a Dex access token. Elsewhere an
+	// actor token is refused rather than ignored, which would issue a token
+	// as if the subject had acted alone.
+	if delegated(req) && (g.isIDJAG(req) || req.Target == nil || req.ConnectorID != "") {
+		return nil, exchangeInvalid("actor_token is supported only for the exchange of a Dex access token for a resource.")
 	}
 	if g.isIDJAG(req) {
 		return g.idJAG.Authorize(ctx, req, client, conn)

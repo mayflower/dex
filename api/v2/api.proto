@@ -836,6 +836,70 @@ message ListAuthorizationControlsResp {
   repeated AuthorizationControl controls = 1;
 }
 
+// Delegation is a user's explicit permission for one agent (actor) to act
+// on the user's behalf through one client at one resource, used by the
+// local delegation profile of token exchange (docs/agent-identity/delegation.md).
+message Delegation {
+  // id is derived from client, subject, actor and resource (output only);
+  // it is the revocation reference controls and tokens name.
+  string id = 1;
+  // client_id is the client that may request the delegation.
+  string client_id = 2;
+  // subject is the user's Dex subject: the sub of the user's tokens.
+  string subject = 3;
+  DelegationActor actor = 4;
+  // resource is the Dex resource delegated tokens are for.
+  string resource = 5;
+  // scopes are the most a delegated token may carry.
+  repeated string scopes = 6;
+  // onward permits the actor to delegate onward to another entitled actor.
+  bool onward = 7;
+  // created_at (Unix seconds, output only) and expiry (Unix seconds) bound
+  // the delegation's validity.
+  int64 created_at = 8;
+  int64 expiry = 9;
+}
+
+// DelegationActor names a workload: its issuer, the issuer's tenant
+// partition (empty without one) and its subject at the issuer.
+message DelegationActor {
+  string issuer = 1;
+  string tenant = 2;
+  string subject = 3;
+}
+
+message CreateDelegationReq {
+  Delegation delegation = 1;
+}
+
+message CreateDelegationResp {
+  Delegation delegation = 1;
+  bool already_exists = 2;
+}
+
+message GetDelegationReq {
+  string id = 1;
+}
+
+message GetDelegationResp {
+  Delegation delegation = 1;
+  bool not_found = 2;
+}
+
+message ListDelegationsReq {}
+
+message ListDelegationsResp {
+  repeated Delegation delegations = 1;
+}
+
+message DeleteDelegationReq {
+  string id = 1;
+}
+
+message DeleteDelegationResp {
+  bool not_found = 1;
+}
+
 // Dex represents the dex gRPC service.
 service Dex {
   // GetClient gets a client.
@@ -919,4 +983,13 @@ service Dex {
   rpc UpdateAuthorizationControl(UpdateAuthorizationControlReq) returns (UpdateAuthorizationControlResp) {};
   // ListAuthorizationControls lists all authorization controls.
   rpc ListAuthorizationControls(ListAuthorizationControlsReq) returns (ListAuthorizationControlsResp) {};
+  // CreateDelegation records a user's delegation to an agent.
+  rpc CreateDelegation(CreateDelegationReq) returns (CreateDelegationResp) {};
+  // GetDelegation gets a delegation by ID.
+  rpc GetDelegation(GetDelegationReq) returns (GetDelegationResp) {};
+  // ListDelegations lists all delegations.
+  rpc ListDelegations(ListDelegationsReq) returns (ListDelegationsResp) {};
+  // DeleteDelegation cancels a delegation: no further delegated exchanges,
+  // and its tokens become inactive at introspection.
+  rpc DeleteDelegation(DeleteDelegationReq) returns (DeleteDelegationResp) {};
 }

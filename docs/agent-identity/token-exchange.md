@@ -100,10 +100,13 @@ with `subject_token_type=urn:ietf:params:oauth:token-type:id_token`.
 - `scope` is required and lists only resource scopes.
 - `requested_token_type` is omitted or `…:access_token`.
 - `audience`, if sent, must equal `resource`.
-- `actor_token` and `actor_token_type` are refused (`invalid_request`):
-  delegation is not implemented, and ignoring the actor would issue the token
-  as if the subject had acted alone. The identity-exchange and ID-JAG
-  branches refuse them too.
+- `actor_token` selects the local delegation profile: an agent's WAG acting
+  for the user of a Dex access token, under a recorded delegation
+  ([delegation.md](delegation.md)). With `connector_id`, and in the
+  identity-exchange and ID-JAG branches, actor tokens are refused
+  (`invalid_request`): ignoring the actor would issue the token as if the
+  subject had acted alone. A delegated subject token (one with `act`) is
+  exchanged only with an actor token.
 - No refresh token and no ID token are issued.
 
 ## Rules
@@ -190,7 +193,7 @@ the client IDs and resources earlier in the chain.
 | Exchanging client disabled; for identity evidence, the subject disabled ([lifecycle.md](lifecycle.md)) | `unauthorized_client`; `invalid_grant` |
 | Public client | `unauthorized_client` |
 | Missing or wrong client credentials | `401 invalid_client` |
-| `actor_token`, `requested_token_type` other than access token | `invalid_request` |
+| `actor_token` with `connector_id` or a delegated subject token without one (delegation errors: [delegation.md](delegation.md#errors)), `requested_token_type` other than access token | `invalid_request` |
 | `audience` other than the resource, more than one `resource` | `invalid_target` |
 
 ## Audit
@@ -224,6 +227,6 @@ secrets are never logged ([audit.md](audit.md)).
   tokens restrict the connector's `grantTypes` or the clients'
   `allowedConnectors`. Dex ID tokens from that branch as ID-JAG subjects are
   governed by the ID-JAG policy ([id-jag.md](id-jag.md)).
-- Delegation (`act`, actor tokens), ID-JAG acceptance and workload
-  assertions are separate issues. Exchange does not add a policy engine:
+- Delegation (`act`, actor tokens) is [delegation.md](delegation.md); ID-JAG
+  acceptance and workload assertions are separate issues. Exchange does not add a policy engine:
   every rule is a resource grant.

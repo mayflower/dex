@@ -49,6 +49,10 @@ type APIAuthorization struct {
 	// DPoPJKT binds the token to a DPoP key (cnf.jkt, RFC 9449), empty for
 	// a bearer token.
 	DPoPJKT string
+	// Actor is the verified actor chain of a delegated token (act), and
+	// Delegations the delegation each actor rests on, current first.
+	Actor       *Actor
+	Delegations []string
 }
 
 // AssertionProvenance is the verified trust context of an external
@@ -104,6 +108,11 @@ type APIAccessTokenClaims struct {
 	Assertion *AssertionProvenance `json:"assertion,omitempty"`
 	// Confirmation binds the token to a DPoP key (RFC 9449 §6.1).
 	Confirmation *Confirmation `json:"cnf,omitempty"`
+	// Actor is the actor chain of a delegated token (RFC 8693 §4.1).
+	Actor *Actor `json:"act,omitempty"`
+	// Delegations are the delegation references the actors act under,
+	// current first: revoking one retires the token.
+	Delegations []string `json:"delegations,omitempty"`
 }
 
 // JKT returns the DPoP key thumbprint the token is bound to, empty for a
@@ -142,6 +151,8 @@ func (i *Issuer) SignAPIAccessToken(ctx context.Context, a APIAuthorization) (st
 		return "", APIAccessTokenClaims{}, ErrClientlessAPIToken
 	case workload && len(a.ExchangedFrom) > 0:
 		return "", APIAccessTokenClaims{}, errors.New("workload tokens are never exchanged")
+	case validateDelegation(a.ClientID, a.Actor, a.Delegations) != nil:
+		return "", APIAccessTokenClaims{}, errors.New("API access token has a malformed actor chain")
 	case a.Subject == "" || a.Resource == "":
 		return "", APIAccessTokenClaims{}, errors.New("API access token needs a subject and a resource")
 	case a.Lifetime <= 0:
@@ -164,6 +175,7 @@ func (i *Issuer) SignAPIAccessToken(ctx context.Context, a APIAuthorization) (st
 	claims.ExchangedFrom = a.ExchangedFrom
 	claims.Assertion = a.Assertion
 	claims.Confirmation = ConfirmationFor(a.DPoPJKT)
+	claims.Actor, claims.Delegations = a.Actor, a.Delegations
 	if !a.AuthTime.IsZero() {
 		claims.AuthTime = a.AuthTime.Unix()
 	}
@@ -264,6 +276,9 @@ func (v *APIAccessTokenValidator) Validate(ctx context.Context, raw, resource st
 		if p.ClientID == "" || p.Resource == "" || p.IssuedAt == 0 {
 			return nil, errors.New("malformed exchange provenance")
 		}
+	}
+	if err := validateDelegation(c.ClientID, c.Actor, c.Delegations); err != nil {
+		return nil, err
 	}
 	now := time.Now
 	if v.Now != nil {

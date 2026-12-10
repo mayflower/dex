@@ -19,7 +19,7 @@ An **authorization control** is a stored record for one **target**:
 | `principal` | `connector_id`, `subject` | One principal, by the stable identity tuple of [assertion-trust.md](assertion-trust.md): a connector user, an assertion principal (bound connector or synthetic namespace), or a client acting for itself (`connector_id: client_credentials`, `subject`: the client ID). |
 | `client` | `client_id` | Everything issued to one OAuth client. |
 | `user_client` | `connector_id`, `subject`, `client_id` | One principal's relationship with one client: consent withdrawal, "sign this app out". |
-| `delegation` | `delegation` | One delegation reference (bound by [#12](https://github.com/mayflower/dex/issues/12)). |
+| `delegation` | `delegation` | One delegation reference: the ID of a user-to-agent delegation ([delegation.md](delegation.md), #12). |
 
 A control has two effects:
 
@@ -106,7 +106,8 @@ configuration file and by `CreateConnector`.
 **Boundary.** The gRPC transport trust is operator-wide; it is not
 per-tenant application RBAC. Do not hand gRPC credentials to applications.
 A self-service path (for example a user withdrawing an agent's delegation,
-#12) needs its own scoped authorization check in front of these calls.
+[delegation.md](delegation.md)) needs its own scoped authorization check in
+front of these calls.
 
 Every change emits an `admin` audit event (`action:
 UpdateAuthorizationControl`). Refused requests appear as `token` failures
@@ -131,9 +132,8 @@ One check, `server/lifecycle.Checker`, runs on every path:
 | UserInfo | existing credential; a denied token is `401 invalid_token` | `iat` |
 
 **Verified-principal contract.** Assertion grants (#10, external ID-JAG,
-[id-jag-acceptance.md](id-jag-acceptance.md)), WAG (#11, [wag.md](wag.md)) and those that
-#12 (delegated exchange; #23 resource exchange refuses actor tokens until
-then) add must call:
+[id-jag-acceptance.md](id-jag-acceptance.md)), WAG (#11, [wag.md](wag.md)) and the
+delegated exchange (#12, [delegation.md](delegation.md)) must call:
 
 ```go
 lc.Authorize(ctx, lifecycle.FromPrincipal(verified.Principal, client.ID))
@@ -160,8 +160,10 @@ disablement tests for their handlers.
 **Effect.** The JWT bearer grant for ID-JAGs (#10) fills `Subject.Issuer`
 and `Tenant` from the verified assertion, so `issuer` controls and controls
 on assertion principals (`principal` with `principal_kind`) refuse its
-redemptions. `delegation` controls can be stored but take effect only once
-#12 fills `Delegations`.
+redemptions. The delegated exchange (#12) fills `Delegations` with every
+delegation reference of the actor chain, and introspection passes a delegated
+token's references, so `delegation` controls refuse new exchanges and retire
+issued tokens ([delegation.md](delegation.md#cancellation-and-its-bounds)).
 
 Resource access tokens issued on an ID-JAG record the verified partition in
 their `assertion` claim (`{"iss", "tenant"}`). Introspection passes it to the
@@ -226,7 +228,7 @@ never does.
 | Client suspension | `DISABLE` on `client` | `unauthorized_client`. | Inactive. | Until expiry. | — |
 | User signs out / session terminated | Existing session APIs (`DeleteAuthSession`, `TerminateSessionsBy*`, logout) | New login required. | Session-bound clients: inactive (session-aware introspection). Standalone clients: unchanged, by design. | Until expiry. | Back-channel logout notifies relying parties. |
 | "Sign out everywhere" / consent withdrawal for one app | `REVOKE` on `user_client` (and the existing `RevokeRefresh`) | Allowed after new consent. | Inactive. | Until expiry. | — |
-| Delegation cancelled | `DISABLE` or `REVOKE` on `delegation` (#12 binds the reference). | Refused for that delegation. | Inactive once tokens carry the reference (#12). | Until expiry. | — |
+| Delegation cancelled | `DeleteDelegation`, or `DISABLE`/`REVOKE` on `delegation` ([delegation.md](delegation.md)). | Refused for that delegation. | Inactive at once, including onward tokens built on it. | Until expiry. | — |
 | Issuer key compromise | Disable the `issuer` partition (immediate, no restart). Then remove or replace the key in the issuer's trust entry ([assertion-trust.md](assertion-trust.md), `assertionTrust`). | Refused at once. | Inactive at once for tokens issued on its ID-JAGs (they record the partition). | Until expiry. | The issuer rotates its keys. |
 | Planned issuer key rotation | List the old and new key in the issuer's `jwks` during the overlap, then remove the old one. | Unaffected. | Unaffected. | Unaffected. | The issuer publishes the new key first. |
 

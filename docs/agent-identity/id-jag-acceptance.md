@@ -280,7 +280,10 @@ Assertions, issued tokens and client secrets are never logged
 
 ## Boundaries
 
-- WAG (#11), delegation and `act` (#12) and RAR (#16) are separate issues.
+- WAG ([wag.md](wag.md)), delegation ([delegation.md](delegation.md)) and RAR
+  (#16) are separate. An ID-JAG with `act` stays refused: no trust contract
+  for externally asserted actors exists
+  ([delegation.md](delegation.md#external-actors)).
   Their constraints are refused until then, never dropped. DPoP-bound
   ID-JAGs are described in [id-jag-dpop.md](id-jag-dpop.md) (#24).
 - SAML subject identifiers (`sub_id`) are not supported: the principal is

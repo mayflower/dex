@@ -105,8 +105,11 @@ type Event struct {
 	Principal *Principal
 	// Actor is the verified party acting on the principal's behalf when it is
 	// neither the principal nor the client, such as an mTLS-authenticated
-	// gRPC caller.
+	// gRPC caller, or the agent of a delegated token exchange.
 	Actor string
+	// Delegation is the delegation reference a delegated token exchange
+	// rests on.
+	Delegation string
 	// AttemptedClientID is the unverified client_id a failed request named.
 	// It is recorded separately from Client so it can never be mistaken for an
 	// authenticated identity.
@@ -244,6 +247,9 @@ func (e *Emitter) attrs(ctx context.Context, ev Event, op, action, outcome, reas
 	if ev.Actor != "" {
 		attrs = append(attrs, slog.String("actor", Clean(ev.Actor)))
 	}
+	if ev.Delegation != "" {
+		attrs = append(attrs, slog.String("delegation", Clean(ev.Delegation)))
+	}
 	if ev.AttemptedClientID != "" {
 		attrs = append(attrs, slog.String("attempted_client_id", Clean(ev.AttemptedClientID)))
 	}
@@ -358,6 +364,15 @@ func RecordDPoP(ctx context.Context, jkt string) {
 func RecordAssertion(ctx context.Context, issuer, tenant string) {
 	if ev, ok := ctx.Value(eventKey{}).(*Event); ok && ev != nil {
 		ev.AssertionIssuer, ev.AssertionTenant = issuer, tenant
+	}
+}
+
+// RecordDelegation records the verified agent (its subject at its issuer,
+// recorded with RecordAssertion) and the delegation of a delegated token
+// exchange.
+func RecordDelegation(ctx context.Context, actor, delegation string) {
+	if ev, ok := ctx.Value(eventKey{}).(*Event); ok && ev != nil {
+		ev.Actor, ev.Delegation = actor, delegation
 	}
 }
 

@@ -10,6 +10,7 @@ import (
 	"github.com/dexidp/dex/storage/ent/db/authrequest"
 	"github.com/dexidp/dex/storage/ent/db/authsession"
 	"github.com/dexidp/dex/storage/ent/db/connector"
+	"github.com/dexidp/dex/storage/ent/db/delegation"
 	"github.com/dexidp/dex/storage/ent/db/devicerequest"
 	"github.com/dexidp/dex/storage/ent/db/devicetoken"
 	"github.com/dexidp/dex/storage/ent/db/keys"
@@ -179,6 +180,12 @@ func init() {
 			return nil
 		}
 	}()
+	delegationFields := schema.Delegation{}.Fields()
+	_ = delegationFields
+	// delegationDescID is the schema descriptor for id field.
+	delegationDescID := delegationFields[0].Descriptor()
+	// delegation.IDValidator is a validator for the "id" field. It is called by the builders before save.
+	delegation.IDValidator = delegationDescID.Validators[0].(func(string) error)
 	devicerequestFields := schema.DeviceRequest{}.Fields()
 	_ = devicerequestFields
 	// devicerequestDescUserCode is the schema descriptor for user_code field.

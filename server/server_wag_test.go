@@ -365,6 +365,7 @@ func TestWAGRejections(t *testing.T) {
 		"other workspace":              {func() string { return e.remoteWAG(withClaim("workspace", "wrkspc_02")) }, orders, 400, "invalid_grant"},
 		"cnf":                          {func() string { return e.platformWAG(withClaim("cnf", map[string]any{"jkt": "x"})) }, orders, 400, "invalid_grant"},
 		"act":                          {func() string { return e.platformWAG(withClaim("act", map[string]any{"sub": "x"})) }, orders, 400, "invalid_grant"},
+		"bound to a client as actor":   {func() string { return e.platformWAG(withClaim("client_id", "assistant-app")) }, orders, 400, "invalid_grant"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			requireError(t, e.redeem(tc.raw(), tc.extra), tc.status, tc.code)

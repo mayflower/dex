@@ -124,6 +124,17 @@ var (
 		Columns:    ConnectorsColumns,
 		PrimaryKey: []*schema.Column{ConnectorsColumns[0]},
 	}
+	// DelegationsColumns holds the columns for the "delegations" table.
+	DelegationsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeString, Unique: true, Size: 2147483647, SchemaType: map[string]string{"mysql": "varchar(384)", "postgres": "text", "sqlite3": "text"}},
+		{Name: "data", Type: field.TypeBytes},
+	}
+	// DelegationsTable holds the schema information for the "delegations" table.
+	DelegationsTable = &schema.Table{
+		Name:       "delegations",
+		Columns:    DelegationsColumns,
+		PrimaryKey: []*schema.Column{DelegationsColumns[0]},
+	}
 	// DeviceRequestsColumns holds the columns for the "device_requests" table.
 	DeviceRequestsColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeInt, Increment: true},
@@ -326,6 +337,7 @@ var (
 		AuthSessionsTable,
 		AuthorizationControlsTable,
 		ConnectorsTable,
+		DelegationsTable,
 		DeviceRequestsTable,
 		DeviceTokensTable,
 		KeysTable,

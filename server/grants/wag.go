@@ -3,6 +3,7 @@ package grants
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"slices"
 	"strings"
@@ -50,46 +51,61 @@ func (g *jwtBearer) verifyWAG(ctx context.Context, req *Request) (*assertion.Ver
 		log("dpop_disabled")
 		return nil, dpopDisabled()
 	}
-	v, err := g.store.Verify(ctx, assertion.ProfileWAG, req.Assertion, []string{g.issuer.URL()})
+	v, reason, oerr := verifyWorkload(ctx, g.logger, g.store, g.issuer.URL(), req.Assertion)
+	if oerr != nil {
+		log(reason)
+		return nil, oerr
+	}
+	if _, present := v.Claims["client_id"]; present {
+		// Bound to a client as the actor token of a delegated exchange
+		// (delegation.md); the client holding it gets no workload token.
+		log("client_bound")
+		return nil, wagRejected("The workload authorization grant is bound to a client as an actor token and cannot be redeemed.")
+	}
+	return v, nil
+}
+
+// verifyWorkload verifies a WAG, as a grant or as the actor token of a
+// delegated exchange: assertion trust for the wag profile, Dex's issuer as
+// the single audience, well-formed aud_tenant and scope, and no cnf, act or
+// authorization_details, which are refused rather than ignored. It consumes
+// nothing. Errors are invalid_grant with the log reason, or server_error.
+func verifyWorkload(ctx context.Context, logger *slog.Logger, store *assertion.Store, issuerURL, raw string) (*assertion.Verified, string, *oauth2.Error) {
+	v, err := store.Verify(ctx, assertion.ProfileWAG, raw, []string{issuerURL})
 	if err != nil {
 		var aerr *assertion.Error
 		if errors.As(err, &aerr) {
-			log(aerr.Reason)
-			return nil, aerr.OAuth2Error()
+			return nil, aerr.Reason, aerr.OAuth2Error()
 		}
-		g.logger.ErrorContext(ctx, "WAG verification failed", "err", err)
-		return nil, &oauth2.Error{Type: oauth2.ServerError, Status: http.StatusInternalServerError}
+		logger.ErrorContext(ctx, "workload assertion verification failed", "err", err)
+		return nil, "server_error", &oauth2.Error{Type: oauth2.ServerError, Status: http.StatusInternalServerError}
 	}
 	audit.RecordAssertion(ctx, v.Principal.Issuer, v.Principal.Tenant)
-	if len(v.Audience) != 1 || v.Audience[0] != g.issuer.URL() {
+	if len(v.Audience) != 1 || v.Audience[0] != issuerURL {
 		// A string or a one-element array naming Dex exactly.
-		log("invalid_audience")
-		return nil, wagRejected("The workload authorization grant must be addressed to this authorization server alone.")
+		return nil, "invalid_audience", wagRejected("The workload authorization grant must be addressed to this authorization server alone.")
 	}
 	// The account at this server is mapped per resource (workload grants);
 	// the trust entry's audienceTenant is an ID-JAG setting.
 	if raw, present := v.Claims["aud_tenant"]; present {
 		s, ok := raw.(string)
 		if !ok || s == "" || len(s) > maxAudienceTenant {
-			log("malformed_aud_tenant")
-			return nil, wagRejected("The workload authorization grant's aud_tenant is malformed.")
+			return nil, "malformed_aud_tenant", wagRejected("The workload authorization grant's aud_tenant is malformed.")
 		}
 	}
 	if raw, present := v.Claims["scope"]; present {
 		if _, ok := raw.(string); !ok {
-			log("malformed_scope")
-			return nil, wagRejected("The workload authorization grant's scope claim is malformed.")
+			return nil, "malformed_scope", wagRejected("The workload authorization grant's scope claim is malformed.")
 		}
 	}
 	for _, name := range []string{"cnf", "act", "authorization_details"} {
 		if _, present := v.Claims[name]; present {
 			// No bound-WAG or delegation profile is implemented; such a
 			// grant is refused, never served as if it were unconstrained.
-			log("unsupported_" + name)
-			return nil, wagRejected("The workload authorization grant carries " + name + ", which is not supported.")
+			return nil, "unsupported_" + name, wagRejected("The workload authorization grant carries " + name + ", which is not supported.")
 		}
 	}
-	return v, nil
+	return v, "", nil
 }
 
 // authorizeWAG issues an access token for one Dex resource to the workload a

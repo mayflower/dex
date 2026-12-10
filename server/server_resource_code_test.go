@@ -392,6 +392,7 @@ type replicaPair struct {
 	ctx                                context.Context // carries the balancer for x/oauth2 and go-oidc
 	endpoint                           oauth2.Endpoint
 	validator                          *tokens.APIAccessTokenValidator
+	signer                             signer.Signer
 }
 
 func newReplicaPair(t *testing.T, open func(t *testing.T) (storage.Storage, storage.Storage), updates ...func(*Config)) *replicaPair {
@@ -402,7 +403,7 @@ func newReplicaPair(t *testing.T, open func(t *testing.T) (storage.Storage, stor
 	sig, err := signer.NewMockSigner(testKey)
 	require.NoError(t, err)
 	suffix := uuid.NewString()[:8]
-	r := &replicaPair{connID: "mock-" + suffix, clientID: "crm-app-" + suffix, resource: "https://crm.example.com/" + suffix, storage: sa}
+	r := &replicaPair{connID: "mock-" + suffix, clientID: "crm-app-" + suffix, resource: "https://crm.example.com/" + suffix, storage: sa, signer: sig}
 
 	conn := mockConnector(r.connID)
 	conn.Config = []byte(`{}`)

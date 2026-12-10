@@ -30,6 +30,7 @@ const (
 	kindReplayEntry     = "ReplayEntry"
 	kindOAuthResource   = "OAuthResource"
 	kindAuthzControl    = "AuthorizationControl"
+	kindDelegation      = "Delegation"
 )
 
 const (
@@ -48,6 +49,7 @@ const (
 	resourceReplayEntry     = "replayentries"
 	resourceOAuthResource   = "oauthresources"
 	resourceAuthzControl    = "authorizationcontrols"
+	resourceDelegation      = "delegations"
 )
 
 const (

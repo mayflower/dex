@@ -311,6 +311,23 @@ func customResourceDefinitions(apiVersion string) []k8sapi.CustomResourceDefinit
 				},
 			},
 		},
+		{
+			ObjectMeta: k8sapi.ObjectMeta{
+				Name: "delegations.dex.coreos.com",
+			},
+			TypeMeta: crdMeta,
+			Spec: k8sapi.CustomResourceDefinitionSpec{
+				Group:    apiGroup,
+				Version:  version,
+				Versions: versions,
+				Scope:    scope,
+				Names: k8sapi.CustomResourceDefinitionNames{
+					Plural:   "delegations",
+					Singular: "delegation",
+					Kind:     "Delegation",
+				},
+			},
+		},
 	}
 }
 
@@ -1325,5 +1342,34 @@ func toStorageAuthorizationControl(c AuthorizationControl) storage.Authorization
 		RevokedBefore: c.RevokedBefore,
 		Reason:        c.Reason,
 		UpdatedAt:     c.UpdatedAt,
+	}
+}
+
+// Delegation is a mirrored struct from storage with Kubernetes type metadata.
+// Its name is a hash of the delegation ID.
+type Delegation struct {
+	k8sapi.TypeMeta    `json:",inline"`
+	k8sapi.ObjectMeta  `json:"metadata,omitempty"`
+	storage.Delegation `json:",inline"`
+}
+
+// DelegationList is a list of Delegations.
+type DelegationList struct {
+	k8sapi.TypeMeta `json:",inline"`
+	k8sapi.ListMeta `json:"metadata,omitempty"`
+	Delegations     []Delegation `json:"items"`
+}
+
+func (cli *client) fromStorageDelegation(d storage.Delegation) Delegation {
+	return Delegation{
+		TypeMeta: k8sapi.TypeMeta{
+			Kind:       kindDelegation,
+			APIVersion: cli.apiVersion,
+		},
+		ObjectMeta: k8sapi.ObjectMeta{
+			Name:      cli.idToName(d.ID),
+			Namespace: cli.namespace,
+		},
+		Delegation: d,
 	}
 }

@@ -81,7 +81,9 @@ profile check, in this order:
 7. `cnf`, `act` and `authorization_details` are refused: Dex implements no
    bound-WAG or delegation profile and does not serve such a grant as if it
    were unconstrained. An `authorization_details` request parameter is
-   refused as well.
+   refused as well. A WAG with `client_id` is bound to a client as the
+   actor token of a delegated exchange ([delegation.md](delegation.md)) and
+   is not redeemable.
 8. `nickname` is display text. It is never matched, logged or used for
    identity or authorization.
 
@@ -330,7 +332,8 @@ real beta access has been recorded ([interop.md](interop.md)).
 
 - Dex does not issue WAGs and is no workload scheduler, ownership
   directory or SCIM service.
-- No bound WAG (`cnf` in the WAG), no delegation (`act`, #12), no rich
+- No bound WAG (`cnf` in the WAG), no `act` in a WAG (a WAG can be the
+  actor token of a delegation, [delegation.md](delegation.md)), no rich
   authorization requests (#16).
 - No automatic OpenID discovery of issuer keys; configure `jwksURI`.
 

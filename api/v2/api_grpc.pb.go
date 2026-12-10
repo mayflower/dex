@@ -57,6 +57,10 @@ const (
 	Dex_ListResources_FullMethodName                = "/api.Dex/ListResources"
 	Dex_UpdateAuthorizationControl_FullMethodName   = "/api.Dex/UpdateAuthorizationControl"
 	Dex_ListAuthorizationControls_FullMethodName    = "/api.Dex/ListAuthorizationControls"
+	Dex_CreateDelegation_FullMethodName             = "/api.Dex/CreateDelegation"
+	Dex_GetDelegation_FullMethodName                = "/api.Dex/GetDelegation"
+	Dex_ListDelegations_FullMethodName              = "/api.Dex/ListDelegations"
+	Dex_DeleteDelegation_FullMethodName             = "/api.Dex/DeleteDelegation"
 )
 
 // DexClient is the client API for Dex service.
@@ -146,6 +150,15 @@ type DexClient interface {
 	UpdateAuthorizationControl(ctx context.Context, in *UpdateAuthorizationControlReq, opts ...grpc.CallOption) (*UpdateAuthorizationControlResp, error)
 	// ListAuthorizationControls lists all authorization controls.
 	ListAuthorizationControls(ctx context.Context, in *ListAuthorizationControlsReq, opts ...grpc.CallOption) (*ListAuthorizationControlsResp, error)
+	// CreateDelegation records a user's delegation to an agent.
+	CreateDelegation(ctx context.Context, in *CreateDelegationReq, opts ...grpc.CallOption) (*CreateDelegationResp, error)
+	// GetDelegation gets a delegation by ID.
+	GetDelegation(ctx context.Context, in *GetDelegationReq, opts ...grpc.CallOption) (*GetDelegationResp, error)
+	// ListDelegations lists all delegations.
+	ListDelegations(ctx context.Context, in *ListDelegationsReq, opts ...grpc.CallOption) (*ListDelegationsResp, error)
+	// DeleteDelegation cancels a delegation: no further delegated exchanges,
+	// and its tokens become inactive at introspection.
+	DeleteDelegation(ctx context.Context, in *DeleteDelegationReq, opts ...grpc.CallOption) (*DeleteDelegationResp, error)
 }
 
 type dexClient struct {
@@ -536,6 +549,46 @@ func (c *dexClient) ListAuthorizationControls(ctx context.Context, in *ListAutho
 	return out, nil
 }
 
+func (c *dexClient) CreateDelegation(ctx context.Context, in *CreateDelegationReq, opts ...grpc.CallOption) (*CreateDelegationResp, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CreateDelegationResp)
+	err := c.cc.Invoke(ctx, Dex_CreateDelegation_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *dexClient) GetDelegation(ctx context.Context, in *GetDelegationReq, opts ...grpc.CallOption) (*GetDelegationResp, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetDelegationResp)
+	err := c.cc.Invoke(ctx, Dex_GetDelegation_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *dexClient) ListDelegations(ctx context.Context, in *ListDelegationsReq, opts ...grpc.CallOption) (*ListDelegationsResp, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListDelegationsResp)
+	err := c.cc.Invoke(ctx, Dex_ListDelegations_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *dexClient) DeleteDelegation(ctx context.Context, in *DeleteDelegationReq, opts ...grpc.CallOption) (*DeleteDelegationResp, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(DeleteDelegationResp)
+	err := c.cc.Invoke(ctx, Dex_DeleteDelegation_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // DexServer is the server API for Dex service.
 // All implementations must embed UnimplementedDexServer
 // for forward compatibility.
@@ -623,6 +676,15 @@ type DexServer interface {
 	UpdateAuthorizationControl(context.Context, *UpdateAuthorizationControlReq) (*UpdateAuthorizationControlResp, error)
 	// ListAuthorizationControls lists all authorization controls.
 	ListAuthorizationControls(context.Context, *ListAuthorizationControlsReq) (*ListAuthorizationControlsResp, error)
+	// CreateDelegation records a user's delegation to an agent.
+	CreateDelegation(context.Context, *CreateDelegationReq) (*CreateDelegationResp, error)
+	// GetDelegation gets a delegation by ID.
+	GetDelegation(context.Context, *GetDelegationReq) (*GetDelegationResp, error)
+	// ListDelegations lists all delegations.
+	ListDelegations(context.Context, *ListDelegationsReq) (*ListDelegationsResp, error)
+	// DeleteDelegation cancels a delegation: no further delegated exchanges,
+	// and its tokens become inactive at introspection.
+	DeleteDelegation(context.Context, *DeleteDelegationReq) (*DeleteDelegationResp, error)
 	mustEmbedUnimplementedDexServer()
 }
 
@@ -746,6 +808,18 @@ func (UnimplementedDexServer) UpdateAuthorizationControl(context.Context, *Updat
 }
 func (UnimplementedDexServer) ListAuthorizationControls(context.Context, *ListAuthorizationControlsReq) (*ListAuthorizationControlsResp, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method ListAuthorizationControls not implemented")
+}
+func (UnimplementedDexServer) CreateDelegation(context.Context, *CreateDelegationReq) (*CreateDelegationResp, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method CreateDelegation not implemented")
+}
+func (UnimplementedDexServer) GetDelegation(context.Context, *GetDelegationReq) (*GetDelegationResp, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method GetDelegation not implemented")
+}
+func (UnimplementedDexServer) ListDelegations(context.Context, *ListDelegationsReq) (*ListDelegationsResp, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method ListDelegations not implemented")
+}
+func (UnimplementedDexServer) DeleteDelegation(context.Context, *DeleteDelegationReq) (*DeleteDelegationResp, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method DeleteDelegation not implemented")
 }
 func (UnimplementedDexServer) mustEmbedUnimplementedDexServer() {}
 func (UnimplementedDexServer) testEmbeddedByValue()             {}
@@ -1452,6 +1526,78 @@ func _Dex_ListAuthorizationControls_Handler(srv interface{}, ctx context.Context
 	return interceptor(ctx, in, info, handler)
 }
 
+func _Dex_CreateDelegation_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CreateDelegationReq)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DexServer).CreateDelegation(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Dex_CreateDelegation_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DexServer).CreateDelegation(ctx, req.(*CreateDelegationReq))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Dex_GetDelegation_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetDelegationReq)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DexServer).GetDelegation(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Dex_GetDelegation_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DexServer).GetDelegation(ctx, req.(*GetDelegationReq))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Dex_ListDelegations_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListDelegationsReq)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DexServer).ListDelegations(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Dex_ListDelegations_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DexServer).ListDelegations(ctx, req.(*ListDelegationsReq))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Dex_DeleteDelegation_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DeleteDelegationReq)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DexServer).DeleteDelegation(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Dex_DeleteDelegation_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DexServer).DeleteDelegation(ctx, req.(*DeleteDelegationReq))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // Dex_ServiceDesc is the grpc.ServiceDesc for Dex service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -1610,6 +1756,22 @@ var Dex_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ListAuthorizationControls",
 			Handler:    _Dex_ListAuthorizationControls_Handler,
+		},
+		{
+			MethodName: "CreateDelegation",
+			Handler:    _Dex_CreateDelegation_Handler,
+		},
+		{
+			MethodName: "GetDelegation",
+			Handler:    _Dex_GetDelegation_Handler,
+		},
+		{
+			MethodName: "ListDelegations",
+			Handler:    _Dex_ListDelegations_Handler,
+		},
+		{
+			MethodName: "DeleteDelegation",
+			Handler:    _Dex_DeleteDelegation_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

@@ -332,7 +332,7 @@ func (h *Handler) Mount(m router.Mux) {
 	h.register(h.SupportedGrantTypes,
 		&clientCredentials{issuer: h.Issuer, logger: h.Logger, lifecycle: h.Lifecycle},
 		&password{issuer: h.Issuer, logger: h.Logger, connectorID: h.PasswordConnector, storage: h.Storage, sessionsEnabled: h.SessionsEnabled, now: h.Now, lifecycle: h.Lifecycle},
-		&tokenExchange{issuer: h.Issuer, logger: h.Logger, idJAG: newIDJAG(h), lifecycle: h.Lifecycle, storage: h.Storage, clients: h.clientLookup(), now: h.Now},
+		&tokenExchange{issuer: h.Issuer, logger: h.Logger, idJAG: newIDJAG(h), lifecycle: h.Lifecycle, storage: h.Storage, clients: h.clientLookup(), now: h.Now, assertions: h.Assertions, replay: h.Replay},
 		&authorizationCode{issuer: h.Issuer, storage: h.Storage, connectors: h.Connectors, now: h.Now, logger: h.Logger, lifecycle: h.Lifecycle, deviceCallback: h.DeviceCallback},
 		&refresh{storage: h.Storage, issuer: h.Issuer, policy: h.RefreshPolicy, sessions: h.Sessions, sessionsEnabled: h.SessionsEnabled, now: h.Now, logger: h.Logger, lifecycle: h.Lifecycle},
 		&deviceCode{issuer: h.Issuer, storage: h.Storage, connectors: h.Connectors, now: h.Now, logger: h.Logger, lifecycle: h.Lifecycle},

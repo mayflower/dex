@@ -12,6 +12,7 @@ import (
 	"github.com/dexidp/dex/server/audit"
 	"github.com/dexidp/dex/server/clientlookup"
 	"github.com/dexidp/dex/server/connectors"
+	"github.com/dexidp/dex/server/delegation"
 	"github.com/dexidp/dex/server/lifecycle"
 	"github.com/dexidp/dex/server/oauth2"
 	"github.com/dexidp/dex/server/resources"
@@ -67,6 +68,13 @@ type exchangeSubject struct {
 	// assertion is the issuer partition the subject token rests on, carried
 	// into the issued token so controls on it keep applying.
 	assertion *tokens.AssertionProvenance
+	// clientID is the client the subject access token was issued to, empty
+	// for identity evidence.
+	clientID string
+	// actor and delegations are the subject token's actor chain and the
+	// delegations it rests on, for a delegated subject token.
+	actor       *tokens.Actor
+	delegations []string
 }
 
 // partition is the subject's issuer and tenant, empty without an assertion.
@@ -137,6 +145,15 @@ func (g *tokenExchange) exchangeResource(ctx context.Context, req *Request, clie
 	if len(exceeded) > 0 {
 		g.logger.InfoContext(ctx, "resource token exchange refused: scope exceeds the subject token", "client_id", client.ID, "resource", target.Resource.ID, "scopes", exceeded)
 		return nil, oauth2.Errorf(oauth2.InvalidScope, http.StatusBadRequest, "Scope(s) %q exceed what the subject token permits for this resource.", exceeded)
+	}
+	if delegated(req) {
+		return g.delegate(ctx, req, client, subject)
+	}
+	if subject.actor != nil {
+		// Exchanging a delegated token without its actor would issue a
+		// token as if the user had acted alone.
+		g.logger.InfoContext(ctx, "resource token exchange refused: delegated subject token without actor token", "client_id", client.ID)
+		return nil, exchangeInvalid("A delegated subject token can only be exchanged with an actor token.")
 	}
 
 	issuer, tenant := subject.partition()
@@ -247,6 +264,24 @@ func (g *tokenExchange) accessTokenAuthority(ctx context.Context, req *Request, 
 			}
 		}
 	}
+	if claims.Actor != nil {
+		// A delegated subject token: its delegations, its actors and the
+		// controls on its delegation references must still be current.
+		issuer, tenant := claims.Partition()
+		issuedAt := time.Unix(claims.IssuedAt, 0)
+		err := g.lifecycle.Active(ctx, lifecycle.Subject{Issuer: issuer, Tenant: tenant, ConnectorID: connID, UserID: userID, ClientID: claims.ClientID, Delegations: claims.Delegations}, issuedAt)
+		if err == nil {
+			err = delegation.Active(ctx, g.storage, g.lifecycle, delegation.FromClaims(claims, connID, userID), g.now())
+		}
+		switch {
+		case errors.Is(err, lifecycle.ErrUnavailable), errors.Is(err, delegation.ErrUnavailable):
+			g.logger.ErrorContext(ctx, "resource token exchange: delegation state unavailable", "err", err)
+			return nil, &oauth2.Error{Type: oauth2.ServerError, Status: http.StatusInternalServerError}
+		case err != nil:
+			g.logger.InfoContext(ctx, "resource token exchange refused: delegated subject token no longer current", "err", err)
+			return nil, exchangeInvalid("The subject token is no longer active.")
+		}
+	}
 	var authTime time.Time
 	if claims.AuthTime != 0 {
 		authTime = time.Unix(claims.AuthTime, 0)
@@ -255,6 +290,7 @@ func (g *tokenExchange) accessTokenAuthority(ctx context.Context, req *Request, 
 		userID: userID, connectorID: connID, subject: claims.Subject,
 		ceiling: ceiling, notAfter: time.Unix(claims.Expiry, 0), authTime: authTime,
 		provenance: sources, assertion: claims.Assertion,
+		clientID: claims.ClientID, actor: claims.Actor, delegations: claims.Delegations,
 	}, nil
 }
 

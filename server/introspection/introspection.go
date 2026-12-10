@@ -16,6 +16,7 @@ import (
 	"github.com/dexidp/dex/server/audit"
 	"github.com/dexidp/dex/server/clientauth"
 	"github.com/dexidp/dex/server/clientlookup"
+	"github.com/dexidp/dex/server/delegation"
 	"github.com/dexidp/dex/server/internal"
 	"github.com/dexidp/dex/server/lifecycle"
 	"github.com/dexidp/dex/server/oauth2"
@@ -107,6 +108,10 @@ type Introspection struct {
 	// external assertion: issuer, tenant and, for a workload token, the
 	// profile and the account (aud_tenant).
 	Assertion *tokens.AssertionProvenance `json:"assertion,omitempty"`
+
+	// Actor is the current actor of a delegated token and, nested, its
+	// prior actors (RFC 8693 §4.1).
+	Actor *tokens.Actor `json:"act,omitempty"`
 
 	// resource is the governed resource of a resource-bound access token,
 	// empty for other tokens. Visibility reads it; it is not serialized
@@ -215,6 +220,16 @@ type Handler struct {
 	// ClientAuth authenticates the caller. Nil supports only the secret
 	// methods.
 	ClientAuth *clientauth.Authenticator
+
+	// Now is the clock for delegation expiry. Nil uses time.Now.
+	Now func() time.Time
+}
+
+func (h *Handler) now() time.Time {
+	if h.Now != nil {
+		return h.Now()
+	}
+	return time.Now()
 }
 
 // Mount registers the introspection route.
@@ -407,8 +422,17 @@ func (h *Handler) introspectAPIAccessToken(ctx context.Context, token string) (*
 	// A token issued on an external assertion also answers to controls on
 	// the assertion's issuer partition.
 	issuer, tenant := claims.Partition()
-	if err := h.current(ctx, lifecycle.Subject{Issuer: issuer, Tenant: tenant, ConnectorID: connID, UserID: userID, ClientID: claims.ClientID}, time.Unix(claims.IssuedAt, 0)); err != nil {
+	if err := h.current(ctx, lifecycle.Subject{Issuer: issuer, Tenant: tenant, ConnectorID: connID, UserID: userID, ClientID: claims.ClientID, Delegations: claims.Delegations}, time.Unix(claims.IssuedAt, 0)); err != nil {
 		return nil, true, err
+	}
+	// A delegated token is active only while every delegation it rests on
+	// exists and its actors are authorized.
+	if err := delegation.Active(ctx, h.Storage, h.Lifecycle, delegation.FromClaims(claims, connID, userID), h.now()); err != nil {
+		if errors.Is(err, delegation.ErrUnavailable) {
+			h.Logger.ErrorContext(ctx, "introspection: delegation check failed", "err", err)
+			return nil, true, newIntrospectInternalServerError()
+		}
+		return nil, true, newIntrospectInactiveTokenError()
 	}
 	// A token obtained by token exchange is active only while every token
 	// it was derived from is: retiring the subject token retires what was
@@ -445,6 +469,7 @@ func (h *Handler) introspectAPIAccessToken(ctx context.Context, token string) (*
 		TokenUse:     "access_token",
 		Confirmation: claims.Confirmation,
 		Assertion:    claims.Assertion,
+		Actor:        claims.Actor,
 		resource:     claims.Audience,
 	}, true, nil
 }

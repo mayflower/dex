@@ -600,4 +600,13 @@ var migrations = []migration{
 			`alter table oauth_resource add column workloads bytea;`,
 		},
 	},
+	{
+		stmts: []string{
+			`
+			create table delegation (
+				id text not null primary key,
+				data bytea not null -- JSON storage.Delegation
+			);`,
+		},
+	},
 }

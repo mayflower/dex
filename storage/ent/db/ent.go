@@ -17,6 +17,7 @@ import (
 	"github.com/dexidp/dex/storage/ent/db/authrequest"
 	"github.com/dexidp/dex/storage/ent/db/authsession"
 	"github.com/dexidp/dex/storage/ent/db/connector"
+	"github.com/dexidp/dex/storage/ent/db/delegation"
 	"github.com/dexidp/dex/storage/ent/db/devicerequest"
 	"github.com/dexidp/dex/storage/ent/db/devicetoken"
 	"github.com/dexidp/dex/storage/ent/db/keys"
@@ -92,6 +93,7 @@ func checkColumn(t, c string) error {
 			authsession.Table:          authsession.ValidColumn,
 			authorizationcontrol.Table: authorizationcontrol.ValidColumn,
 			connector.Table:            connector.ValidColumn,
+			delegation.Table:           delegation.ValidColumn,
 			devicerequest.Table:        devicerequest.ValidColumn,
 			devicetoken.Table:          devicetoken.ValidColumn,
 			keys.Table:                 keys.ValidColumn,
