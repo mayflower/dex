@@ -59,7 +59,13 @@ password grant answers wrong credentials with `invalid_grant`, the identity
 token exchange returns RFC 8693 error codes and `token_type: N_A` for ID
 tokens, authorization codes live 10 minutes, a replayed code revokes the
 refresh token issued from it, and public clients' refresh tokens always
-rotate. `reuseInterval` defaults to `3s`. Each document states the details.
+rotate. `reuseInterval` defaults to `3s`. A `resource` parameter (RFC 8707),
+which upstream ignored, is now honored or refused: a value that is not a
+configured resource is `invalid_target` at `/auth` and the token endpoint,
+also when no resources are configured, rather than an ordinary token the
+client would take for one bound to that resource ([resources.md](resources.md)).
+Clients that always send `resource`, such as MCP clients, need their resource
+configured. Each document states the details.
 
 **Upgrading from upstream Dex or an earlier version of this fork.** Every
 new field is optional and has a migration (SQL, ent) or is optional JSON
