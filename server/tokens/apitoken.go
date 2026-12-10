@@ -25,9 +25,9 @@ const DefaultAPIAccessTokenLifetime = 10 * time.Minute
 // into API authority.
 type APIAuthorization struct {
 	// ClientID is the OAuth client the token is issued to. Empty means the
-	// authority was established without an OAuth client (a workload
-	// assertion); such a result cannot be encoded as an RFC 9068 token, which
-	// requires client_id, and needs its own profile.
+	// authority was established without an OAuth client: only a workload
+	// token (Assertion with profile ProfileWorkload) may be clientless, and
+	// it carries no client_id at all.
 	ClientID string
 	// Subject is the token's sub, already in its principal namespace.
 	Subject string
@@ -56,6 +56,20 @@ type APIAuthorization struct {
 type AssertionProvenance struct {
 	Issuer string `json:"iss"`
 	Tenant string `json:"tenant,omitempty"`
+	// Profile is ProfileWorkload for a token issued on a Workload
+	// Authorization Grant, which has no OAuth client; empty otherwise.
+	Profile string `json:"profile,omitempty"`
+	// AudienceTenant is the account at Dex a workload token was issued for
+	// (the WAG's aud_tenant).
+	AudienceTenant string `json:"aud_tenant,omitempty"`
+}
+
+// ProfileWorkload marks the provenance of a workload token.
+const ProfileWorkload = "wag"
+
+// Clientless reports a workload token, issued without an OAuth client.
+func (c APIAccessTokenClaims) Clientless() bool {
+	return c.ClientID == "" && c.Assertion != nil && c.Assertion.Profile == ProfileWorkload
 }
 
 // ExchangeProvenance identifies a Dex access token another token was
@@ -76,7 +90,8 @@ type APIAccessTokenClaims struct {
 	Issuer   string `json:"iss"`
 	Subject  string `json:"sub"`
 	Audience string `json:"aud"`
-	ClientID string `json:"client_id"`
+	// ClientID is absent from a workload token (Clientless).
+	ClientID string `json:"client_id,omitempty"`
 	Scope    string `json:"scope,omitempty"`
 	Expiry   int64  `json:"exp"`
 	IssuedAt int64  `json:"iat"`
@@ -121,9 +136,12 @@ var ErrClientlessAPIToken = errors.New("RFC 9068 access tokens require a client_
 // SignAPIAccessToken mints an RFC 9068 access token (typ at+jwt) for a
 // resource with the server's signer.
 func (i *Issuer) SignAPIAccessToken(ctx context.Context, a APIAuthorization) (string, APIAccessTokenClaims, error) {
+	workload := a.Assertion != nil && a.Assertion.Profile == ProfileWorkload
 	switch {
-	case a.ClientID == "":
+	case a.ClientID == "" && !workload, a.ClientID != "" && workload:
 		return "", APIAccessTokenClaims{}, ErrClientlessAPIToken
+	case workload && len(a.ExchangedFrom) > 0:
+		return "", APIAccessTokenClaims{}, errors.New("workload tokens are never exchanged")
 	case a.Subject == "" || a.Resource == "":
 		return "", APIAccessTokenClaims{}, errors.New("API access token needs a subject and a resource")
 	case a.Lifetime <= 0:
@@ -219,9 +237,13 @@ func (v *APIAccessTokenValidator) Validate(ctx context.Context, raw, resource st
 	if err := json.Unmarshal(payload, &c); err != nil {
 		return nil, fmt.Errorf("malformed claims: %w", err)
 	}
-	if c.ClientID == "" {
-		// An at+jwt without client_id is a legacy typed access token.
+	if c.ClientID == "" && !c.Clientless() {
+		// An at+jwt without client_id is a legacy typed access token, unless
+		// it is a workload token, which names no client.
 		return nil, ErrNotAPIAccessToken
+	}
+	if c.Clientless() && len(c.ExchangedFrom) > 0 {
+		return nil, errors.New("malformed workload token")
 	}
 	if c.Issuer != v.Issuer {
 		return nil, fmt.Errorf("unexpected issuer %q", c.Issuer)

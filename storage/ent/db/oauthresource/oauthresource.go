@@ -21,6 +21,8 @@ const (
 	FieldGrants = "grants"
 	// FieldRequireDpop holds the string denoting the require_dpop field in the database.
 	FieldRequireDpop = "require_dpop"
+	// FieldWorkloads holds the string denoting the workloads field in the database.
+	FieldWorkloads = "workloads"
 	// Table holds the table name of the oauthresource in the database.
 	Table = "oauth_resources"
 )
@@ -33,6 +35,7 @@ var Columns = []string{
 	FieldAccessTokenLifetime,
 	FieldGrants,
 	FieldRequireDpop,
+	FieldWorkloads,
 }
 
 // ValidColumn reports if the column name is valid (part of the table columns).

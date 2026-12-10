@@ -131,7 +131,7 @@ One check, `server/lifecycle.Checker`, runs on every path:
 | UserInfo | existing credential; a denied token is `401 invalid_token` | `iat` |
 
 **Verified-principal contract.** Assertion grants (#10, external ID-JAG,
-[id-jag-acceptance.md](id-jag-acceptance.md)) and those that #11 (WAG) and
+[id-jag-acceptance.md](id-jag-acceptance.md)), WAG (#11, [wag.md](wag.md)) and those that
 #12 (delegated exchange; #23 resource exchange refuses actor tokens until
 then) add must call:
 
@@ -219,7 +219,7 @@ never does.
 
 | Event | What to do | New issuance | Existing tokens, online | Existing tokens, offline | Outside Dex |
 | --- | --- | --- | --- | --- | --- |
-| Platform retires an agent | Platform stops signing assertions for it **and** the operator disables the principal (`DISABLE`). | Refused at once, even for fresh assertions (ID-JAGs, #10; WAG once #11 accepts them). | Inactive at once. | Valid until expiry. | The platform must stop issuance. Dex's control blocks redemption independently of it. |
+| Platform retires an agent | Platform stops signing assertions for it **and** the operator disables the principal (`DISABLE`). | Refused at once, even for fresh assertions (ID-JAGs, #10; WAGs, #11). | Inactive at once. | Valid until expiry. | The platform must stop issuance. Dex's control blocks redemption independently of it. |
 | Local principal disablement (user or agent) | `DISABLE` on `principal` | All paths refused. | Inactive. | Until expiry. | Connector accounts are not changed. |
 | Re-enabling | `ENABLE` | Allowed again. | Stay inactive (issued before). | Until expiry. | — |
 | Client deletion | `DeleteClient` (writes a `client` revocation) | Client unknown. | Inactive; never revived by recreating the ID. | Until expiry. | — |

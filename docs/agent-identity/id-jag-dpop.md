@@ -255,4 +255,4 @@ them.
   as a bearer grant.
 - Client ID Metadata Document clients cannot be identified from a bound
   ID-JAG; they must authenticate.
-- WAG output binding is #11.
+- WAG output binding: [wag.md](wag.md#dpop-output-binding).

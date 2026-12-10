@@ -1235,6 +1235,7 @@ type OAuthResource struct {
 	AccessTokenLifetime int64                   `json:"accessTokenLifetime,omitempty"`
 	Grants              []storage.ResourceGrant `json:"grants,omitempty"`
 	RequireDPoP         bool                    `json:"requireDPoP,omitempty"`
+	Workloads           []storage.WorkloadGrant `json:"workloads,omitempty"`
 }
 
 // OAuthResourceList is a list of OAuthResources.
@@ -1260,6 +1261,7 @@ func (cli *client) fromStorageResource(r storage.Resource) OAuthResource {
 		AccessTokenLifetime: int64(r.AccessTokenLifetime),
 		Grants:              r.Grants,
 		RequireDPoP:         r.RequireDPoP,
+		Workloads:           r.Workloads,
 	}
 }
 
@@ -1271,6 +1273,7 @@ func toStorageResource(r OAuthResource) storage.Resource {
 		AccessTokenLifetime: time.Duration(r.AccessTokenLifetime),
 		Grants:              r.Grants,
 		RequireDPoP:         r.RequireDPoP,
+		Workloads:           r.Workloads,
 	}
 }
 

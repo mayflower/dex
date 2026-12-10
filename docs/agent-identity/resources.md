@@ -41,6 +41,10 @@ resources:
       - clientID: orders-web                 # a user-facing client, through the code flow
         grantTypes: [authorization_code]
         scopes: [orders.read, orders.write]
+    workloads:                               # agents of a trusted workload platform, no client (wag.md)
+      - issuer: https://agents.example.com
+        scopes: [orders.read]
+        defaultScopes: [orders.read]
 ```
 
 Resources from the configuration file are read-only. Resources managed at
@@ -58,6 +62,7 @@ Validation rejects:
 - duplicates, wildcard clients, and grant scopes the resource does not define;
 - grant types that cannot issue resource-bound tokens;
 - malformed token-exchange sources ([token-exchange.md](token-exchange.md#configuration));
+- malformed workload grants ([wag.md](wag.md#local-authorization));
 - lifetimes outside the allowed range.
 
 ## Requesting a token

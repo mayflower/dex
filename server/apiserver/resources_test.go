@@ -93,6 +93,26 @@ func TestResourceAPI(t *testing.T) {
 	_, err = client.UpdateResource(ctx, &api.UpdateResourceReq{Resource: r})
 	require.NoError(t, err)
 
+	// Workload grants round-trip.
+	r.Workloads = []*api.WorkloadGrant{{
+		Issuer: "https://agents.example.com", Tenant: "acme", AudienceTenant: "acme-prod", Subjects: []string{"agent-1"},
+		Claims: []*api.WorkloadClaim{{Name: "workspace", Values: []string{"wrk_1"}}}, Scopes: []string{"orders.read"}, DefaultScopes: []string{"orders.read"},
+	}}
+	_, err = client.UpdateResource(ctx, &api.UpdateResourceReq{Resource: r})
+	require.NoError(t, err)
+	got, err = client.GetResource(ctx, &api.GetResourceReq{Id: r.Id})
+	require.NoError(t, err)
+	require.True(t, proto.Equal(r, got.Resource), "round trip: %v", got.Resource)
+	stored, err = s.GetResource(ctx, r.Id)
+	require.NoError(t, err)
+	require.Equal(t, []storage.WorkloadGrant{{
+		Issuer: "https://agents.example.com", Tenant: "acme", AudienceTenant: "acme-prod", Subjects: []string{"agent-1"},
+		Claims: []storage.WorkloadClaim{{Name: "workspace", Values: []string{"wrk_1"}}}, Scopes: []string{"orders.read"}, DefaultScopes: []string{"orders.read"},
+	}}, stored.Workloads)
+	r.Workloads = nil
+	_, err = client.UpdateResource(ctx, &api.UpdateResourceReq{Resource: r})
+	require.NoError(t, err)
+
 	// Invalid resources never reach storage.
 	for name, bad := range map[string]*api.Resource{
 		"nil":                           nil,
@@ -106,6 +126,9 @@ func TestResourceAPI(t *testing.T) {
 		"nil exchange source":           {Id: "https://a.example", Scopes: []string{"x"}, Grants: []*api.ResourceGrant{{ClientId: "c", GrantTypes: []string{storage.TokenExchangeGrantType}, Scopes: []string{"x"}, TokenExchange: []*api.TokenExchangeSource{nil}}}},
 		"bearer without ID-JAG sources": {Id: "https://a.example", Scopes: []string{"x"}, Grants: []*api.ResourceGrant{{ClientId: "c", GrantTypes: []string{storage.JWTBearerGrantType}, Scopes: []string{"x"}}}},
 		"nil ID-JAG source":             {Id: "https://a.example", Scopes: []string{"x"}, Grants: []*api.ResourceGrant{{ClientId: "c", GrantTypes: []string{storage.JWTBearerGrantType}, Scopes: []string{"x"}, IdJag: []*api.IDJAGSource{nil}}}},
+		"nil workload grant":            {Id: "https://a.example", Scopes: []string{"x"}, Workloads: []*api.WorkloadGrant{nil}},
+		"nil workload claim":            {Id: "https://a.example", Scopes: []string{"x"}, Workloads: []*api.WorkloadGrant{{Issuer: "https://w.example", Scopes: []string{"x"}, Claims: []*api.WorkloadClaim{nil}}}},
+		"workload nickname condition":   {Id: "https://a.example", Scopes: []string{"x"}, Workloads: []*api.WorkloadGrant{{Issuer: "https://w.example", Scopes: []string{"x"}, Claims: []*api.WorkloadClaim{{Name: "nickname", Values: []string{"n"}}}}}},
 		"connector without audiences": {Id: "https://a.example", Scopes: []string{"x"}, Grants: []*api.ResourceGrant{{
 			ClientId: "c", GrantTypes: []string{storage.TokenExchangeGrantType}, Scopes: []string{"x"},
 			TokenExchange: []*api.TokenExchangeSource{{ConnectorId: "corp", Scopes: []string{"x"}}},

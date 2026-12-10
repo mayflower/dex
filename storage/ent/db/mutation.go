@@ -8876,6 +8876,7 @@ type OAuthResourceMutation struct {
 	addaccess_token_lifetime *int64
 	grants                   *[]byte
 	require_dpop             *bool
+	workloads                *[]byte
 	clearedFields            map[string]struct{}
 	done                     bool
 	oldValue                 func(context.Context) (*OAuthResource, error)
@@ -9228,6 +9229,55 @@ func (m *OAuthResourceMutation) ResetRequireDpop() {
 	m.require_dpop = nil
 }
 
+// SetWorkloads sets the "workloads" field.
+func (m *OAuthResourceMutation) SetWorkloads(b []byte) {
+	m.workloads = &b
+}
+
+// Workloads returns the value of the "workloads" field in the mutation.
+func (m *OAuthResourceMutation) Workloads() (r []byte, exists bool) {
+	v := m.workloads
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldWorkloads returns the old "workloads" field's value of the OAuthResource entity.
+// If the OAuthResource object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *OAuthResourceMutation) OldWorkloads(ctx context.Context) (v []byte, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldWorkloads is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldWorkloads requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldWorkloads: %w", err)
+	}
+	return oldValue.Workloads, nil
+}
+
+// ClearWorkloads clears the value of the "workloads" field.
+func (m *OAuthResourceMutation) ClearWorkloads() {
+	m.workloads = nil
+	m.clearedFields[oauthresource.FieldWorkloads] = struct{}{}
+}
+
+// WorkloadsCleared returns if the "workloads" field was cleared in this mutation.
+func (m *OAuthResourceMutation) WorkloadsCleared() bool {
+	_, ok := m.clearedFields[oauthresource.FieldWorkloads]
+	return ok
+}
+
+// ResetWorkloads resets all changes to the "workloads" field.
+func (m *OAuthResourceMutation) ResetWorkloads() {
+	m.workloads = nil
+	delete(m.clearedFields, oauthresource.FieldWorkloads)
+}
+
 // Where appends a list predicates to the OAuthResourceMutation builder.
 func (m *OAuthResourceMutation) Where(ps ...predicate.OAuthResource) {
 	m.predicates = append(m.predicates, ps...)
@@ -9262,7 +9312,7 @@ func (m *OAuthResourceMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *OAuthResourceMutation) Fields() []string {
-	fields := make([]string, 0, 5)
+	fields := make([]string, 0, 6)
 	if m.name != nil {
 		fields = append(fields, oauthresource.FieldName)
 	}
@@ -9277,6 +9327,9 @@ func (m *OAuthResourceMutation) Fields() []string {
 	}
 	if m.require_dpop != nil {
 		fields = append(fields, oauthresource.FieldRequireDpop)
+	}
+	if m.workloads != nil {
+		fields = append(fields, oauthresource.FieldWorkloads)
 	}
 	return fields
 }
@@ -9296,6 +9349,8 @@ func (m *OAuthResourceMutation) Field(name string) (ent.Value, bool) {
 		return m.Grants()
 	case oauthresource.FieldRequireDpop:
 		return m.RequireDpop()
+	case oauthresource.FieldWorkloads:
+		return m.Workloads()
 	}
 	return nil, false
 }
@@ -9315,6 +9370,8 @@ func (m *OAuthResourceMutation) OldField(ctx context.Context, name string) (ent.
 		return m.OldGrants(ctx)
 	case oauthresource.FieldRequireDpop:
 		return m.OldRequireDpop(ctx)
+	case oauthresource.FieldWorkloads:
+		return m.OldWorkloads(ctx)
 	}
 	return nil, fmt.Errorf("unknown OAuthResource field %s", name)
 }
@@ -9358,6 +9415,13 @@ func (m *OAuthResourceMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetRequireDpop(v)
+		return nil
+	case oauthresource.FieldWorkloads:
+		v, ok := value.([]byte)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetWorkloads(v)
 		return nil
 	}
 	return fmt.Errorf("unknown OAuthResource field %s", name)
@@ -9410,6 +9474,9 @@ func (m *OAuthResourceMutation) ClearedFields() []string {
 	if m.FieldCleared(oauthresource.FieldGrants) {
 		fields = append(fields, oauthresource.FieldGrants)
 	}
+	if m.FieldCleared(oauthresource.FieldWorkloads) {
+		fields = append(fields, oauthresource.FieldWorkloads)
+	}
 	return fields
 }
 
@@ -9429,6 +9496,9 @@ func (m *OAuthResourceMutation) ClearField(name string) error {
 		return nil
 	case oauthresource.FieldGrants:
 		m.ClearGrants()
+		return nil
+	case oauthresource.FieldWorkloads:
+		m.ClearWorkloads()
 		return nil
 	}
 	return fmt.Errorf("unknown OAuthResource nullable field %s", name)
@@ -9452,6 +9522,9 @@ func (m *OAuthResourceMutation) ResetField(name string) error {
 		return nil
 	case oauthresource.FieldRequireDpop:
 		m.ResetRequireDpop()
+		return nil
+	case oauthresource.FieldWorkloads:
+		m.ResetWorkloads()
 		return nil
 	}
 	return fmt.Errorf("unknown OAuthResource field %s", name)

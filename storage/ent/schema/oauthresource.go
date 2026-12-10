@@ -43,6 +43,9 @@ func (OAuthResource) Fields() []ent.Field {
 		// Only DPoP-bound access tokens (RFC 9449) for this resource.
 		field.Bool("require_dpop").
 			Default(false),
+		// JSON-encoded []storage.WorkloadGrant (WAG); empty for none.
+		field.Bytes("workloads").
+			Optional(),
 	}
 }
 

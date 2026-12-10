@@ -214,10 +214,22 @@ web:
 #             # DPoP-bound ID-JAGs (JWT-DPoP grant) need no client credentials
 #             # (docs/agent-identity/id-jag-dpop.md).
 #             # bindingAuthenticatesClient: true
+#     # Agents of a trusted workload platform redeem workload authorization
+#     # grants (WAG) without an OAuth client. The issuer must be trusted for
+#     # wag in assertionTrust below (docs/agent-identity/wag.md).
+#     workloads:
+#       - issuer: https://agents.example.com
+#         # audienceTenant: acme-prod      # the WAG's aud_tenant, if the platform sends one
+#         # subjects: [agent-1]            # only these agents
+#         # claims:                        # only WAGs with these claim values
+#         #   - name: workspace
+#         #     values: [wrkspc_01]
+#         scopes: [orders.read]
+#         defaultScopes: [orders.read]
 
 # Issuers whose signed assertions Dex verifies (docs/agent-identity/assertion-trust.md).
 # Trust alone grants nothing: resources name the clients and scopes an
-# issuer's ID-JAGs may yield.
+# issuer's ID-JAGs may yield, and the workloads and scopes of its WAGs.
 # assertionTrust:
 #   issuers:
 #     - issuer: https://idp.example.com
@@ -227,6 +239,12 @@ web:
 #       jwksURI: https://idp.example.com/jwks
 #       maxLifetime: 10m
 #       # singleUse: true    # accept each ID-JAG once (default: reuse within its lifetime)
+#     - issuer: https://agents.example.com
+#       profiles: [wag]
+#       principalKinds: [workload]
+#       algorithms: [ES256]
+#       jwksURI: https://agents.example.com/jwks
+#       maxLifetime: 1m
 
 # Static clients registered in Dex by default.
 #

@@ -79,6 +79,11 @@ type ProfileSpec struct {
 // permitted within its lifetime.
 var IDJAGSpec = ProfileSpec{Name: ProfileIDJAG, Type: "oauth-id-jag+jwt", Kind: KindHuman, ClientAuth: ClientRequired, Replay: replay.ProfileIDJAG}
 
+// WAGSpec is the Workload Authorization Grant profile
+// (draft-carleton-workload-authz-grant-02): typed oauth-wag+jwt, a workload
+// subject, no OAuth client, and single use by jti.
+var WAGSpec = ProfileSpec{Name: ProfileWAG, Type: "oauth-wag+jwt", Kind: KindWorkload, ClientAuth: Clientless, Replay: replay.ProfileWAG}
+
 // TenantConstraint requires a verified claim to carry an exact value.
 type TenantConstraint struct {
 	Claim string `json:"claim"`
@@ -348,4 +353,10 @@ func (e *TrustedIssuer) replayProfile(spec ProfileSpec) replay.Profile {
 		p.SingleUse = true
 	}
 	return p
+}
+
+// Serves reports whether the store verifies assertions of profile p.
+func (s *Store) Serves(p Profile) bool {
+	_, ok := s.specs[p]
+	return ok
 }

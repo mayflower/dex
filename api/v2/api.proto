@@ -643,6 +643,38 @@ message Resource {
   repeated ResourceGrant grants = 5;
   // Admit only DPoP-bound access tokens (RFC 9449) for the resource.
   bool require_dpop = 6;
+  // Permissions of workloads without an OAuth client: Workload
+  // Authorization Grants of trusted issuers (JWT bearer grant).
+  repeated WorkloadGrant workloads = 7;
+}
+
+// WorkloadGrant permits WAGs of one trusted issuer (and tenant) for a
+// resource. A WAG matches when issuer, tenant and aud_tenant are equal and
+// every listed condition holds.
+message WorkloadGrant {
+  // The Workload Identity Provider's issuer.
+  string issuer = 1;
+  // Only WAGs verified for this tenant of the issuer; empty for an issuer
+  // without tenant partitions.
+  string tenant = 2;
+  // The account at Dex (the WAG's aud_tenant); empty admits only WAGs
+  // without aud_tenant.
+  string audience_tenant = 3;
+  // Only these workloads (sub), when listed.
+  repeated string subjects = 4;
+  // Only WAGs whose claims all match, when listed.
+  repeated WorkloadClaim claims = 5;
+  // The resource scopes the workloads may obtain.
+  repeated string scopes = 6;
+  // Scopes granted when neither request nor WAG names one.
+  repeated string default_scopes = 7;
+}
+
+// WorkloadClaim is a condition on one verified WAG claim: a string equal to
+// one of the values.
+message WorkloadClaim {
+  string name = 1;
+  repeated string values = 2;
 }
 
 // ResourceGrant permits one client to obtain tokens for a resource through

@@ -84,6 +84,9 @@ type Request struct {
 	// assertion is the verified assertion of a JWT bearer request, verified
 	// once while resolving the connector.
 	assertion *assertion.Verified
+	// workload marks a JWT bearer request carrying a Workload Authorization
+	// Grant (selected by its typ), served without an OAuth client.
+	workload bool
 
 	// ClientAuth is the outcome of the shared client-authentication phase. It is
 	// the zero Result for a grant that does not authenticate the client.

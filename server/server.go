@@ -152,7 +152,7 @@ func newServer(ctx context.Context, c Config) (*Server, error) {
 	if c.AssertionTrust != nil {
 		specs := c.AssertionProfiles
 		if specs == nil {
-			specs = []assertion.ProfileSpec{assertion.IDJAGSpec}
+			specs = []assertion.ProfileSpec{assertion.IDJAGSpec, assertion.WAGSpec}
 		}
 		if s.assertions, err = assertion.NewStore(ctx, *c.AssertionTrust, specs, s.replay, rc.now); err != nil {
 			return nil, fmt.Errorf("server: %w", err)
@@ -179,7 +179,8 @@ func newServer(ctx context.Context, c Config) (*Server, error) {
 		PKCEMethods:     c.PKCE.CodeChallengeMethodsSupported,
 		SessionsEnabled: c.SessionConfig != nil,
 		IDJAGEnabled:    c.IDJAG != nil,
-		IDJAGAccepted:   slices.Contains(rc.grantTypes, oauth2.GrantTypeJWTBearer),
+		IDJAGAccepted:   slices.Contains(rc.grantTypes, oauth2.GrantTypeJWTBearer) && assertionAcceptance(&c, assertion.ProfileIDJAG),
+		WAGAccepted:     slices.Contains(rc.grantTypes, oauth2.GrantTypeJWTBearer) && assertionAcceptance(&c, assertion.ProfileWAG),
 		DPoP:            s.dpop,
 
 		ClientMetadataEnabled: c.ClientMetadata != nil,

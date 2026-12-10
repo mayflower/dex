@@ -99,6 +99,15 @@ func (g *jwtBearer) SelectProfile(req *Request) (ClientAuthPolicy, *oauth2.Error
 	if req.Assertion == "" {
 		return 0, &oauth2.Error{Type: oauth2.InvalidRequest, Description: "Missing assertion.", Status: http.StatusBadRequest}
 	}
+	if assertionType(req.Assertion) == strings.ToLower(assertion.WAGSpec.Type) && g.store.Serves(assertion.ProfileWAG) {
+		if g.bound {
+			// There is no DPoP-bound WAG profile; a proof binds the access
+			// token through the JWT bearer grant instead.
+			return 0, &oauth2.Error{Type: oauth2.InvalidGrant, Description: "Workload authorization grants are redeemed with the " + storage.JWTBearerGrantType + " grant type.", Status: http.StatusBadRequest}
+		}
+		req.workload = true
+		return ClientAuthClientless, nil
+	}
 	if assertionType(req.Assertion) != strings.ToLower(assertion.IDJAGSpec.Type) {
 		return 0, &oauth2.Error{Type: oauth2.InvalidGrant, Description: "The assertion is not of a supported profile.", Status: http.StatusBadRequest}
 	}
@@ -182,6 +191,14 @@ func assertionType(raw string) string {
 // connector's grantTypes apply. Verification consumes nothing; Authorize
 // consumes the replay state last.
 func (g *jwtBearer) ConnectorID(ctx context.Context, req *Request, client storage.Client) (string, *oauth2.Error) {
+	if req.workload {
+		v, oerr := g.verifyWAG(ctx, req)
+		if oerr != nil {
+			return "", oerr
+		}
+		req.assertion = v
+		return "", nil
+	}
 	v := req.assertion
 	if v == nil {
 		var oerr *oauth2.Error
@@ -373,6 +390,9 @@ func (g *jwtBearer) Authorize(ctx context.Context, req *Request, client storage.
 	v := req.assertion
 	if v == nil {
 		return nil, &oauth2.Error{Type: oauth2.ServerError, Status: http.StatusInternalServerError}
+	}
+	if req.workload {
+		return g.authorizeWAG(ctx, req, v)
 	}
 	p := v.Principal
 	attrs := []any{"client_id", client.ID, "issuer", p.Issuer, "tenant", p.Tenant}

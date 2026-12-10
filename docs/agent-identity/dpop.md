@@ -217,7 +217,7 @@ carries the reason `invalid_dpop_proof` or `use_dpop_nonce`.
 
 ## Boundaries
 
-- WAG output binding is separate (#11). DPoP-bound ID-JAGs:
+- WAG output binding: [wag.md](wag.md#dpop-output-binding). DPoP-bound ID-JAGs:
   [id-jag-dpop.md](id-jag-dpop.md).
 - Client ID Metadata Documents cannot yet declare
   `dpop_bound_access_tokens`; such clients can still use DPoP voluntarily,

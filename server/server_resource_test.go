@@ -264,9 +264,26 @@ func TestAPIAccessTokenValidatorRejectsOtherTokens(t *testing.T) {
 	_, err = expired.Validate(ctx, at, resourceA)
 	require.Error(t, err)
 
-	// A clientless authorization cannot be encoded as RFC 9068.
+	// Only a workload token may be clientless, and a workload token never
+	// names a client or descends from an exchange.
 	_, _, err = e.server.issuer.SignAPIAccessToken(ctx, tokens.APIAuthorization{Subject: "s", Resource: resourceA, Lifetime: time.Minute})
 	require.ErrorIs(t, err, tokens.ErrClientlessAPIToken)
+	_, _, err = e.server.issuer.SignAPIAccessToken(ctx, tokens.APIAuthorization{Subject: "s", Resource: resourceA, Lifetime: time.Minute, Assertion: &tokens.AssertionProvenance{Issuer: "https://idp.example"}})
+	require.ErrorIs(t, err, tokens.ErrClientlessAPIToken, "an ID-JAG token needs its client")
+	workload := &tokens.AssertionProvenance{Issuer: "https://wip.example", Profile: tokens.ProfileWorkload}
+	_, _, err = e.server.issuer.SignAPIAccessToken(ctx, tokens.APIAuthorization{ClientID: "svc", Subject: "s", Resource: resourceA, Lifetime: time.Minute, Assertion: workload})
+	require.ErrorIs(t, err, tokens.ErrClientlessAPIToken, "a workload token names no client")
+	_, _, err = e.server.issuer.SignAPIAccessToken(ctx, tokens.APIAuthorization{
+		Subject: "s", Resource: resourceA, Lifetime: time.Minute, Assertion: workload,
+		ExchangedFrom: []tokens.ExchangeProvenance{{ClientID: "svc", Resource: resourceA, IssuedAt: 1}},
+	})
+	require.Error(t, err)
+	wt, _, err := e.server.issuer.SignAPIAccessToken(ctx, tokens.APIAuthorization{Subject: "s", Resource: resourceA, Lifetime: time.Minute, Assertion: workload})
+	require.NoError(t, err)
+	claims, err := e.validator().Validate(ctx, wt, resourceA)
+	require.NoError(t, err)
+	require.True(t, claims.Clientless())
+	require.NotContains(t, unverifiedClaims(t, wt), "client_id")
 }
 
 func TestAuditResourceDecisions(t *testing.T) {

@@ -24,3 +24,4 @@ and authorization server. The plan and its work packages are tracked in
 | ID-JAG redemption through the JWT bearer grant with local authorization | [#10](https://github.com/mayflower/dex/issues/10) | [id-jag-acceptance.md](id-jag-acceptance.md) |
 | Sender-constrained tokens with DPoP (RFC 9449) | [#13](https://github.com/mayflower/dex/issues/13) | [dpop.md](dpop.md) |
 | DPoP-bound ID-JAGs and the JWT-DPoP grant | [#24](https://github.com/mayflower/dex/issues/24) | [id-jag-dpop.md](id-jag-dpop.md) |
+| Workload authorization grants (WAG) from local and remote agent platforms | [#11](https://github.com/mayflower/dex/issues/11) | [wag.md](wag.md) |

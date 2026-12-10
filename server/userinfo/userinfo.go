@@ -95,15 +95,16 @@ func (h *Handler) handle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// A resource-bound access token (RFC 9068, carrying client_id) is for its
-	// resource, not for Dex's userinfo endpoint: accepting it here would
-	// widen its audience.
+	// A resource-bound access token (RFC 9068: carrying client_id, or a
+	// clientless workload token) is for its resource, not for Dex's userinfo
+	// endpoint: accepting it here would widen its audience.
 	var kind struct {
-		ClientID     string               `json:"client_id"`
-		AZP          string               `json:"azp"`
-		Confirmation *tokens.Confirmation `json:"cnf"`
+		ClientID     string                      `json:"client_id"`
+		AZP          string                      `json:"azp"`
+		Confirmation *tokens.Confirmation        `json:"cnf"`
+		Assertion    *tokens.AssertionProvenance `json:"assertion"`
 	}
-	if err := json.Unmarshal(claims, &kind); err != nil || kind.ClientID != "" {
+	if err := json.Unmarshal(claims, &kind); err != nil || kind.ClientID != "" || kind.Assertion != nil && kind.Assertion.Profile == tokens.ProfileWorkload {
 		invalidToken()
 		return
 	}

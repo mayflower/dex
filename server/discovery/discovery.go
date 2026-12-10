@@ -36,6 +36,9 @@ type Handler struct {
 	IDJAGEnabled    bool
 	// IDJAGAccepted advertises redeeming ID-JAGs (the JWT bearer grant).
 	IDJAGAccepted bool
+	// WAGAccepted advertises redeeming Workload Authorization Grants (the
+	// JWT bearer grant, draft-carleton-workload-authz-grant-02 §8).
+	WAGAccepted bool
 	// DPoP advertises the accepted DPoP proof algorithms; nil when DPoP is
 	// disabled.
 	DPoP *dpop.Verifier
@@ -286,7 +289,10 @@ func (h *Handler) construct(ctx context.Context) (Document, error) {
 		d.IdentityChainingTokenTypes = []string{oauth2.TokenTypeIDJAG}
 	}
 	if h.IDJAGAccepted {
-		d.AuthorizationGrantProfiles = []string{"urn:ietf:params:oauth:grant-profile:id-jag"}
+		d.AuthorizationGrantProfiles = append(d.AuthorizationGrantProfiles, "urn:ietf:params:oauth:grant-profile:id-jag")
+	}
+	if h.WAGAccepted {
+		d.AuthorizationGrantProfiles = append(d.AuthorizationGrantProfiles, "urn:ietf:params:oauth:grant-profile:wag")
 	}
 	if h.DPoP != nil {
 		d.DPoPAlgorithms = h.DPoP.SupportedAlgorithms()

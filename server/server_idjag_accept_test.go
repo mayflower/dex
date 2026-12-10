@@ -20,7 +20,6 @@ import (
 	"github.com/dexidp/dex/server/assertion"
 	"github.com/dexidp/dex/server/lifecycle"
 	"github.com/dexidp/dex/server/oauth2"
-	"github.com/dexidp/dex/server/replay"
 	"github.com/dexidp/dex/server/signer"
 	"github.com/dexidp/dex/server/tokens"
 	"github.com/dexidp/dex/storage"
@@ -91,8 +90,6 @@ type idJAGAcceptEnv struct {
 	signer signer.Signer
 }
 
-var testWAGProfile = assertion.ProfileSpec{Name: assertion.ProfileWAG, Type: "test-wag+jwt", Kind: assertion.KindWorkload, ClientAuth: assertion.Clientless, Replay: replay.ProfileWAG}
-
 func newIDJAGAcceptEnv(t *testing.T, opts ...func(*Config)) *idJAGAcceptEnv {
 	t.Helper()
 	ctx := t.Context()
@@ -115,7 +112,7 @@ func newIDJAGAcceptEnv(t *testing.T, opts ...func(*Config)) *idJAGAcceptEnv {
 			},
 			{Issuer: agentIdP, Profiles: []assertion.Profile{assertion.ProfileWAG}, PrincipalKinds: []assertion.PrincipalKind{assertion.KindWorkload}, Algorithms: algs, JWKS: jwks},
 		}}
-		c.AssertionProfiles = []assertion.ProfileSpec{assertion.IDJAGSpec, testWAGProfile}
+		c.AssertionProfiles = []assertion.ProfileSpec{assertion.IDJAGSpec, assertion.WAGSpec}
 		bearer := []string{storage.JWTBearerGrantType}
 		for _, cl := range []storage.Client{
 			{ID: "agent", Secret: "agent-secret"},
@@ -394,9 +391,15 @@ func TestIDJAGAcceptanceRejections(t *testing.T) {
 			return newEnterpriseKeys(t).sign(t, jose.RS256, "oauth-id-jag+jwt", e.jag(nil))
 		}, status: 400, errCode: "invalid_grant"},
 		{name: "ID-JAG from a WAG-only registration", raw: func() string { return tok(func(c map[string]any) { c["iss"] = agentIdP }) }, status: 400, errCode: "invalid_grant"},
-		{name: "WAG", raw: func() string {
-			return e.keys.sign(t, jose.RS256, "test-wag+jwt", e.jag(func(c map[string]any) { c["iss"] = agentIdP }))
-		}, status: 400, errCode: "invalid_grant"},
+		// A WAG is served without an OAuth client: client credentials are
+		// refused, never ignored.
+		{name: "WAG with client credentials", raw: func() string {
+			return e.keys.sign(t, jose.RS256, "oauth-wag+jwt", e.jag(func(c map[string]any) { c["iss"] = agentIdP }))
+		}, status: 400, errCode: "invalid_request"},
+		// There is no DPoP-bound WAG profile.
+		{name: "WAG through the JWT-DPoP grant", raw: func() string {
+			return e.keys.sign(t, jose.RS256, "oauth-wag+jwt", e.jag(func(c map[string]any) { c["iss"] = agentIdP }))
+		}, extra: url.Values{"grant_type": {oauth2.GrantTypeJWTDPoP}}, header: http.Header{"Dpop": {newDPoPKey(t).proof(t, http.MethodPost, e.url+"/token", nil)}}, status: 400, errCode: "invalid_grant"},
 		{name: "ID token", raw: func() string { return e.keys.sign(t, jose.RS256, "JWT", e.jag(nil)) }, status: 400, errCode: "invalid_grant"},
 		{name: "untyped token", raw: func() string { return e.keys.sign(t, jose.RS256, "", e.jag(nil)) }, status: 400, errCode: "invalid_grant"},
 		{name: "client assertion", raw: func() string { return e.keys.sign(t, jose.RS256, "client-authentication+jwt", e.jag(nil)) }, status: 400, errCode: "invalid_grant"},
@@ -616,7 +619,8 @@ func TestIDJAGAcceptanceDiscovery(t *testing.T) {
 	}
 	d := disc(e.server, e.url)
 	require.Contains(t, d["grant_types_supported"], oauth2.GrantTypeJWTBearer)
-	require.Equal(t, []any{"urn:ietf:params:oauth:grant-profile:id-jag"}, d["authorization_grant_profiles_supported"])
+	// The environment also trusts a workload issuer (WAG).
+	require.Equal(t, []any{"urn:ietf:params:oauth:grant-profile:id-jag", "urn:ietf:params:oauth:grant-profile:wag"}, d["authorization_grant_profiles_supported"])
 
 	httpServer, plain := newTestServer(t, nil)
 	defer httpServer.Close()

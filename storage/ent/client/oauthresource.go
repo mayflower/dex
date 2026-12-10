@@ -23,6 +23,11 @@ func toStorageResource(r *db.OAuthResource) (storage.Resource, error) {
 			return storage.Resource{}, fmt.Errorf("decode resource grants: %w", err)
 		}
 	}
+	if len(r.Workloads) > 0 {
+		if err := json.Unmarshal(r.Workloads, &res.Workloads); err != nil {
+			return storage.Resource{}, fmt.Errorf("decode resource workloads: %w", err)
+		}
+	}
 	return res, nil
 }
 
@@ -37,9 +42,24 @@ func encodeGrants(grants []storage.ResourceGrant) ([]byte, error) {
 	return b, nil
 }
 
+func encodeWorkloads(workloads []storage.WorkloadGrant) ([]byte, error) {
+	if len(workloads) == 0 {
+		return nil, nil
+	}
+	b, err := json.Marshal(workloads)
+	if err != nil {
+		return nil, fmt.Errorf("encode resource workloads: %w", err)
+	}
+	return b, nil
+}
+
 // CreateResource saves a resource into the database.
 func (d *Database) CreateResource(ctx context.Context, r storage.Resource) error {
 	grants, err := encodeGrants(r.Grants)
+	if err != nil {
+		return err
+	}
+	workloads, err := encodeWorkloads(r.Workloads)
 	if err != nil {
 		return err
 	}
@@ -50,6 +70,7 @@ func (d *Database) CreateResource(ctx context.Context, r storage.Resource) error
 		SetAccessTokenLifetime(int64(r.AccessTokenLifetime)).
 		SetGrants(grants).
 		SetRequireDpop(r.RequireDPoP).
+		SetWorkloads(workloads).
 		Save(ctx)
 	if err != nil {
 		return convertDBError("create resource: %w", err)
@@ -113,12 +134,17 @@ func (d *Database) UpdateResource(ctx context.Context, id string, updater func(o
 	if err != nil {
 		return rollback(tx, "update resource encoding: %w", err)
 	}
+	workloads, err := encodeWorkloads(updated.Workloads)
+	if err != nil {
+		return rollback(tx, "update resource encoding: %w", err)
+	}
 	_, err = tx.OAuthResource.UpdateOneID(id).
 		SetName(updated.Name).
 		SetScopes(updated.Scopes).
 		SetAccessTokenLifetime(int64(updated.AccessTokenLifetime)).
 		SetGrants(grants).
 		SetRequireDpop(updated.RequireDPoP).
+		SetWorkloads(workloads).
 		Save(ctx)
 	if err != nil {
 		return rollback(tx, "update resource uploading: %w", err)

@@ -207,6 +207,7 @@ var (
 		{Name: "access_token_lifetime", Type: field.TypeInt64, Default: 0},
 		{Name: "grants", Type: field.TypeBytes, Nullable: true},
 		{Name: "require_dpop", Type: field.TypeBool, Default: false},
+		{Name: "workloads", Type: field.TypeBytes, Nullable: true},
 	}
 	// OauthResourcesTable holds the schema information for the "oauth_resources" table.
 	OauthResourcesTable = &schema.Table{

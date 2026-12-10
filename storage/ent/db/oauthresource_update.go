@@ -107,6 +107,18 @@ func (_u *OAuthResourceUpdate) SetNillableRequireDpop(v *bool) *OAuthResourceUpd
 	return _u
 }
 
+// SetWorkloads sets the "workloads" field.
+func (_u *OAuthResourceUpdate) SetWorkloads(v []byte) *OAuthResourceUpdate {
+	_u.mutation.SetWorkloads(v)
+	return _u
+}
+
+// ClearWorkloads clears the value of the "workloads" field.
+func (_u *OAuthResourceUpdate) ClearWorkloads() *OAuthResourceUpdate {
+	_u.mutation.ClearWorkloads()
+	return _u
+}
+
 // Mutation returns the OAuthResourceMutation object of the builder.
 func (_u *OAuthResourceUpdate) Mutation() *OAuthResourceMutation {
 	return _u.mutation
@@ -176,6 +188,12 @@ func (_u *OAuthResourceUpdate) sqlSave(ctx context.Context) (_node int, err erro
 	}
 	if value, ok := _u.mutation.RequireDpop(); ok {
 		_spec.SetField(oauthresource.FieldRequireDpop, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.Workloads(); ok {
+		_spec.SetField(oauthresource.FieldWorkloads, field.TypeBytes, value)
+	}
+	if _u.mutation.WorkloadsCleared() {
+		_spec.ClearField(oauthresource.FieldWorkloads, field.TypeBytes)
 	}
 	if _node, err = sqlgraph.UpdateNodes(ctx, _u.driver, _spec); err != nil {
 		if _, ok := err.(*sqlgraph.NotFoundError); ok {
@@ -273,6 +291,18 @@ func (_u *OAuthResourceUpdateOne) SetNillableRequireDpop(v *bool) *OAuthResource
 	if v != nil {
 		_u.SetRequireDpop(*v)
 	}
+	return _u
+}
+
+// SetWorkloads sets the "workloads" field.
+func (_u *OAuthResourceUpdateOne) SetWorkloads(v []byte) *OAuthResourceUpdateOne {
+	_u.mutation.SetWorkloads(v)
+	return _u
+}
+
+// ClearWorkloads clears the value of the "workloads" field.
+func (_u *OAuthResourceUpdateOne) ClearWorkloads() *OAuthResourceUpdateOne {
+	_u.mutation.ClearWorkloads()
 	return _u
 }
 
@@ -375,6 +405,12 @@ func (_u *OAuthResourceUpdateOne) sqlSave(ctx context.Context) (_node *OAuthReso
 	}
 	if value, ok := _u.mutation.RequireDpop(); ok {
 		_spec.SetField(oauthresource.FieldRequireDpop, field.TypeBool, value)
+	}
+	if value, ok := _u.mutation.Workloads(); ok {
+		_spec.SetField(oauthresource.FieldWorkloads, field.TypeBytes, value)
+	}
+	if _u.mutation.WorkloadsCleared() {
+		_spec.ClearField(oauthresource.FieldWorkloads, field.TypeBytes)
 	}
 	_node = &OAuthResource{config: _u.config}
 	_spec.Assign = _node.assignValues

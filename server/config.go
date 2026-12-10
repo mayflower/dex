@@ -268,14 +268,20 @@ func normalizeConfig(c *Config) (resolvedConfig, error) {
 	}, nil
 }
 
-// idJAGAcceptance reports whether an issuer is trusted for ID-JAGs, which
-// enables the JWT bearer grant.
-func idJAGAcceptance(c *Config) bool {
+// assertionAcceptance reports whether an issuer is trusted for profile and
+// the trust store serves it. ID-JAG and WAG acceptance enable the JWT bearer
+// grant.
+func assertionAcceptance(c *Config, profile assertion.Profile) bool {
 	if c.AssertionTrust == nil {
 		return false
 	}
+	served := c.AssertionProfiles == nil && (profile == assertion.ProfileIDJAG || profile == assertion.ProfileWAG) ||
+		slices.ContainsFunc(c.AssertionProfiles, func(s assertion.ProfileSpec) bool { return s.Name == profile })
+	if !served {
+		return false
+	}
 	for _, e := range c.AssertionTrust.Issuers {
-		if slices.Contains(e.Profiles, assertion.ProfileIDJAG) {
+		if slices.Contains(e.Profiles, profile) {
 			return true
 		}
 	}
@@ -312,11 +318,14 @@ func supportedTypes(c *Config) (map[string]bool, []string, error) {
 	if c.PasswordConnector != "" {
 		allGrants[oauth2.GrantTypePassword] = true
 	}
-	if idJAGAcceptance(c) {
+	if assertionAcceptance(c, assertion.ProfileIDJAG) {
 		allGrants[oauth2.GrantTypeJWTBearer] = true
 		if !c.DPoP.Disabled {
 			allGrants[oauth2.GrantTypeJWTDPoP] = true
 		}
+	}
+	if assertionAcceptance(c, assertion.ProfileWAG) {
+		allGrants[oauth2.GrantTypeJWTBearer] = true
 	}
 
 	var grantTypes []string

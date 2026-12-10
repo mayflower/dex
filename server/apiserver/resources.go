@@ -34,6 +34,13 @@ func toAPIResource(r storage.Resource) *api.Resource {
 		}
 		out.Grants = append(out.Grants, ag)
 	}
+	for _, w := range r.Workloads {
+		aw := &api.WorkloadGrant{Issuer: w.Issuer, Tenant: w.Tenant, AudienceTenant: w.AudienceTenant, Subjects: w.Subjects, Scopes: w.Scopes, DefaultScopes: w.DefaultScopes}
+		for _, c := range w.Claims {
+			aw.Claims = append(aw.Claims, &api.WorkloadClaim{Name: c.Name, Values: c.Values})
+		}
+		out.Workloads = append(out.Workloads, aw)
+	}
 	return out
 }
 
@@ -75,6 +82,19 @@ func fromAPIResource(r *api.Resource) (storage.Resource, error) {
 			sg.IDJAG = append(sg.IDJAG, storage.IDJAGSource{Issuer: src.Issuer, Tenant: src.Tenant, Scopes: src.Scopes, BindingAuthenticatesClient: src.BindingAuthenticatesClient})
 		}
 		out.Grants = append(out.Grants, sg)
+	}
+	for _, w := range r.Workloads {
+		if w == nil {
+			return storage.Resource{}, status.Error(codes.InvalidArgument, "empty workload grant")
+		}
+		sw := storage.WorkloadGrant{Issuer: w.Issuer, Tenant: w.Tenant, AudienceTenant: w.AudienceTenant, Subjects: w.Subjects, Scopes: w.Scopes, DefaultScopes: w.DefaultScopes}
+		for _, c := range w.Claims {
+			if c == nil {
+				return storage.Resource{}, status.Error(codes.InvalidArgument, "empty workload claim condition")
+			}
+			sw.Claims = append(sw.Claims, storage.WorkloadClaim{Name: c.Name, Values: c.Values})
+		}
+		out.Workloads = append(out.Workloads, sw)
 	}
 	if r.AccessTokenLifetimeSeconds < 0 {
 		return storage.Resource{}, status.Error(codes.InvalidArgument, "access_token_lifetime_seconds must not be negative")

@@ -8,10 +8,8 @@ bearer grant, but they establish different kinds of authority. `server/assertion
 verifies such assertions against explicit trust and resolves the verified
 subject to a stable principal. The configuration file section is
 `assertionTrust`. The ID-JAG profile is accepted by the JWT bearer grant
-([id-jag-acceptance.md](id-jag-acceptance.md), #10). The WAG profile has no
-grant handler yet (#11): until it does, Dex refuses to start with an entry
-trusted for `wag` (`unknown or disabled profile "wag"`). The WAG entry below
-shows the shape #11 will accept.
+([id-jag-acceptance.md](id-jag-acceptance.md), #10), the WAG profile
+without an OAuth client ([wag.md](wag.md), #11).
 
 ## Trust configuration
 
@@ -53,8 +51,8 @@ Configuration validation rejects:
 
 1. Size limit (16 KiB) and compact JWS form. The algorithm must be one of the
    allowed asymmetric algorithms, otherwise the token is not parsed at all.
-2. The protected `typ` must equal the profile's type (ID-JAG: `oauth-id-jag+jwt`;
-   case and an `application/` prefix are ignored).
+2. The protected `typ` must equal the profile's type (ID-JAG: `oauth-id-jag+jwt`,
+   WAG: `oauth-wag+jwt`; case and an `application/` prefix are ignored).
 3. `iss` and the tenant claim from the **unverified** payload only select the one
    trust entry. Without an exact match the assertion is rejected; there is no
    fallback to another tenant or issuer.
@@ -105,4 +103,5 @@ requirement of the selected profile **before** the shared phases run:
   request; there is no second, later authentication path.
 - WAG: the request is explicitly **clientless** (`ClientAuthClientless`, with
   `Request.Clientless` set). Client credentials are rejected as ambiguous,
-  cross-client scopes are refused, and a connector cannot be used.
+  cross-client scopes are refused, and a connector cannot be used. The
+  resource's workload grants authorize the request ([wag.md](wag.md)).

@@ -45,8 +45,9 @@ type Introspection struct {
 	Scope string `json:"scope,omitempty"`
 
 	// Client identifier for the OAuth 2.0 client that
-	// requested this token.
-	ClientID string `json:"client_id"`
+	// requested this token. Absent for a workload token, which has no
+	// client.
+	ClientID string `json:"client_id,omitempty"`
 
 	// Subject of the token, as defined in JWT [RFC7519].
 	// Usually a machine-readable identifier of the resource owner who
@@ -101,6 +102,11 @@ type Introspection struct {
 	// Confirmation is the DPoP key a sender-constrained access token is
 	// bound to (RFC 9449 §6.2); TokenType is then DPoP.
 	Confirmation *tokens.Confirmation `json:"cnf,omitempty"`
+
+	// Assertion is the verified provenance of an access token issued on an
+	// external assertion: issuer, tenant and, for a workload token, the
+	// profile and the account (aud_tenant).
+	Assertion *tokens.AssertionProvenance `json:"assertion,omitempty"`
 
 	// resource is the governed resource of a resource-bound access token,
 	// empty for other tokens. Visibility reads it; it is not serialized
@@ -377,11 +383,15 @@ func (h *Handler) introspectAPIAccessToken(ctx context.Context, token string) (*
 		return nil, true, newIntrospectInactiveTokenError()
 	}
 	// The resource and the client must still exist: deleting either retires
-	// its tokens at the introspection endpoint.
-	for _, lookup := range []func() error{
+	// its tokens at the introspection endpoint. A workload token has no
+	// client; its resource still must exist.
+	lookups := []func() error{
 		func() error { _, err := h.Storage.GetResource(ctx, claims.Audience); return err },
-		func() error { _, err := h.client(ctx, claims.ClientID); return err },
-	} {
+	}
+	if !claims.Clientless() {
+		lookups = append(lookups, func() error { _, err := h.client(ctx, claims.ClientID); return err })
+	}
+	for _, lookup := range lookups {
 		if err := lookup(); err != nil {
 			if errors.Is(err, storage.ErrNotFound) {
 				return nil, true, newIntrospectInactiveTokenError()
@@ -434,6 +444,7 @@ func (h *Handler) introspectAPIAccessToken(ctx context.Context, token string) (*
 		TokenType:    tokens.TokenTypeFor(claims.JKT()),
 		TokenUse:     "access_token",
 		Confirmation: claims.Confirmation,
+		Assertion:    claims.Assertion,
 		resource:     claims.Audience,
 	}, true, nil
 }

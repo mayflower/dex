@@ -82,6 +82,11 @@ func RequireDpop(v bool) predicate.OAuthResource {
 	return predicate.OAuthResource(sql.FieldEQ(FieldRequireDpop, v))
 }
 
+// Workloads applies equality check predicate on the "workloads" field. It's identical to WorkloadsEQ.
+func Workloads(v []byte) predicate.OAuthResource {
+	return predicate.OAuthResource(sql.FieldEQ(FieldWorkloads, v))
+}
+
 // NameEQ applies the EQ predicate on the "name" field.
 func NameEQ(v string) predicate.OAuthResource {
 	return predicate.OAuthResource(sql.FieldEQ(FieldName, v))
@@ -255,6 +260,56 @@ func RequireDpopEQ(v bool) predicate.OAuthResource {
 // RequireDpopNEQ applies the NEQ predicate on the "require_dpop" field.
 func RequireDpopNEQ(v bool) predicate.OAuthResource {
 	return predicate.OAuthResource(sql.FieldNEQ(FieldRequireDpop, v))
+}
+
+// WorkloadsEQ applies the EQ predicate on the "workloads" field.
+func WorkloadsEQ(v []byte) predicate.OAuthResource {
+	return predicate.OAuthResource(sql.FieldEQ(FieldWorkloads, v))
+}
+
+// WorkloadsNEQ applies the NEQ predicate on the "workloads" field.
+func WorkloadsNEQ(v []byte) predicate.OAuthResource {
+	return predicate.OAuthResource(sql.FieldNEQ(FieldWorkloads, v))
+}
+
+// WorkloadsIn applies the In predicate on the "workloads" field.
+func WorkloadsIn(vs ...[]byte) predicate.OAuthResource {
+	return predicate.OAuthResource(sql.FieldIn(FieldWorkloads, vs...))
+}
+
+// WorkloadsNotIn applies the NotIn predicate on the "workloads" field.
+func WorkloadsNotIn(vs ...[]byte) predicate.OAuthResource {
+	return predicate.OAuthResource(sql.FieldNotIn(FieldWorkloads, vs...))
+}
+
+// WorkloadsGT applies the GT predicate on the "workloads" field.
+func WorkloadsGT(v []byte) predicate.OAuthResource {
+	return predicate.OAuthResource(sql.FieldGT(FieldWorkloads, v))
+}
+
+// WorkloadsGTE applies the GTE predicate on the "workloads" field.
+func WorkloadsGTE(v []byte) predicate.OAuthResource {
+	return predicate.OAuthResource(sql.FieldGTE(FieldWorkloads, v))
+}
+
+// WorkloadsLT applies the LT predicate on the "workloads" field.
+func WorkloadsLT(v []byte) predicate.OAuthResource {
+	return predicate.OAuthResource(sql.FieldLT(FieldWorkloads, v))
+}
+
+// WorkloadsLTE applies the LTE predicate on the "workloads" field.
+func WorkloadsLTE(v []byte) predicate.OAuthResource {
+	return predicate.OAuthResource(sql.FieldLTE(FieldWorkloads, v))
+}
+
+// WorkloadsIsNil applies the IsNil predicate on the "workloads" field.
+func WorkloadsIsNil() predicate.OAuthResource {
+	return predicate.OAuthResource(sql.FieldIsNull(FieldWorkloads))
+}
+
+// WorkloadsNotNil applies the NotNil predicate on the "workloads" field.
+func WorkloadsNotNil() predicate.OAuthResource {
+	return predicate.OAuthResource(sql.FieldNotNull(FieldWorkloads))
 }
 
 // And groups predicates with the AND operator between them.

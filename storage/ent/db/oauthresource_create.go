@@ -73,6 +73,12 @@ func (_c *OAuthResourceCreate) SetNillableRequireDpop(v *bool) *OAuthResourceCre
 	return _c
 }
 
+// SetWorkloads sets the "workloads" field.
+func (_c *OAuthResourceCreate) SetWorkloads(v []byte) *OAuthResourceCreate {
+	_c.mutation.SetWorkloads(v)
+	return _c
+}
+
 // SetID sets the "id" field.
 func (_c *OAuthResourceCreate) SetID(v string) *OAuthResourceCreate {
 	_c.mutation.SetID(v)
@@ -198,6 +204,10 @@ func (_c *OAuthResourceCreate) createSpec() (*OAuthResource, *sqlgraph.CreateSpe
 	if value, ok := _c.mutation.RequireDpop(); ok {
 		_spec.SetField(oauthresource.FieldRequireDpop, field.TypeBool, value)
 		_node.RequireDpop = value
+	}
+	if value, ok := _c.mutation.Workloads(); ok {
+		_spec.SetField(oauthresource.FieldWorkloads, field.TypeBytes, value)
+		_node.Workloads = value
 	}
 	return _node, _spec
 }

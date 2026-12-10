@@ -594,4 +594,10 @@ var migrations = []migration{
 			`alter table oauth_resource add column require_dpop boolean not null default false;`,
 		},
 	},
+	{
+		stmts: []string{
+			// JSON array of workload grants (WAG); NULL for none.
+			`alter table oauth_resource add column workloads bytea;`,
+		},
+	},
 }

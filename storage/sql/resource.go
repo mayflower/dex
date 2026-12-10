@@ -11,29 +11,34 @@ import (
 	"github.com/dexidp/dex/storage"
 )
 
-func encodeResource(r storage.Resource) (scopes, grants []byte, err error) {
+func encodeResource(r storage.Resource) (scopes, grants, workloads []byte, err error) {
 	if scopes, err = json.Marshal(r.Scopes); err != nil {
-		return nil, nil, fmt.Errorf("marshal resource scopes: %v", err)
+		return nil, nil, nil, fmt.Errorf("marshal resource scopes: %v", err)
 	}
 	if grants, err = json.Marshal(r.Grants); err != nil {
-		return nil, nil, fmt.Errorf("marshal resource grants: %v", err)
+		return nil, nil, nil, fmt.Errorf("marshal resource grants: %v", err)
 	}
-	return scopes, grants, nil
+	if len(r.Workloads) > 0 {
+		if workloads, err = json.Marshal(r.Workloads); err != nil {
+			return nil, nil, nil, fmt.Errorf("marshal resource workloads: %v", err)
+		}
+	}
+	return scopes, grants, workloads, nil
 }
 
 func (c *conn) CreateResource(ctx context.Context, r storage.Resource) error {
-	scopes, grants, err := encodeResource(r)
+	scopes, grants, workloads, err := encodeResource(r)
 	if err != nil {
 		return err
 	}
 	_, err = c.Exec(`
 		insert into oauth_resource (
-			id, name, scopes, access_token_lifetime, grants, require_dpop
+			id, name, scopes, access_token_lifetime, grants, require_dpop, workloads
 		)
 		values (
-			$1, $2, $3, $4, $5, $6
+			$1, $2, $3, $4, $5, $6, $7
 		);
-	`, r.ID, r.Name, scopes, int64(r.AccessTokenLifetime), grants, r.RequireDPoP)
+	`, r.ID, r.Name, scopes, int64(r.AccessTokenLifetime), grants, r.RequireDPoP, workloads)
 	if err != nil {
 		if c.alreadyExistsCheck(err) {
 			return storage.ErrAlreadyExists
@@ -53,7 +58,7 @@ func (c *conn) UpdateResource(ctx context.Context, id string, updater func(r sto
 		if err != nil {
 			return err
 		}
-		scopes, grants, err := encodeResource(updated)
+		scopes, grants, workloads, err := encodeResource(updated)
 		if err != nil {
 			return err
 		}
@@ -64,9 +69,10 @@ func (c *conn) UpdateResource(ctx context.Context, id string, updater func(r sto
 				scopes = $2,
 				access_token_lifetime = $3,
 				grants = $4,
-				require_dpop = $5
-			where id = $6;
-		`, updated.Name, scopes, int64(updated.AccessTokenLifetime), grants, updated.RequireDPoP, id)
+				require_dpop = $5,
+				workloads = $6
+			where id = $7;
+		`, updated.Name, scopes, int64(updated.AccessTokenLifetime), grants, updated.RequireDPoP, workloads, id)
 		if err != nil {
 			return fmt.Errorf("update resource: %v", err)
 		}
@@ -80,16 +86,16 @@ func (c *conn) GetResource(ctx context.Context, id string) (storage.Resource, er
 
 func getResource(q querier, id string) (storage.Resource, error) {
 	return scanResource(q.QueryRow(`
-		select id, name, scopes, access_token_lifetime, grants, require_dpop
+		select id, name, scopes, access_token_lifetime, grants, require_dpop, workloads
 		from oauth_resource
 		where id = $1;
 	`, id))
 }
 
 func scanResource(s scanner) (r storage.Resource, err error) {
-	var scopes, grants []byte
+	var scopes, grants, workloads []byte
 	var lifetime int64
-	if err = s.Scan(&r.ID, &r.Name, &scopes, &lifetime, &grants, &r.RequireDPoP); err != nil {
+	if err = s.Scan(&r.ID, &r.Name, &scopes, &lifetime, &grants, &r.RequireDPoP, &workloads); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return r, storage.ErrNotFound
 		}
@@ -102,12 +108,17 @@ func scanResource(s scanner) (r storage.Resource, err error) {
 	if err := json.Unmarshal(grants, &r.Grants); err != nil {
 		return r, fmt.Errorf("unmarshal resource grants: %v", err)
 	}
+	if len(workloads) > 0 {
+		if err := json.Unmarshal(workloads, &r.Workloads); err != nil {
+			return r, fmt.Errorf("unmarshal resource workloads: %v", err)
+		}
+	}
 	return r, nil
 }
 
 func (c *conn) ListResources(ctx context.Context) ([]storage.Resource, error) {
 	rows, err := c.Query(`
-		select id, name, scopes, access_token_lifetime, grants, require_dpop
+		select id, name, scopes, access_token_lifetime, grants, require_dpop, workloads
 		from oauth_resource;
 	`)
 	if err != nil {

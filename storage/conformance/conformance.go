@@ -1906,6 +1906,14 @@ func testResourceCRUD(t *testing.T, s storage.Storage) {
 		Scopes:              []string{"orders.read", "orders.write"},
 		AccessTokenLifetime: 5 * time.Minute,
 		RequireDPoP:         true,
+		Workloads: []storage.WorkloadGrant{
+			{
+				Issuer: "https://agents.example.com/issuers/iss_1", Tenant: "acme", AudienceTenant: "acme-prod",
+				Subjects: []string{"agent-1"}, Claims: []storage.WorkloadClaim{{Name: "workspace", Values: []string{"wrk_1", "wrk_2"}}},
+				Scopes: []string{"orders.read", "orders.write"}, DefaultScopes: []string{"orders.read"},
+			},
+			{Issuer: "https://platform.example.com", Scopes: []string{"orders.read"}},
+		},
 		Grants: []storage.ResourceGrant{
 			{ClientID: "svc-a", GrantTypes: []string{"client_credentials"}, Scopes: []string{"orders.read"}},
 			{ClientID: "svc-b", GrantTypes: []string{"client_credentials"}, Scopes: []string{"orders.read", "orders.write"}},
@@ -1942,6 +1950,7 @@ func testResourceCRUD(t *testing.T, s storage.Storage) {
 		old.AccessTokenLifetime = 0
 		old.Grants = old.Grants[:1]
 		old.Grants[0].Scopes = []string{"orders.read"}
+		old.Workloads = old.Workloads[1:]
 		return old, nil
 	}))
 	got, err = s.GetResource(ctx, id)
@@ -1949,6 +1958,7 @@ func testResourceCRUD(t *testing.T, s storage.Storage) {
 	require.Equal(t, "Orders", got.Name)
 	require.Zero(t, got.AccessTokenLifetime)
 	require.Equal(t, []storage.ResourceGrant{{ClientID: "svc-a", GrantTypes: []string{"client_credentials"}, Scopes: []string{"orders.read"}}}, got.Grants)
+	require.Equal(t, []storage.WorkloadGrant{{Issuer: "https://platform.example.com", Scopes: []string{"orders.read"}}}, got.Workloads)
 
 	// A failing updater changes nothing.
 	require.Error(t, s.UpdateResource(ctx, id, func(old storage.Resource) (storage.Resource, error) {
