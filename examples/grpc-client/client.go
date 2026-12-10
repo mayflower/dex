@@ -176,6 +176,90 @@ func createAndListClients(cli api.DexClient) error {
 	return nil
 }
 
+// createAndListResources registers a protected resource (an API) whose
+// tokens one client may obtain with client credentials, lists the
+// resources and deletes it again (docs/agent-identity/resources.md).
+func createAndListResources(cli api.DexClient) error {
+	resource := &api.Resource{
+		Id:                         "https://orders.example.com/api",
+		Name:                       "Orders API",
+		Scopes:                     []string{"orders.read", "orders.write"},
+		AccessTokenLifetimeSeconds: 300,
+		Grants: []*api.ResourceGrant{{
+			ClientId:   "billing-service",
+			GrantTypes: []string{"client_credentials"},
+			Scopes:     []string{"orders.read"},
+		}},
+	}
+
+	if resp, err := cli.CreateResource(context.TODO(), &api.CreateResourceReq{Resource: resource}); err != nil {
+		return fmt.Errorf("failed to create resource: %v", err)
+	} else if resp.AlreadyExists {
+		log.Printf("Resource %s already exists", resource.Id)
+	} else {
+		log.Printf("Created resource %s", resource.Id)
+	}
+
+	listResp, err := cli.ListResources(context.TODO(), &api.ListResourceReq{})
+	if err != nil {
+		return fmt.Errorf("failed to list resources: %v", err)
+	}
+
+	log.Print("Listing Resources:\n")
+	for _, r := range listResp.Resources {
+		log.Printf("ID: %s, Name: %s, Scopes: %v, Grants: %d", r.Id, r.Name, r.Scopes, len(r.Grants))
+	}
+
+	if resp, err := cli.DeleteResource(context.TODO(), &api.DeleteResourceReq{Id: resource.Id}); err != nil || resp.NotFound {
+		if resp != nil && resp.NotFound {
+			return fmt.Errorf("Resource %s not found", resource.Id)
+		}
+		return fmt.Errorf("failed to delete resource: %v", err)
+	}
+	log.Printf("Deleted resource %s", resource.Id)
+
+	return nil
+}
+
+// disableAndEnableClient disables a client through its authorization
+// control, which stops new tokens and retires the ones it holds, lists the
+// controls and enables it again; the retired tokens stay retired
+// (docs/agent-identity/lifecycle.md).
+func disableAndEnableClient(cli api.DexClient) error {
+	target := &api.AuthorizationTarget{Scope: "client", ClientId: "billing-service"}
+
+	resp, err := cli.UpdateAuthorizationControl(context.TODO(), &api.UpdateAuthorizationControlReq{
+		Target: target,
+		Action: api.AuthorizationAction_AUTHORIZATION_ACTION_DISABLE,
+		Reason: "example: key compromise",
+	})
+	if err != nil {
+		return fmt.Errorf("failed to disable client: %v", err)
+	}
+	log.Printf("Disabled client %s: disabled=%t, revoked before %d", target.ClientId, resp.Control.Disabled, resp.Control.RevokedBefore)
+
+	listResp, err := cli.ListAuthorizationControls(context.TODO(), &api.ListAuthorizationControlsReq{})
+	if err != nil {
+		return fmt.Errorf("failed to list authorization controls: %v", err)
+	}
+
+	log.Print("Listing Authorization Controls:\n")
+	for _, c := range listResp.Controls {
+		log.Printf("Scope: %s, Client: %s, Disabled: %t, Reason: %s", c.Target.Scope, c.Target.ClientId, c.Disabled, c.Reason)
+	}
+
+	if _, err := cli.UpdateAuthorizationControl(context.TODO(), &api.UpdateAuthorizationControlReq{
+		Target: target,
+		Action: api.AuthorizationAction_AUTHORIZATION_ACTION_ENABLE,
+		Reason: "example: key rotated",
+	}); err != nil {
+		return fmt.Errorf("failed to enable client: %v", err)
+	}
+	log.Printf("Enabled client %s", target.ClientId)
+
+	return nil
+}
+
 func main() {
 	caCrt := flag.String("ca-crt", "", "CA certificate")
 	clientCrt := flag.String("client-crt", "", "Client certificate")
@@ -197,5 +281,13 @@ func main() {
 
 	if err := createAndListClients(client); err != nil {
 		log.Fatalf("testClients failed: %v", err)
+	}
+
+	if err := createAndListResources(client); err != nil {
+		log.Fatalf("testResources failed: %v", err)
+	}
+
+	if err := disableAndEnableClient(client); err != nil {
+		log.Fatalf("testAuthorizationControls failed: %v", err)
 	}
 }

@@ -151,9 +151,15 @@ endif
 
 testall: testrace ## Run all tests for go code.
 
+.PHONY: test-examples
+test-examples: ## Test the examples module (examples/, its own go.mod).
+	@cd examples/ && go test -count=1 ./...
+
 .PHONY: interop
+# The shared-storage backends come from the DEX_* variables of make testall
+# (CONTRIBUTING.md); -p 1 as there, since the packages share the databases.
 interop: ## Run the agent-identity interoperability matrix and write machine-readable results to interop-results.json.
-	@go test -count=1 -json -run '^(TestInterop|TestRAR|TestStepUp|TestMultiInstanceRace|TestAgentIdentityExamples)' ./server/ ./server/replay/ ./cmd/dex/ > interop-results.json; status=$$?; \
+	@go test -count=1 -p 1 -json -run '^(TestInterop|TestRAR|TestStepUp|TestMultiInstanceRace|TestAgentIdentityExamples)' ./server/ ./server/replay/ ./cmd/dex/ > interop-results.json; status=$$?; \
 		go run ./scripts/interop-summary < interop-results.json; exit $$status
 
 .PHONY: lint
@@ -172,11 +178,11 @@ docker-compose.override.yaml:
 .PHONY: up
 up: docker-compose.override.yaml ## Launch the development environment.
 	@ if [ docker-compose.override.yaml -ot docker-compose.override.yaml.dist ]; then diff -u docker-compose.override.yaml docker-compose.override.yaml.dist || (echo "!!! The distributed docker-compose.override.yaml example changed. Please update your file accordingly (or at least touch it). !!!" && false); fi
-	docker-compose up -d
+	docker compose up -d
 
 .PHONY: down
-down: clear ## Destroy the development environment.
-	docker-compose down --volumes --remove-orphans --rmi local
+down: ## Destroy the development environment.
+	docker compose down --volumes --remove-orphans --rmi local
 
 .PHONY: kind-up kind-down kind-tests
 kind-up: ## Create a kind cluster.

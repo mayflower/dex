@@ -1,5 +1,3 @@
-version: "3.8"
-
 services:
     mysql:
         ports:
@@ -9,9 +7,21 @@ services:
         ports:
             - "127.0.0.1:3307:3306"
 
+    mysql-ent:
+        ports:
+            - "127.0.0.1:3308:3306"
+
+    mysql8-ent:
+        ports:
+            - "127.0.0.1:3309:3306"
+
     postgres:
         ports:
             - "127.0.0.1:5432:5432"
+
+    postgres-ent:
+        ports:
+            - "127.0.0.1:5433:5432"
 
     etcd:
         ports:
@@ -21,3 +31,8 @@ services:
         ports:
             - "127.0.0.1:389:389"
             - "127.0.0.1:636:636"
+
+    keystone:
+        ports:
+            - "127.0.0.1:5000:5000"
+            - "127.0.0.1:35357:35357"

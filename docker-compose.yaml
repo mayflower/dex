@@ -1,5 +1,7 @@
-# This docker-compose file provides quick setups for testing different storage backend options.
-version: "3.8"
+# Quick setups for testing the storage backends and connectors (make up).
+# Each service maps to the DEX_* variables the tests read: see "Running the
+# full test matrix" in CONTRIBUTING.md; docker-compose.override.yaml.dist
+# publishes the ports.
 
 services:
     mysql:
@@ -26,7 +28,33 @@ services:
             MYSQL_PASSWORD: mysql
             MYSQL_ROOT_PASSWORD: root
 
+    # A second server of each SQL flavor for the ent storage tests
+    # (DEX_*_ENT_*), apart from the plain SQL storage's, as in CI.
+    mysql-ent:
+        image: mysql:5.7
+        environment:
+            MYSQL_DATABASE: dex
+            MYSQL_USER: mysql
+            MYSQL_PASSWORD: mysql
+            MYSQL_ROOT_PASSWORD: root
+
+    mysql8-ent:
+        image: mysql:8.0
+        command: --default-authentication-plugin=mysql_native_password
+        environment:
+            MYSQL_DATABASE: dex
+            MYSQL_USER: mysql
+            MYSQL_PASSWORD: mysql
+            MYSQL_ROOT_PASSWORD: root
+
     postgres:
+        image: postgres:10.15
+        environment:
+            POSTGRES_DB: dex
+            POSTGRES_USER: postgres
+            POSTGRES_PASSWORD: postgres
+
+    postgres-ent:
         image: postgres:10.15
         environment:
             POSTGRES_DB: dex
@@ -39,8 +67,13 @@ services:
             ETCD_LISTEN_CLIENT_URLS: http://0.0.0.0:2379
             ETCD_ADVERTISE_CLIENT_URLS: http://0.0.0.0:2379
 
-    # For testing the Kubernetes storage backend we suggest https://kind.sigs.k8s.io/:
-    # kind create cluster
+    # For testing the Kubernetes storage backend use a kind cluster
+    # (https://kind.sigs.k8s.io/): make kind-up, then make kind-tests.
+
+    # The keystone connector's tests (DEX_KEYSTONE_*; the admin user is
+    # demo / DEMO_PASS). An amd64 image.
+    keystone:
+        image: openio/openstack-keystone:rocky
 
     ldap:
         image: osixia/openldap:1.4.0

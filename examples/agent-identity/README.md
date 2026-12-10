@@ -83,8 +83,18 @@ fresh `jti`.
 
 2. A user signs in to the assistant for API access (code flow with
    `client_id=assistant-app`, `scope=tasks.read`,
-   `resource=https://tasks.example.com/api`, S256 PKCE). Its access token's
-   `sub` (from introspection) identifies the user.
+   `resource=https://tasks.example.com/api`, S256 PKCE) and approves the
+   Tasks API on the consent page. `skipApprovalScreen` does not skip the
+   consent to an API resource; only consent the user gave before does, and
+   Dex remembers consent only with sessions enabled
+   (`DEX_SESSIONS_ENABLED=true`). Its access token's `sub` (from
+   introspection) identifies the user.
+
+   To let the assistant act on one task instead of all of them, the request
+   carries `authorization_details` instead of a scope, for example
+   `[{"type":"https://tasks.example.com/task","actions":["update"],"identifier":"task-7"}]`
+   ([rar.md](../../docs/agent-identity/rar.md)). The consent page lists the
+   detail, and the token carries it in `authorization_details`.
 
 3. The user's consent to let `report-agent` act for them is recorded as a
    delegation through the gRPC API (`api/v2/api.proto`), for example with
@@ -170,13 +180,17 @@ reports API with the token.
    `oathtool --totp -b <key>`). Dex then refuses with
    `unmet_authentication_requirements`, because a factor enrolled during the
    request proves nothing beyond the password. Step up again and enter a
-   code. The new token has `acr` `urn:example:acr:mfa` and `amr` `pwd`,
-   `otp`, `mfa`, and the export works.
+   code, then approve the detail again: the consent page follows the TOTP
+   whenever a request carries authorization details, which are approved
+   per request and never remembered. The new token has `acr`
+   `urn:example:acr:mfa` and `amr` `pwd`, `otp`, `mfa`, and the export
+   works.
 4. **Freshness.** Wait past `max_age`, or start the app with
    `--demo-api-max-age 1m` to wait less. Refreshing keeps the token's
    `auth_time` (refresh is not an authentication), so the export is
-   challenged again. Stepping up again asks only for TOTP: a second factor
-   during the request is a fresh authentication.
+   challenged again. Stepping up again asks only for TOTP, then for the
+   approval of the detail: a second factor during the request is a fresh
+   authentication.
 5. **DPoP.** Run *Read reports with DPoP*. The token type is `DPoP`, and
    `cnf.jkt` in the access token names the browser's key. The API accepts it
    with a proof of that key. Choose the scheme *Bearer* to call it as

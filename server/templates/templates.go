@@ -370,9 +370,6 @@ type ApprovalDetail struct {
 	Identifier string
 }
 
-// Approval renders the consent screen. scopes are identity scopes, shown with
-// their descriptions; resource, when set, lists the API and its requested
-// permissions.
 // ApprovalClient describes a client that is not registered with Dex but
 // identified by a Client ID Metadata Document: the user decides on its
 // identifier's host and where the result is sent, not on the name the
@@ -395,9 +392,12 @@ type ApprovalClient struct {
 	Version string
 }
 
-// device marks the authorization of a device (RFC 8628): the page tells the
-// user to continue only if they started it themselves on a device in their
-// possession (RFC 8628 §5.4).
+// Approval renders the consent screen. scopes are identity scopes, shown with
+// their descriptions; resource, when set, lists the API and its requested
+// permissions; metadataClient, when set, describes a metadata client, which
+// the page names by its identifier's host. device marks the authorization of
+// a device (RFC 8628): the page tells the user to continue only if they
+// started it themselves on a device in their possession (RFC 8628 §5.4).
 func (t *Templates) Approval(r *http.Request, w http.ResponseWriter, authReqID, username, clientName string, scopes []string, resource *ApprovalResource, metadataClient *ApprovalClient, device bool) error {
 	accesses := []string{}
 	for _, scope := range scopes {

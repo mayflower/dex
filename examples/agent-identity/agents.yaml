@@ -15,6 +15,9 @@ web:
 grpc:
   addr: 127.0.0.1:5577
 
+# Skips the consent page for plain sign-ins only: every request for an API
+# resource is shown for approval, unless the user's remembered consent
+# (with sessions enabled) covers it, and authorization details always are.
 oauth2:
   skipApprovalScreen: true
 
@@ -38,7 +41,8 @@ resources:
     scopes: [tasks.read, tasks.write]
     # A user may let the assistant act on one task instead of all of them
     # (RFC 9396 authorization details, docs/agent-identity/rar.md). Each
-    # such request is shown for approval, even with skipApprovalScreen.
+    # such request is shown for approval; remembered consent does not skip
+    # it.
     authorizationDetailTypes:
       - type: https://tasks.example.com/task
         description: Task

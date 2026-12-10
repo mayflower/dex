@@ -222,8 +222,9 @@ func signIn(t *testing.T, issuer, clientID, secret string, params url.Values) ma
 	require.NoError(t, err)
 	resp.Body.Close()
 	if resp.StatusCode == http.StatusOK && resp.Request.URL.Path == "/dex/approval" {
-		// A request with authorization details is always shown for
-		// approval; the user approves it.
+		// A request for an API resource is shown for approval despite
+		// skipApprovalScreen (the examples remember no consent), and one
+		// with authorization details always is; the user approves it.
 		resp, err = c.PostForm(resp.Request.URL.String(), url.Values{"req": {resp.Request.URL.Query().Get("req")}, "approval": {"approve"}})
 		require.NoError(t, err)
 		resp.Body.Close()

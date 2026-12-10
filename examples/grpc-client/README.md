@@ -1,6 +1,6 @@
 # Running a Dex gRPC client
 
-Using gRPC, a client application can directly call methods on a server application as if it was a local object. The schema for Dex's gRPC API calls is defined in [`api/api.proto`][api-proto]. [`client.go`][client] is an example client program that makes a bunch of API calls to the dex server. For further details on the Dex API refer the [documentation][https://dexidp.io/docs/api/].
+Using gRPC, a client application can directly call methods on a server application as if it was a local object. The schema for Dex's gRPC API calls is defined in [`api/v2/api.proto`][api-proto]. [`client.go`][client] is an example client program that makes a bunch of API calls to the dex server. For further details on the Dex API refer the [documentation][https://dexidp.io/docs/api/].
 
 ## Generating Credentials
 
@@ -53,6 +53,8 @@ Running the gRPC client will cause the following API calls to be made to the ser
 5. CreateClient
 6. ListClients
 7. DeleteClient
+8. CreateResource, ListResources and DeleteResource: a protected API and the client allowed to obtain tokens for it ([resources.md](../../docs/agent-identity/resources.md))
+9. UpdateAuthorizationControl and ListAuthorizationControls: a client is disabled and enabled again ([lifecycle.md](../../docs/agent-identity/lifecycle.md))
 
 ## Cleaning up
 
@@ -61,5 +63,5 @@ Run the following command to destroy all the credentials files that were created
 ```
 ./examples/grpc-client/cert-destroy
 ```
-[api-proto]: ../../api/api.proto
+[api-proto]: ../../api/v2/api.proto
 [client]: client.go

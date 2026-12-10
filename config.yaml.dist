@@ -91,7 +91,7 @@ web:
 #   idTokens: "24h"
 #   idJAGTokens: "5m"
 #   refreshTokens:
-#     disableRotation: false
+#     disableRotation: false # public clients' refresh tokens always rotate
 #     reuseInterval: "3s"
 #     validIfNotUsedFor: "2160h" # 90 days
 #     absoluteLifetime: "3960h" # 165 days
@@ -123,6 +123,9 @@ web:
 #
 #   # By default, Dex will ask for approval to share data with application
 #   # (approval for sharing data from connected IdP to Dex is separate process on IdP)
+#   # Even when skipped, Dex asks for: API resources (unless remembered consent
+#   # covers them), the device flow, metadata clients, authorization details
+#   # and prompt=consent.
 #   skipApprovalScreen: false
 #
 #   # If only one authentication method is enabled, the default behavior is to
@@ -168,6 +171,10 @@ web:
 #     requireNonce: false              # demand server nonces at the token endpoint
 #     nonceLifetime: 5m                # at most 30m
 
+# Agent identity: the blocks below (resources, assertionTrust,
+# authenticationContext, client authorization) are described in
+# docs/agent-identity. Runnable configurations: examples/agent-identity.
+
 # Protected resources (APIs) Dex issues resource-bound access tokens for
 # (RFC 8707 resource indicators, RFC 9068 tokens). Only the listed grants give
 # access; registering a resource grants nothing by itself.
@@ -176,6 +183,13 @@ web:
 #     name: Orders API
 #     scopes: [orders.read, orders.write]
 #     accessTokenLifetime: 5m
+#     # RFC 9396 authorization details: an order detail grants actions on one
+#     # order and narrows orders.write (docs/agent-identity/rar.md).
+#     authorizationDetailTypes:
+#       - type: https://orders.example.com/order
+#         description: Order            # shown on the consent page
+#         scope: orders.write
+#         actions: [read, cancel]
 #     grants:
 #       - clientID: billing-service
 #         grantTypes: [client_credentials]
@@ -202,6 +216,11 @@ web:
 #             scopeMappings:
 #               - source: shop.orders
 #                 target: [orders.read]
+#           # Identity evidence: upstream ID tokens the corp connector
+#           # verifies, issued to the gateway's upstream client.
+#           - connectorID: corp
+#             audiences: [gateway-upstream]
+#             scopes: [orders.read]
 #       # An agent redeems ID-JAGs its users' enterprise IdP issued for Dex
 #       # (JWT bearer grant). The issuer must be trusted for id_jag in
 #       # assertionTrust below (docs/agent-identity/id-jag-acceptance.md).
@@ -214,6 +233,11 @@ web:
 #             # DPoP-bound ID-JAGs (JWT-DPoP grant) need no client credentials
 #             # (docs/agent-identity/id-jag-dpop.md).
 #             # bindingAuthenticatesClient: true
+#           # One source per tenant of a tenant-scoped issuer (see the
+#           # tenants.example.com entry in assertionTrust below).
+#           - issuer: https://tenants.example.com
+#             tenant: acme
+#             scopes: [orders.read]
 #     # Agents of a trusted workload platform redeem workload authorization
 #     # grants (WAG) without an OAuth client. The issuer must be trusted for
 #     # wag in assertionTrust below (docs/agent-identity/wag.md).
@@ -226,6 +250,15 @@ web:
 #         #     values: [wrkspc_01]
 #         scopes: [orders.read]
 #         defaultScopes: [orders.read]
+#   # An API that accepts only DPoP-bound tokens (docs/agent-identity/dpop.md).
+#   - id: https://payments.example.com/api
+#     name: Payments API
+#     scopes: [payments.read]
+#     requireDPoP: true
+#     grants:
+#       - clientID: payments-agent
+#         grantTypes: [client_credentials]
+#         scopes: [payments.read]
 
 # Issuers whose signed assertions Dex verifies (docs/agent-identity/assertion-trust.md).
 # Trust alone grants nothing: resources name the clients and scopes an
@@ -245,6 +278,36 @@ web:
 #       algorithms: [ES256]
 #       jwksURI: https://agents.example.com/jwks
 #       maxLifetime: 1m
+#     # A multi-tenant IdP: one entry per tenant, verified on its tenant claim
+#     # (docs/agent-identity/id-jag-acceptance.md). The identity binding maps
+#     # the asserted subject to a user of the acme-sso connector, so ID-JAGs
+#     # act for the same user as that connector's logins. A connector may be
+#     # bound by only one issuer and tenant.
+#     - issuer: https://tenants.example.com
+#       profiles: [id_jag]
+#       principalKinds: [human]
+#       algorithms: [ES256]
+#       jwksURI: https://tenants.example.com/jwks
+#       tenant: {claim: tenant, value: acme}
+#       identityBinding:
+#         mode: connector
+#         connectorID: acme-sso
+#         subjectClaim: sub
+
+# The authentication context classes (acr) Dex can vouch for, and what
+# establishes them, for RFC 9470 step-up (docs/agent-identity/step-up.md).
+# authenticationContext:
+#   acrValues: [urn:example:acr:pwd, urn:example:acr:mfa]
+#   connectors:
+#     # A password connector: Dex checks the credentials itself.
+#     - connectorID: local
+#       evidence: credentials
+#       acr: urn:example:acr:pwd
+#       amr: [pwd]
+#   # Dex's own MFA in the request; needs mfa.authenticators.
+#   # mfa:
+#   #   acr: urn:example:acr:mfa
+#   #   chain: [totp]
 
 # Static clients registered in Dex by default.
 #
@@ -258,16 +321,21 @@ web:
 #
 #   # A resource server allowed to introspect example-app's access tokens.
 #   # Introspection callers must authenticate and hold this permission.
+#   # (docs/agent-identity/introspection.md)
 #   - id: orders-api
+#     name: 'Orders API'
 #     secret: b3JkZXJzLWFwaS1zZWNyZXQ
 #     authorization:
 #       introspection:
 #         enabled: true
 #         accessTokenClients: [example-app]
+#         # Only if it really needs to inspect refresh tokens:
+#         refreshTokenClients: [example-app]
 #
 #   # A resource server for a resource-bound API (see resources below). It sees
 #   # only tokens issued for the resources it lists.
 #   - id: orders-gateway
+#     name: 'Orders Gateway'
 #     secret: b3JkZXJzLWdhdGV3YXktc2VjcmV0
 #     authorization:
 #       introspection:
@@ -282,6 +350,27 @@ web:
 #       methods: [private_key_jwt]
 #       jwksURI: https://billing.example.com/.well-known/jwks.json
 #       signingAlgs: [ES256]
+#
+#   # The same with inline public keys (docs/agent-identity/client-authentication.md).
+#   - id: reporting-service
+#     name: 'Reporting'
+#     authentication:
+#       methods: [private_key_jwt]
+#       jwks:
+#         keys:
+#           - kty: EC
+#             crv: P-256
+#             kid: reporting-2026-01
+#             x: f83OJ3D2xF1Bg8vub9tLe1gHMzV76e8Tus9uPHvRVEU
+#             "y": x_FEzRu9m36HLN_tue659LNpXW6pCyStikYjKIWI5a0 # quoted: YAML reads a bare y as true
+#
+#   # A client that obtains only DPoP-bound tokens (docs/agent-identity/dpop.md).
+#   - id: payments-agent
+#     name: 'Payments Agent'
+#     secret: cGF5bWVudHMtYWdlbnQtc2VjcmV0
+#     authorization:
+#       dpop:
+#         required: true
 #
 #   # Example using environment variables
 #   # These fields are mutually exclusive with id and secret respectively.
@@ -331,12 +420,19 @@ web:
 #     name: 'Wiki Application'
 #     authorization:
 #       idJAG:
+#         # Also accept the client's own refresh tokens as subject tokens.
+#         refreshTokenSubjects: true
 #         targets:
 #           - audience: "https://chat.example/"
 #             # The client's ID there, when it differs from "wiki-app".
 #             clientID: "f53f191f9311af35"
+#             # Its tenant at a multi-tenant authorization server (aud_tenant).
+#             audienceTenant: acme
 #             resources: ["https://chat.example/api"]
 #             scopes: ["chat.read"]
+#             # Identity claims beyond sub and a verified email (name,
+#             # preferred_username, groups).
+#             claims: [name, groups]
 #             # The target redeems DPoP-bound ID-JAGs: a request with a DPoP
 #             # proof gets one bound to its key (docs/agent-identity/id-jag-dpop.md).
 #             # dpop: true
