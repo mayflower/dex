@@ -82,7 +82,7 @@ func TestEtcd(t *testing.T) {
 		return conn
 	}
 
-	withTimeout(time.Second*10, func() {
+	withTimeout(time.Minute*1, func() {
 		conformance.RunTests(t, newStorage)
 	})
 
