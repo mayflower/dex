@@ -544,7 +544,13 @@ func TestInteropAuthorizationControlAcrossReplicas(t *testing.T) {
 				}
 			}()
 
-			time.Sleep(100 * time.Millisecond)
+			// Disable only once both kinds of issuance are under way: a fixed
+			// pause is too short on a loaded machine.
+			require.Eventually(t, func() bool {
+				mu.Lock()
+				defer mu.Unlock()
+				return len(ccTokens) > 0 && len(refreshes) > 0
+			}, 30*time.Second, 10*time.Millisecond, "issuance runs before the disablement")
 			lc := &lifecycle.Checker{Storage: r.storage}
 			_, err = lc.Apply(ctx, storage.AuthorizationTarget{Scope: storage.ControlPrincipal, ConnectorID: lifecycle.ClientConnector, Subject: svcID}, lifecycle.Disable, "")
 			require.NoError(t, err)
