@@ -4,6 +4,23 @@ Operator and developer documentation for extending Dex into an agent identity
 and authorization server. The plan and its work packages are tracked in
 [mayflower/dex#1](https://github.com/mayflower/dex/issues/1).
 
+## Start here
+
+- [getting-started.md](getting-started.md): protect an MCP server or API
+  with Dex, end to end.
+- [upgrading.md](upgrading.md): replacing upstream Dex or an earlier build of
+  this fork. Behavior changes, storage migrations, rollout and rollback.
+
+## Operating
+
+- [security.md](security.md): what each trust setting grants, and which
+  limits depend on the deployment.
+- [troubleshooting.md](troubleshooting.md): error codes and log reasons, their
+  causes and fixes.
+- [templates.md](templates.md): new template fields for custom themes.
+
+## Features
+
 | Topic | Issue | Document |
 | --- | --- | --- |
 | Shared client authentication | [#18](https://github.com/mayflower/dex/issues/18) | [client-authentication.md](client-authentication.md) |
@@ -30,6 +47,7 @@ and authorization server. The plan and its work packages are tracked in
 | User-to-agent delegation with verified actors across exchanges | [#12](https://github.com/mayflower/dex/issues/12) | [delegation.md](delegation.md) |
 | Rich Authorization Requests (RFC 9396) for object/action permissions | [#16](https://github.com/mayflower/dex/issues/16) | [rar.md](rar.md) |
 | Step-up authentication: verified freshness and assurance (RFC 9470) | [#17](https://github.com/mayflower/dex/issues/17) | [step-up.md](step-up.md) |
+| Standards conformance audit: behavior changes | [#26](https://github.com/mayflower/dex/issues/26) | [upgrading.md](upgrading.md#behavior-changes) |
 
 ## Status and limitations
 
@@ -46,48 +64,17 @@ they need credentials this repository does not have.
 [interop.md](interop.md#live-vendor-integrations) says how to run them. Until
 one is recorded, provider behavior counts as covered by fixtures only.
 
-Protecting the introspection endpoint is an intentional compatibility
-change. See the [upgrade steps](introspection.md#upgrade-steps).
-
-A standards audit against the pinned texts
-([#26](https://github.com/mayflower/dex/issues/26)) also changed behavior
-Dex inherited from upstream, to conform: `id_token_hint` is enforced on
-every request, `prompt=none` never shows a page, a denied consent redirects
-`access_denied` to the client, repeated or empty request parameters follow
-RFC 6749 §3.1, `invalid_client` after Basic is `401` with a challenge, the
-password grant answers wrong credentials with `invalid_grant`, the identity
-token exchange returns RFC 8693 error codes and `token_type: N_A` for ID
-tokens, authorization codes live 10 minutes, a replayed code revokes the
-refresh token issued from it, and public clients' refresh tokens always
-rotate. `reuseInterval` defaults to `3s`. A `resource` parameter (RFC 8707),
-which upstream ignored, is now honored or refused: a value that is not a
-configured resource is `invalid_target` at `/auth` and the token endpoint,
-also when no resources are configured, rather than an ordinary token the
-client would take for one bound to that resource ([resources.md](resources.md)).
-Clients that always send `resource`, such as MCP clients, need their resource
-configured. Each document states the details.
-
-**Upgrading from upstream Dex or an earlier version of this fork.** Every
-new field is optional and has a migration (SQL, ent) or is optional JSON
-(etcd, Kubernetes), so existing clients, tokens and sessions keep working.
-On **etcd and Kubernetes**, do not run old and new replicas side by side:
-those backends store whole objects, and an old replica that updates one
-writes it back without the fields it does not know. A refresh token rotated
-by an old replica loses its DPoP binding, resource, authorization details and
-authentication context; a client updated by one loses `authorization` and
-`authentication`. Stop the old replicas before the new ones start (for
-example the Kubernetes `Recreate` strategy), and do not roll back once
-the new fields are in use. The SQL and ent backends update only the columns
-an old replica knows, so a rolling upgrade keeps the new fields there.
-
-Dex signs every ID token with its signer's single key and algorithm. With an
-ES256 signer (`signer.config.algorithm: ES256`, or a Vault EC key), RS256 is
-missing from `id_token_signing_alg_values_supported`, which OIDC Discovery
-1.0 §3 requires, and relying parties that verify only RS256 cannot verify
-Dex's ID tokens. Signing with RS256 alongside would need a second signing key
-in every key storage backend and in Vault, so Dex instead logs a warning at
-startup. Keep the default RS256 signer unless all relying parties accept
-ES256.
+Upgrading from upstream Dex changes behavior without any configuration:
+introspection requires an authorized caller, a `resource` parameter is
+honored or refused with `invalid_target`, `skipApprovalScreen` no longer
+skips the consent to an API resource, refresh tokens of public clients always
+rotate and reuse ends the grant, and a standards audit
+([#26](https://github.com/mayflower/dex/issues/26)) made inherited upstream
+behavior conform. On etcd and Kubernetes, old and new replicas must not run
+together. [upgrading.md](upgrading.md) lists every change, the storage
+migrations and a checklist. With an ES256 signer, RS256 is missing from
+discovery; keep the default RS256 signer unless all relying parties accept
+ES256 ([upgrading.md](upgrading.md#id-token-signing-algorithm)).
 
 ## Upstream contribution status
 
@@ -105,11 +92,11 @@ planned. Upstream acceptance is not assumed.
 | Shared client authentication, `private_key_jwt` (#18, #6) | candidate, not yet proposed | standard (RFC 6749, RFC 7523/10070), no deployment policy |
 | Protected introspection (#19) | candidate, not yet proposed | RFC 7662 §2.1; upstream likely needs a transition release ([note](introspection.md#upstream-contribution-note)) |
 | Replay storage (#5) | candidate, not yet proposed | generic primitive used by several standards |
-| Resource registry, RFC 9068 tokens, resource-bound code/refresh/device/exchange (#20, #2, #3, #22, #23) | candidate, not yet proposed (DEP) | standard mechanics (RFC 8707, RFC 9068, RFC 8693); significant feature, needs a DEP |
+| Resource registry, RFC 9068 tokens, resource-bound code/refresh/device/exchange (#20, #2, #3, #22, #23) | candidate, not yet proposed (DEP) | standard mechanics (RFC 8707, RFC 9068, RFC 8693); significant feature, needs a DEP; draft: [resource-registry-2026-12-10.md](../enhancements/resource-registry-2026-12-10.md) |
 | DPoP (#13) | candidate, not yet proposed | RFC 9449 |
-| Client ID Metadata Documents (#7, #21) | candidate, not yet proposed | draft-03; needs a DEP while the draft moves |
+| Client ID Metadata Documents (#7, #21) | candidate, not yet proposed (DEP) | draft-03; needs a DEP while the draft moves; draft: [cimd-2026-12-10.md](../enhancements/cimd-2026-12-10.md) |
 | ID-JAG issuance extensions and redemption, JWT-DPoP (#9, #10, #24) | candidate, not yet proposed | extends the merged upstream issuer; drafts (ID-JAG -06, JWT-DPoP -02) |
-| WAG redemption, generic part (#11): clientless JWT bearer redemption of typed workload assertions, workload grants on resources, single-use replay and lifecycle checks | candidate, not yet proposed (DEP) | see [wag.md](wag.md#upstream-proposal) |
+| WAG redemption, generic part (#11): clientless JWT bearer redemption of typed workload assertions, workload grants on resources, single-use replay and lifecycle checks | candidate, not yet proposed (DEP) | see [wag.md](wag.md#upstream-proposal); draft: [workload-authorization-grant-2026-12-10.md](../enhancements/workload-authorization-grant-2026-12-10.md) |
 | WAG provider profile (#11) | retained locally for now | pinned draft-02 revision with vendor-beta behavior |
 | Assertion trust, lifecycle controls, audit (#4, #8, #14) | candidate, not yet proposed | general facilities; issuer/tenant registrations stay deployment configuration |
 | Generic RFC 8693 actor processing (#12): verified actor token, nested `act`, bounded chains | candidate, not yet proposed | see [delegation.md](delegation.md#upstream-direction) |
