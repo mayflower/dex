@@ -22,7 +22,16 @@ Tracking: [mayflower/dex#1](https://github.com/mayflower/dex/issues/1) · Implem
    `authorization.introspection.enabled: true`. Otherwise Dex returns
    `403 unauthorized_client`. Authentication alone never grants access.
 3. **Token inspection.** Signature, expiry, refresh-token lookup and session
-   checks are unchanged.
+   checks are unchanged. A refresh token is active only if the refresh grant
+   would accept it:
+   - The user's offline session must still reference it. A token replaced by
+     a later authorization for the same client is inactive.
+   - If its client ends refresh tokens with the browser session
+     (`refreshTokenLifetime: session`), the session it was issued under must
+     still be alive.
+
+   A storage failure in any of these checks is `500 server_error`, never
+   `active: false`.
 4. **Token visibility.** The token's originating client must be listed for the
    token's class:
    - access tokens: `accessTokenClients`
@@ -36,7 +45,8 @@ Tracking: [mayflower/dex#1](https://github.com/mayflower/dex/issues/1) · Implem
      tokens. The response adds `resource` and `scope`.
 
    DPoP-bound tokens ([dpop.md](dpop.md#introspection)) add
-   `cnf: {"jkt": "…"}`, and bound access tokens report `token_type: DPoP`.
+   `cnf: {"jkt": "…"}` and report `token_type: DPoP`, access and refresh
+   tokens alike.
 
    Workload tokens ([wag.md](wag.md)) have no `client_id` and add
    `assertion`. Delegated tokens ([delegation.md](delegation.md)) add `act`

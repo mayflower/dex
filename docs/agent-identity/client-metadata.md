@@ -110,7 +110,11 @@ binding (`invalid_grant` otherwise):
 
 The field is stored by every backend and survives refresh rotation. A
 refresh token is issued only to a client whose resolved grants include
-`refresh_token`, even when it asks for `offline_access`.
+`refresh_token`, even when it asks for `offline_access`. A public metadata
+client's refresh token rotates on every refresh, even when
+`expiry.refreshTokens.disableRotation` is set, as the MCP authorization
+specification requires. Presenting a replaced refresh token again revokes
+the grant ([resources.md](resources.md#rotation-and-reuse)).
 
 ### Consent
 

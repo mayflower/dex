@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/oauth2"
 
@@ -242,7 +243,7 @@ func TestInteropResourceRefresh(t *testing.T) {
 		r = postRefresh(t, e.client, e.issuer, "other-app", "other-secret", legacy.RefreshToken, url.Values{"resource": {crmResource}, "scope": {"openid crm.read"}})
 		require.Equal(t, "invalid_target", r.str("error"))
 		r = postRefresh(t, e.client, e.issuer, "other-app", "other-secret", legacy.RefreshToken, url.Values{"scope": {"openid crm.read"}})
-		require.Equal(t, "invalid_request", r.str("error"), "unchanged OIDC behavior: scope not originally granted")
+		require.Equal(t, "invalid_scope", r.str("error"), "RFC 6749 §5.2: a scope not originally granted")
 		// The OIDC refresh is unchanged and yields no API token.
 		r = postRefresh(t, e.client, e.issuer, "other-app", "other-secret", legacy.RefreshToken, nil)
 		require.Equal(t, http.StatusOK, r.status, r.body)
@@ -331,8 +332,10 @@ func TestInteropResourceRefreshAcrossReplicas(t *testing.T) {
 			}
 
 			// Concurrent refreshes of one token on both replicas: whoever
-			// wins, no response exceeds the ceiling, and the token is not
-			// usable afterwards beyond what rotation allows.
+			// wins, no response exceeds the ceiling. Without a reuse
+			// interval a loser presented a token rotation replaced, which
+			// RFC 9700 §4.14.2 answers with invalid_grant and the
+			// revocation of the grant, never with a server error.
 			var (
 				wg   sync.WaitGroup
 				mu   sync.Mutex
@@ -350,12 +353,15 @@ func TestInteropResourceRefreshAcrossReplicas(t *testing.T) {
 					if res.status == http.StatusOK {
 						oks = append(oks, res)
 					} else {
+						assert.Equal(t, "invalid_grant", res.str("error"), res.body)
 						errs++
 					}
 				}(i)
 			}
 			wg.Wait()
-			require.NotEmpty(t, oks, "at least one refresh succeeds")
+			// A detected reuse can also refuse the request that rotated
+			// first: its new token belongs to the revoked grant.
+			require.Equal(t, 6, len(oks)+errs)
 			for _, res := range oks {
 				claims, err := r.validator.Validate(t.Context(), res.str("access_token"), r.resource)
 				require.NoError(t, err)
@@ -363,6 +369,10 @@ func TestInteropResourceRefreshAcrossReplicas(t *testing.T) {
 			}
 			stored, err := r.storage.GetOfflineSessions(t.Context(), mockUserID, r.connID)
 			require.NoError(t, err)
+			if errs > 0 {
+				require.NotContains(t, stored.Refresh, r.clientID, "a detected reuse revokes the grant")
+				return
+			}
 			rt, err := r.storage.GetRefresh(t.Context(), stored.Refresh[r.clientID].ID)
 			require.NoError(t, err)
 			require.Equal(t, r.resource, rt.Resource, "rotation keeps the resource")

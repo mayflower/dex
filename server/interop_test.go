@@ -163,11 +163,7 @@ func TestInteropAuthorizationCode(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, idToken.Subject, userInfo.Subject)
 
-			// A redeemed code cannot be redeemed again.
-			_, err = conf.Exchange(e.ctx, code, oauth2.VerifierOption(verifier))
-			require.Equal(t, "invalid_grant", retrieveErrorCode(t, err))
-
-			// Refresh rotates the refresh token; the previous one is rejected.
+			// Refresh rotates the refresh token.
 			require.NotEmpty(t, tok.RefreshToken)
 			expired := *tok
 			expired.Expiry = time.Now().Add(-time.Minute)
@@ -175,9 +171,14 @@ func TestInteropAuthorizationCode(t *testing.T) {
 			require.NoError(t, err)
 			require.NotEqual(t, tok.AccessToken, refreshed.AccessToken)
 			require.NotEqual(t, tok.RefreshToken, refreshed.RefreshToken)
-			_, err = conf.TokenSource(e.ctx, &oauth2.Token{RefreshToken: tok.RefreshToken, Expiry: expired.Expiry}).Token()
-			require.Error(t, err, "a rotated refresh token must not be accepted again")
-			require.NotEmpty(t, retrieveErrorCode(t, err))
+
+			// A redeemed code cannot be redeemed again, and the replay
+			// revokes the refresh token issued from it (RFC 6749 §4.1.2),
+			// also after it rotated.
+			_, err = conf.Exchange(e.ctx, code, oauth2.VerifierOption(verifier))
+			require.Equal(t, "invalid_grant", retrieveErrorCode(t, err))
+			_, err = conf.TokenSource(e.ctx, &oauth2.Token{RefreshToken: refreshed.RefreshToken, Expiry: expired.Expiry}).Token()
+			require.Equal(t, "invalid_grant", retrieveErrorCode(t, err), "the code replay revoked the grant")
 		})
 	}
 }

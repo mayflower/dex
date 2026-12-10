@@ -56,6 +56,25 @@ func NewIssuer(storage storage.Storage, sig signer.Signer, issuerURL url.URL, id
 // decision, so the caller passes it in. This is the single mint every standard
 // OAuth2 grant uses.
 func (i *Issuer) Issue(ctx context.Context, auth Authorization, code string, withRefresh bool) (TokenSet, error) {
+	ts, err := i.Sign(ctx, auth, code)
+	if err != nil {
+		return TokenSet{}, err
+	}
+
+	if withRefresh {
+		ts.RefreshToken, err = i.Refresh.Create(ctx, auth)
+		if err != nil {
+			return TokenSet{}, fmt.Errorf("create refresh token: %w", err)
+		}
+	}
+	return ts, nil
+}
+
+// Sign mints the signed part of the standard token set: the access token and,
+// when the openid scope was requested, the ID token. It has no side effects,
+// so a grant that consumes a single-use input can sign before it commits and
+// persist the refresh token after.
+func (i *Issuer) Sign(ctx context.Context, auth Authorization, code string) (TokenSet, error) {
 	accessToken, expiry, err := i.SignAccessToken(ctx, auth)
 	if err != nil {
 		return TokenSet{}, fmt.Errorf("create access token: %w", err)
@@ -69,14 +88,13 @@ func (i *Issuer) Issue(ctx context.Context, auth Authorization, code string, wit
 			return TokenSet{}, fmt.Errorf("create id token: %w", err)
 		}
 	}
-
-	if withRefresh {
-		ts.RefreshToken, err = i.Refresh.Create(ctx, auth)
-		if err != nil {
-			return TokenSet{}, fmt.Errorf("create refresh token: %w", err)
-		}
-	}
 	return ts, nil
+}
+
+// Response renders a token set as an OAuth2 token response at the issuer's
+// current time.
+func (i *Issuer) Response(ts TokenSet) Response {
+	return ts.Response(i.now())
 }
 
 // IssueResponse mints the standard token set with Issue and renders it as an

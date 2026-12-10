@@ -240,14 +240,40 @@ func (cli *client) getResource(apiVersion, namespace, resource, name string, v i
 	return cli.getURL(u, v)
 }
 
-func (cli *client) listN(resource string, v interface{}, n int) error { //nolint:unparam // In practice, n is the gcResultLimit constant.
+func (cli *client) listN(resource string, v interface{}, n int) error {
+	return cli.listPage(resource, v, n, "")
+}
+
+// listPage lists up to n objects of resource, starting at the page the
+// continue token cont names (the first page when empty).
+func (cli *client) listPage(resource string, v interface{}, n int, cont string) error {
 	params := url.Values{}
 	params.Add("limit", fmt.Sprintf("%d", n))
+	if cont != "" {
+		params.Add("continue", cont)
+	}
 	u, err := cli.urlForWithParams(cli.apiVersion, cli.namespace, resource, "", params)
 	if err != nil {
 		return err
 	}
 	return cli.getURL(u, v)
+}
+
+// listAllPages lists every object of resource, gcResultLimit at a time,
+// following the API server's continue tokens, and calls each with every page.
+// cont returns a page's continue token.
+func listAllPages[L any](cli *client, resource string, cont func(*L) string, each func(*L)) error {
+	token := ""
+	for {
+		var page L
+		if err := cli.listPage(resource, &page, gcResultLimit, token); err != nil {
+			return err
+		}
+		each(&page)
+		if token = cont(&page); token == "" {
+			return nil
+		}
+	}
 }
 
 func (cli *client) list(resource string, v interface{}) error {

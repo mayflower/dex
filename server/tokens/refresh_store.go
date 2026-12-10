@@ -2,9 +2,12 @@ package tokens
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/base32"
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
 	"github.com/dexidp/dex/connector"
@@ -27,11 +30,17 @@ func NewRefreshStore(storage storage.Storage, now func() time.Time, logger *slog
 }
 
 // Create issues a new refresh token for the authorization and records it in the
-// user's offline session. On any offline-session failure the refresh token is
-// rolled back so no orphaned token is left behind.
+// user's offline session, replacing the client's previous refresh token. On any
+// offline-session failure the new token is rolled back and the previous one
+// stays usable, so no orphaned token is left behind and a failed issuance never
+// costs the client the token it has.
 func (rt *RefreshStore) Create(ctx context.Context, auth Authorization) (string, error) {
+	id := auth.RefreshID
+	if id == "" {
+		id = storage.NewID()
+	}
 	refresh := storage.RefreshToken{
-		ID:            storage.NewID(),
+		ID:            id,
 		Token:         storage.NewID(),
 		ClientID:      auth.Client.ID,
 		ConnectorID:   auth.ConnectorID,
@@ -60,14 +69,6 @@ func (rt *RefreshStore) Create(ctx context.Context, auth Authorization) (string,
 		return "", fmt.Errorf("create refresh token: %w", err)
 	}
 
-	// Roll back the just-created refresh token if wiring it into the offline
-	// session fails, so we never leave an orphaned token.
-	rollback := func() {
-		if err := rt.storage.DeleteRefresh(ctx, refresh.ID); err != nil && err != storage.ErrNotFound {
-			rt.logger.ErrorContext(ctx, "failed to roll back refresh token", "err", err)
-		}
-	}
-
 	tokenRef := storage.RefreshTokenRef{
 		ID:        refresh.ID,
 		ClientID:  refresh.ClientID,
@@ -76,45 +77,113 @@ func (rt *RefreshStore) Create(ctx context.Context, auth Authorization) (string,
 		SessionID: auth.SessionID,
 		Resource:  auth.Resource,
 	}
-
-	session, err := rt.storage.GetOfflineSessions(ctx, refresh.Claims.UserID, refresh.ConnectorID)
-	switch {
-	case err != nil && err != storage.ErrNotFound:
-		rollback()
-		return "", fmt.Errorf("get offline session: %w", err)
-	case err != nil: // ErrNotFound: create a fresh offline session.
-		offlineSessions := storage.OfflineSessions{
-			UserID:        refresh.Claims.UserID,
-			ConnID:        refresh.ConnectorID,
-			Refresh:       map[string]*storage.RefreshTokenRef{tokenRef.ClientID: &tokenRef},
-			ConnectorData: auth.ConnectorData,
+	if err := rt.link(ctx, refresh.Claims.UserID, refresh.ConnectorID, tokenRef, auth.ConnectorData); err != nil {
+		// Roll back the just-created refresh token so we never leave an
+		// orphaned token. The previous token is untouched.
+		if err := rt.storage.DeleteRefresh(ctx, refresh.ID); err != nil && !errors.Is(err, storage.ErrNotFound) {
+			rt.logger.ErrorContext(ctx, "failed to roll back refresh token", "err", err)
 		}
-		if err := rt.storage.CreateOfflineSessions(ctx, offlineSessions); err != nil {
-			rollback()
-			return "", fmt.Errorf("create offline session: %w", err)
-		}
-	default:
-		// Replace any existing refresh token for this client.
-		if oldRef, ok := session.Refresh[tokenRef.ClientID]; ok {
-			if err := rt.storage.DeleteRefresh(ctx, oldRef.ID); err != nil && err != storage.ErrNotFound {
-				rollback()
-				return "", fmt.Errorf("delete previous refresh token: %w", err)
-			}
-		}
-		if err := rt.storage.UpdateOfflineSessions(ctx, session.UserID, session.ConnID, func(old storage.OfflineSessions) (storage.OfflineSessions, error) {
-			old.Refresh[tokenRef.ClientID] = &tokenRef
-			if len(auth.ConnectorData) > 0 {
-				old.ConnectorData = auth.ConnectorData
-			}
-			return old, nil
-		}); err != nil {
-			rollback()
-			return "", fmt.Errorf("update offline session: %w", err)
-		}
+		return "", err
 	}
 
 	return rawToken, nil
 }
+
+// link records ref as the client's refresh token on the user's offline session,
+// creating the session if there is none, and then deletes the token ref
+// replaced.
+//
+// The replaced token is read inside the session update, from the live state:
+// of two concurrent issuances for one client, the later update replaces, and
+// deletes, the earlier one's token, so no token is left stored without a
+// reference. Deleting only after the update means a failed update leaves the
+// previous token working. Two concurrent first issuances for the user race to
+// create the session; the loser updates the winner's.
+func (rt *RefreshStore) link(ctx context.Context, userID, connID string, ref storage.RefreshTokenRef, connectorData []byte) error {
+	var replaced string
+	update := func(old storage.OfflineSessions) (storage.OfflineSessions, error) {
+		// Reset per execution: a backend may retry the updater on conflict.
+		replaced = ""
+		if old.Refresh == nil {
+			old.Refresh = map[string]*storage.RefreshTokenRef{}
+		}
+		if prev := old.Refresh[ref.ClientID]; prev != nil && prev.ID != ref.ID {
+			replaced = prev.ID
+		}
+		r := ref
+		old.Refresh[ref.ClientID] = &r
+		if len(connectorData) > 0 {
+			old.ConnectorData = connectorData
+		}
+		return old, nil
+	}
+
+	err := rt.storage.UpdateOfflineSessions(ctx, userID, connID, update)
+	if errors.Is(err, storage.ErrNotFound) {
+		r := ref
+		err = rt.storage.CreateOfflineSessions(ctx, storage.OfflineSessions{
+			UserID:        userID,
+			ConnID:        connID,
+			Refresh:       map[string]*storage.RefreshTokenRef{ref.ClientID: &r},
+			ConnectorData: connectorData,
+		})
+		if errors.Is(err, storage.ErrAlreadyExists) {
+			// A concurrent issuance created the session first.
+			err = rt.storage.UpdateOfflineSessions(ctx, userID, connID, update)
+		}
+	}
+	if err != nil {
+		return fmt.Errorf("update offline session: %w", err)
+	}
+
+	if replaced != "" {
+		if err := rt.storage.DeleteRefresh(ctx, replaced); err != nil && !errors.Is(err, storage.ErrNotFound) {
+			// No longer referenced, so it is refused, and deleted, at its
+			// next use.
+			rt.logger.ErrorContext(ctx, "failed to delete replaced refresh token", "token_id", replaced, "err", err)
+		}
+	}
+	return nil
+}
+
+// RevokeToken deletes the refresh token with the given ID and removes the
+// offline session's reference to it. The ID is stable across rotation, so this
+// retires the grant, whichever of its secrets is current. It is how the server
+// answers a detected reuse of a replaced refresh token or a replayed
+// authorization code (RFC 9700 §4.14.2, RFC 6749 §4.1.2). The work is done in
+// storage, so it takes effect on every replica. It returns the token it revoked,
+// or storage.ErrNotFound if there was none.
+func (rt *RefreshStore) RevokeToken(ctx context.Context, id string) (storage.RefreshToken, error) {
+	refresh, err := rt.storage.GetRefresh(ctx, id)
+	if err != nil {
+		return storage.RefreshToken{}, err
+	}
+	if err := rt.storage.DeleteRefresh(ctx, id); err != nil {
+		return refresh, err
+	}
+	err = rt.storage.UpdateOfflineSessions(ctx, refresh.Claims.UserID, refresh.ConnectorID, func(old storage.OfflineSessions) (storage.OfflineSessions, error) {
+		if ref := old.Refresh[refresh.ClientID]; ref != nil && ref.ID == id {
+			delete(old.Refresh, refresh.ClientID)
+		}
+		return old, nil
+	})
+	if err != nil && !errors.Is(err, storage.ErrNotFound) {
+		return refresh, fmt.Errorf("update offline session: %w", err)
+	}
+	return refresh, nil
+}
+
+// RefreshIDForCode is the ID of the refresh token issued from the authorization
+// code with the given value. Deriving it from the code lets a replay of the code
+// find, and revoke, that token (RFC 6749 §4.1.2) without storing anything more.
+// The derivation is one-way, so the ID, which is not secret, reveals nothing
+// about the code. It has the shape of storage.NewID.
+func RefreshIDForCode(code string) string {
+	sum := sha256.Sum256([]byte("dex refresh token for authorization code\x00" + code))
+	return string(sum[0]%26+'a') + strings.TrimRight(idEncoding.EncodeToString(sum[1:16]), "=")
+}
+
+var idEncoding = base32.NewEncoding("abcdefghijklmnopqrstuvwxyz234567")
 
 // IdentityFromClaims projects stored claims into a connector identity. The
 // refresh flow intentionally leaves UserID untouched by later updates.
@@ -203,7 +272,7 @@ func (rt *RefreshStore) RotateBound(ctx context.Context, storageToken *storage.R
 
 		case rotationEnabled && reusingAllowed:
 			if old.Token != requestToken.Token && old.ObsoleteToken != requestToken.Token {
-				return old, errors.New("refresh token claimed twice")
+				return old, ErrRefreshTokenReused
 			}
 
 			// Return the previously generated token for requests carrying an obsolete one.
@@ -218,7 +287,8 @@ func (rt *RefreshStore) RotateBound(ctx context.Context, storageToken *storage.R
 
 		case rotationEnabled && !reusingAllowed:
 			if old.Token != requestToken.Token {
-				return old, errors.New("refresh token claimed twice")
+				// Rotated by a concurrent request since the lookup.
+				return old, ErrRefreshTokenReused
 			}
 		}
 
@@ -255,7 +325,7 @@ func (rt *RefreshStore) RotateBound(ctx context.Context, storageToken *storage.R
 		// Finalize: write the refreshed claims.
 		finalize := func(old storage.RefreshToken) (storage.RefreshToken, error) {
 			if old.Token != newToken.Token {
-				return old, errors.New("refresh token claimed twice")
+				return old, ErrRefreshTokenInvalid
 			}
 
 			// Refresh the stored claims. UserID intentionally left untouched.
@@ -277,6 +347,16 @@ func (rt *RefreshStore) RotateBound(ctx context.Context, storageToken *storage.R
 	}
 
 	if err := rt.updateOfflineSession(ctx, storageToken, ident, lastUsed); err != nil {
+		if errors.Is(err, errRefreshUnreferenced) {
+			// Replaced by a later issuance to the same client (a new login
+			// that raced this token's own): it can never be refreshed again,
+			// so it goes now instead of failing every later attempt.
+			rt.logger.InfoContext(ctx, "refresh token no longer referenced by its offline session, deleting it", "token_id", storageToken.ID)
+			if err := rt.storage.DeleteRefresh(ctx, storageToken.ID); err != nil && !errors.Is(err, storage.ErrNotFound) {
+				rt.logger.ErrorContext(ctx, "failed to delete unreferenced refresh token", "err", err)
+			}
+			return "", ident, err
+		}
 		if mint {
 			rt.undoClaim(ctx, storageToken.ID, strategy.RotationEnabled(), bound, newToken.Token, prevObsolete, lastUsed, claimedFrom)
 		}
@@ -315,13 +395,19 @@ func (rt *RefreshStore) undoClaim(ctx context.Context, id string, rotate, unbind
 	}
 }
 
+// errRefreshUnreferenced rejects a refresh token the offline session no longer
+// points to: a later issuance to the same client replaced it. It wraps
+// ErrRefreshTokenInvalid, so the grant answers invalid_grant.
+var errRefreshUnreferenced = fmt.Errorf("%w: replaced by a later issuance", ErrRefreshTokenInvalid)
+
 // updateOfflineSession records the refresh token's new last-used time, and any
-// updated connector data, on the user's offline session.
+// updated connector data, on the user's offline session. It returns
+// errRefreshUnreferenced when the session does not reference the token.
 func (rt *RefreshStore) updateOfflineSession(ctx context.Context, refresh *storage.RefreshToken, ident connector.Identity, lastUsed time.Time) error {
 	offlineSessionUpdater := func(old storage.OfflineSessions) (storage.OfflineSessions, error) {
 		ref := old.Refresh[refresh.ClientID]
 		if ref == nil || ref.ID != refresh.ID {
-			return old, errors.New("refresh token invalid")
+			return old, errRefreshUnreferenced
 		}
 
 		ref.LastUsed = lastUsed
@@ -334,6 +420,12 @@ func (rt *RefreshStore) updateOfflineSession(ctx context.Context, refresh *stora
 	}
 
 	if err := rt.storage.UpdateOfflineSessions(ctx, refresh.Claims.UserID, refresh.ConnectorID, offlineSessionUpdater); err != nil {
+		if errors.Is(err, storage.ErrNotFound) {
+			return errRefreshUnreferenced
+		}
+		if errors.Is(err, errRefreshUnreferenced) {
+			return errRefreshUnreferenced
+		}
 		rt.logger.ErrorContext(ctx, "failed to update offline session", "err", err)
 		return err
 	}

@@ -432,3 +432,13 @@ func RecordIssuance(ctx context.Context, p Principal, granted []string) {
 		ev.GrantedScopes = append([]string{}, granted...)
 	}
 }
+
+// RecordPrincipal records the verified principal of a refused request whose
+// grant the server revoked in response: the user of a refresh token that was
+// presented again after rotation, or of a replayed authorization code. The
+// principal comes from the stored grant.
+func RecordPrincipal(ctx context.Context, p Principal) {
+	if ev, ok := ctx.Value(eventKey{}).(*Event); ok && ev != nil {
+		ev.Principal = &p
+	}
+}

@@ -140,9 +140,9 @@ type IntrospectionExtra struct {
 	// session. Absent for tokens minted without one — client credentials, or any
 	// token at all when sessions are disabled.
 	//
-	// Note what this does not mean: introspection reports on the token, not on the
-	// session. A token from a session that has since ended still introspects as
-	// active until it expires, because nothing here consults session storage.
+	// Whether the token is still active depends on the session only for a
+	// client whose refresh tokens end with it (RefreshTokenLifetime: session);
+	// see sessionAlive and refreshSessionActive.
 	SessionID string `json:"sid,omitempty"`
 
 	Email         string `json:"email,omitempty"`
@@ -332,6 +332,9 @@ func (h *Handler) introspectRefreshToken(ctx context.Context, token string) (*In
 	if refresh.ClientSource != "" && !h.metadataRefreshUsable(ctx, refresh) {
 		return nil, newIntrospectInactiveTokenError()
 	}
+	if err := h.refreshSessionActive(ctx, refresh); err != nil {
+		return nil, err
+	}
 
 	subjectString, sErr := tokens.GenSubject(refresh.Claims.UserID, refresh.ConnectorID)
 	if sErr != nil {
@@ -393,9 +396,59 @@ func (h *Handler) introspectRefreshToken(ctx context.Context, token string) (*In
 			Name:              refresh.Claims.Username,
 			PreferredUsername: refresh.Claims.PreferredUsername,
 		},
-		TokenType: "Bearer",
+		// A DPoP-bound refresh token is redeemed only with a proof of its
+		// key, like a bound access token.
+		TokenType: tokens.TokenTypeFor(refresh.DPoPJKT),
 		TokenUse:  "refresh_token",
 	}, nil
+}
+
+// refreshSessionActive applies the refresh grant's offline-session checks to a
+// refresh token (see the grant's sessionID and RefreshStore.Rotate): a token
+// that the offline session no longer references was replaced by a later
+// issuance, and a token of a client whose refresh tokens end with the browser
+// session is active only while the session it was issued under is. Either is
+// reported inactive, as the refresh grant refuses them. Storage failures are
+// server errors.
+func (h *Handler) refreshSessionActive(ctx context.Context, refresh *storage.RefreshToken) error {
+	offline, err := h.Storage.GetOfflineSessions(ctx, refresh.Claims.UserID, refresh.ConnectorID)
+	if err != nil {
+		if errors.Is(err, storage.ErrNotFound) {
+			// Nothing references the token.
+			return newIntrospectInactiveTokenError()
+		}
+		h.Logger.ErrorContext(ctx, "introspection: failed to get offline session", "err", err)
+		return newIntrospectInternalServerError()
+	}
+	ref := offline.Refresh[refresh.ClientID]
+	if ref == nil || ref.ID != refresh.ID {
+		return newIntrospectInactiveTokenError()
+	}
+
+	// Without sessions no token is bound to one.
+	if ref.SessionID == "" || h.Sessions == nil || h.Sessions.Config == nil {
+		return nil
+	}
+	client, err := h.client(ctx, refresh.ClientID)
+	if err != nil {
+		if errors.Is(err, storage.ErrNotFound) {
+			// A deleted client cannot refresh.
+			return newIntrospectInactiveTokenError()
+		}
+		h.Logger.ErrorContext(ctx, "introspection: failed to get client", "err", err)
+		return newIntrospectInternalServerError()
+	}
+	if !client.RefreshBoundToSession() {
+		return nil
+	}
+	alive, err := h.Sessions.Check(ctx, ref.SessionID)
+	if err != nil {
+		return newIntrospectInternalServerError()
+	}
+	if !alive {
+		return newIntrospectInactiveTokenError()
+	}
+	return nil
 }
 
 // sessionAlive reports whether a token's session still stands, for clients that

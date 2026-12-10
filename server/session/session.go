@@ -122,19 +122,27 @@ func expiryReason(session storage.AuthSession, now time.Time) string {
 // session ending and its row disappearing there is a window in which reporting it
 // alive would keep the tokens of an ended session working.
 func (m *Manager) Alive(ctx context.Context, sessionID string) bool {
+	alive, err := m.Check(ctx, sessionID)
+	return alive && err == nil
+}
+
+// Check is Alive for callers that must tell an ended session from a storage
+// failure: it returns the storage error instead of reporting the session gone.
+func (m *Manager) Check(ctx context.Context, sessionID string) (bool, error) {
 	if m == nil || m.Config == nil || sessionID == "" {
-		return false
+		return false, nil
 	}
 
 	session, err := m.Storage.GetAuthSession(ctx, sessionID)
 	if err != nil {
-		if !errors.Is(err, storage.ErrNotFound) {
-			m.Logger.ErrorContext(ctx, "failed to get auth session", "err", err)
+		if errors.Is(err, storage.ErrNotFound) {
+			return false, nil
 		}
-		return false
+		m.Logger.ErrorContext(ctx, "failed to get auth session", "err", err)
+		return false, err
 	}
 
-	return expiryReason(session, m.Now()) == ""
+	return expiryReason(session, m.Now()) == "", nil
 }
 
 // ValidSession returns the live session the request's cookie names, or nil. The

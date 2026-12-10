@@ -72,7 +72,20 @@ issuer's ID-JAGs single use ([id-jag-dpop.md](id-jag-dpop.md#replay-policy)).
   forgotten early. Garbage collection therefore can never re-admit a
   still-valid input, however often it runs.
 - Expired entries are removed by Dex's regular garbage collection, and the
-  run's log line reports `replay_entries`.
+  run's log line reports `replay_entries`. Every run collects all expired
+  entries. The Kubernetes backend lists them in pages of 500, following the
+  API server's continue tokens, and so does every other kind it collects.
+  etcd reads replay entries in pages of 500 keys. Entries therefore do not
+  pile up, however many replay-protected requests arrive between runs.
+
+## Authorization codes and refresh tokens
+
+Authorization codes and refresh tokens do not use this primitive. A code is
+consumed by its atomic deletion. A refresh token is rotated by an atomic
+update of its stored row. Their replay detection and the revocation it
+triggers are described in [resources.md](resources.md#rotation-and-reuse)
+and [resources.md](resources.md#authorization-codes). Both work through
+shared storage, so they apply across replicas.
 
 ### Clock assumption
 

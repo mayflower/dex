@@ -91,6 +91,7 @@ authentication:
 | Malformed resource (relative, fragment) | `invalid_target` |
 | Unknown resource, or no grant for this client and grant type | `invalid_target` (indistinguishable, so resources cannot be enumerated) |
 | No scope, a scope outside the client's grant, or an identity scope | `invalid_scope` |
+| The same scope more than once | Granted once, in the order of its first occurrence (the scope is a set, RFC 6749 §3.3) |
 | Public client, missing or wrong credentials | `401 invalid_client` |
 | `resource` with a grant that cannot issue resource-bound tokens (password) | `invalid_target` |
 | `resource` with token exchange: exchanged under the grant's explicit exchange sources ([token-exchange.md](token-exchange.md)) | see there |
@@ -173,7 +174,8 @@ endpoint.
 - Dex checks the resource policy again before consuming the code. When the
   client's grant no longer covers the approved scopes, the request fails with
   `invalid_grant`.
-- The code is single use, and PKCE and client binding apply as usual.
+- The code is single use, and PKCE and client binding apply as usual. See
+  [Authorization codes](#authorization-codes) for its lifetime and replay.
 - The response carries the access token for the resource, an ID token only if
   `openid` was approved, and a refresh token only if `offline_access` was
   approved (and the connector supports refresh).
@@ -227,9 +229,10 @@ so concurrent refreshes of one token cannot restore a removed scope.
 `resources.Permitted` is the policy hook that revocation and disablement
 (#8) extend.
 
-The existing refresh semantics are unchanged:
+The existing refresh semantics apply:
 
-- rotation, the reuse interval and reuse detection;
+- rotation, the reuse interval and reuse detection
+  ([Rotation and reuse](#rotation-and-reuse));
 - connector refresh, or cached identity when sessions are enabled;
 - session binding: a client with `refreshTokenLifetime: session` loses its
   refresh token when the browser session ends; a standalone client keeps it;
@@ -238,7 +241,84 @@ The existing refresh semantics are unchanged:
 Dex keeps **one refresh token per user, connector and client**, as before. A
 new authorization for the same client replaces the previous refresh token,
 whatever its resource. The admin API's `ListRefresh` reports each token's
-`resource`.
+`resource`. Dex points the user's offline session at the new token first and
+deletes the replaced one only then. A failed issuance therefore leaves the
+client's previous token working. Of two concurrent authorizations for one
+client, the later one replaces the earlier one's token. A token replaced
+this way is refused with `invalid_grant` and deleted at its next use.
+
+### Rotation and reuse
+
+Refresh tokens rotate on every refresh unless
+`expiry.refreshTokens.disableRotation` is set. **Public clients always
+rotate**, whatever `disableRotation` says. This covers registered public
+clients and public Client ID Metadata Document clients. The MCP
+authorization specification requires rotation for public clients, and
+[RFC 9700 §4.14.2](https://www.rfc-editor.org/rfc/rfc9700.html#section-4.14.2)
+requires rotation or sender-constrained refresh tokens. DPoP-bound tokens of
+public clients rotate as well. The MCP rule has no exception for them, and a
+token issued without DPoP is bound by whoever first refreshes it with a
+proof. `disableRotation` therefore only affects confidential clients.
+
+**Reuse revokes the grant** (RFC 9700 §4.14.2). The token's ID stays the
+same across rotation; only its secret changes. When a request presents a
+known ID with a secret that is neither the current one nor the previous one
+within `reuseInterval`, a replaced token is being used again. Dex cannot tell
+whether the legitimate client or an attacker sent it. It therefore deletes
+the token, which ends the grant for whoever holds the current secret, and
+answers `invalid_grant`. The same applies when two requests race to rotate one
+token and the loser finds it already rotated: the winner's new token belongs
+to the revoked grant, so the winner may be refused as well. The revocation is
+made in storage, so it applies on every replica. Dex logs it at warning level
+(`refresh token reuse detected, grant revoked`), and the request's audit
+event names the grant's principal. Without a `reuseInterval`, a client that
+refreshes one token concurrently, for example from two browser tabs, can lose
+its grant. Such deployments should set a short `reuseInterval`, such as `3s`.
+Within that interval the previous secret returns the current token instead.
+A token sent in the legacy raw-ID form carries no secret, so it is refused
+without revoking anything. Dex cannot tell an older replaced secret from a
+made-up one, so a token's ID with any wrong secret counts as reuse. The ID,
+which appears in logs and the admin API, therefore lets its holder end the
+grant, but never use it.
+
+**Expiry.** `expiry.refreshTokens.validIfNotUsedFor` (inactivity) and
+`absoluteLifetime` are unset by default, as upstream: a refresh token that is
+not revoked stays valid. RFC 9700 §4.14.2 recommends expiring refresh tokens
+after a period of inactivity. Set `validIfNotUsedFor` (for example `720h`)
+when your clients refresh regularly. Dex does not set a default for public
+clients either: rotation with reuse revocation already limits a stolen public
+client token, and an inactivity limit that suits one deployment's clients
+would end long-lived, legitimate sessions in another.
+
+## Authorization codes
+
+An authorization code is valid for **10 minutes**, the maximum
+[RFC 6749 §4.1.2](https://www.rfc-editor.org/rfc/rfc6749.html#section-4.1.2)
+recommends. Upstream Dex used 30 minutes. A code issued by an earlier version
+keeps its 30-minute expiry. While such codes exist, during the first 30
+minutes after an upgrade, an authorization control may treat a code that
+was issued before a revocation as issued after it.
+
+Redemption checks everything that has no side effects first: the client, the
+redirection URI (`invalid_grant` on a mismatch, RFC 6749 §5.2), PKCE, the DPoP
+binding, authorization controls, the resource policy and the connector. It
+also signs the access and ID tokens before it consumes the code. A failure in
+any of these steps, such as a connector that was removed or a signer
+outage, leaves the code redeemable. Deleting the code is the atomic commit
+point, so concurrent redemptions still yield tokens at most once. Only the
+refresh token is stored after the commit. If storing it fails, the code is
+spent and the request fails with `500 server_error`.
+
+**Replay revokes the refresh token** (RFC 6749 §4.1.2). The refresh token
+issued from a code has an ID derived from the code: a one-way hash, so the
+ID reveals nothing about the code. When the client the code was issued to
+presents it again within the code's lifetime, Dex finds that token and
+revokes it, even after it has rotated. The answer is still `invalid_grant`.
+Access and ID tokens are self-contained JWTs and stay valid until they
+expire. A replay after the code's lifetime revokes nothing: by then the code
+may have leaked into logs or browser history, and replaying it should not end
+the user's grant. A replay that races the first redemption can find the
+refresh token not yet stored and revokes nothing either.
 
 **Introspection:** a resource-bound refresh token is visible only to callers
 that list its client in `refreshTokenClients`, never through

@@ -131,7 +131,7 @@ func TestRefreshTokenExpirationScenarios(t *testing.T) {
 			name:        "Obsolete tokens are not allowed",
 			useObsolete: true,
 			policy:      tokens.NewRefreshStrategy(true, 0, 0, 0, func() time.Time { return t0.Add(time.Second * 25) }),
-			error:       `{"error":"invalid_grant","error_description":"Refresh token is invalid or has already been claimed by another client."}`,
+			error:       `{"error":"invalid_grant","error_description":"The refresh token was already used; its grant has been revoked."}`,
 		},
 		{
 			name:        "Obsolete tokens are allowed but token is expired globally",

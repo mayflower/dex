@@ -2,6 +2,7 @@ package grants
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"time"
@@ -80,6 +81,9 @@ func (g *authorizationCode) Authorize(ctx context.Context, req *Request, client 
 			g.logger.ErrorContext(ctx, "failed to get auth code", "err", err)
 			return nil, &oauth2.Error{Type: oauth2.ServerError, Status: http.StatusInternalServerError}
 		}
+		if err != nil {
+			g.revokeReplayed(ctx, req.Code, client)
+		}
 		return nil, &oauth2.Error{Type: oauth2.InvalidGrant, Description: "Invalid or expired code parameter.", Status: http.StatusBadRequest}
 	}
 
@@ -87,8 +91,10 @@ func (g *authorizationCode) Authorize(ctx context.Context, req *Request, client 
 		return nil, oerr
 	}
 
+	// RFC 6749 §5.2: a redirection URI that does not match the one of the
+	// authorization request makes the grant invalid.
 	if authCode.RedirectURI != req.RedirectURI {
-		return nil, &oauth2.Error{Type: oauth2.InvalidRequest, Description: "redirect_uri did not match URI from initial request.", Status: http.StatusBadRequest}
+		return nil, &oauth2.Error{Type: oauth2.InvalidGrant, Description: "redirect_uri did not match URI from initial request.", Status: http.StatusBadRequest}
 	}
 	// A device approval is redeemed by the device's authenticated poll, under
 	// the device flow's policy; it is not an authorization code for the
@@ -98,6 +104,36 @@ func (g *authorizationCode) Authorize(ctx context.Context, req *Request, client 
 	}
 
 	return redeemCode(ctx, g.deps(), g.GrantType(), req, client, authCode)
+}
+
+// revokeReplayed answers a code that is no longer stored: when it was
+// redeemed by this client, with a refresh token, within the code's lifetime,
+// it is being replayed, and RFC 6749 §4.1.2 says the tokens issued from it
+// should be revoked. The refresh token issued from a code carries an ID
+// derived from it (tokens.RefreshIDForCode), so it is found without any other
+// record. Access and ID tokens are self-contained JWTs and stay valid until
+// they expire. Unknown, expired and foreign codes revoke nothing, and neither
+// does a replay after the code could have expired: by then the code has
+// leaked into places (logs, browser history) where replaying it should not
+// end the user's grant.
+func (g *authorizationCode) revokeReplayed(ctx context.Context, code string, client storage.Client) {
+	id := tokens.RefreshIDForCode(code)
+	rt, err := g.storage.GetRefresh(ctx, id)
+	if err != nil {
+		if !errors.Is(err, storage.ErrNotFound) {
+			g.logger.ErrorContext(ctx, "failed to look up refresh token of a replayed code", "err", err)
+		}
+		return
+	}
+	if rt.ClientID != client.ID || g.now().After(rt.CreatedAt.Add(tokens.AuthCodeLifetime)) {
+		return
+	}
+	if _, err := g.issuer.Refresh.RevokeToken(ctx, id); err != nil && !errors.Is(err, storage.ErrNotFound) {
+		g.logger.ErrorContext(ctx, "failed to revoke refresh token of a replayed authorization code", "token_id", id, "err", err)
+		return
+	}
+	g.logger.WarnContext(ctx, "authorization code replayed, refresh token issued from it revoked", "client_id", client.ID, "token_id", id)
+	audit.RecordPrincipal(ctx, audit.Principal{Subject: rt.Claims.UserID, Connector: rt.ConnectorID})
 }
 
 func (g *authorizationCode) deps() codeDeps {
@@ -127,6 +163,11 @@ type codeDeps struct {
 // its tokens. It is shared by the authorization_code grant and the device
 // flow, which redeems the code the user's approval produced when the device
 // polls; grantType is the grant the resource policy is checked for.
+//
+// Everything that can fail without side effects (the checks, the connector
+// lookup, signing) runs before the code is consumed, so such a failure leaves
+// the code redeemable. Consuming the code is the commit point; only the
+// refresh token is persisted after it.
 func redeemCode(ctx context.Context, d codeDeps, grantType string, req *Request, client storage.Client, authCode storage.AuthCode) (Responder, error) {
 	if authCode.Resource != "" || len(req.Resource) > 0 {
 		return redeemResource(ctx, d, grantType, req, client, authCode)
@@ -134,11 +175,20 @@ func redeemCode(ctx context.Context, d codeDeps, grantType string, req *Request,
 	if oerr := refuseDetails(req, "The code was not authorized with authorization details."); oerr != nil {
 		return nil, oerr
 	}
-	auth, withRefresh, err := ExchangeAuthCode(ctx, d.storage, d.connectors, d.logger, d.lifecycle, authCode, client, req.ClientAuth.Binding(), req.ClientAuth.Restrictions, proofJKT(req))
+	auth, withRefresh, err := prepareAuthCode(ctx, d, authCode, client, req.ClientAuth.Binding(), req.ClientAuth.Restrictions, proofJKT(req))
 	if err != nil {
 		return nil, err
 	}
-	return issueTokens(ctx, d.logger, d.issuer, auth, authCode.ID, withRefresh)
+	ts, err := d.issuer.Sign(ctx, auth, authCode.ID)
+	if err != nil {
+		d.logger.ErrorContext(ctx, "failed to issue tokens", "err", err)
+		return nil, &oauth2.Error{Type: oauth2.ServerError, Status: http.StatusInternalServerError}
+	}
+	if ts.RefreshToken, err = commitAuthCode(ctx, d, authCode, auth, withRefresh); err != nil {
+		return nil, err
+	}
+	audit.RecordIssuance(ctx, audit.Principal{Subject: auth.Claims.UserID, Connector: auth.ConnectorID}, auth.Scopes)
+	return d.issuer.Response(ts), nil
 }
 
 // redeemResource redeems a code authorized for a resource. The token request
@@ -146,7 +196,8 @@ func redeemCode(ctx context.Context, d codeDeps, grantType string, req *Request,
 // scopes; the current resource policy is checked again before the code is
 // consumed. It issues an RFC 9068 access token for the resource, an ID token
 // for the client when openid was approved, and a resource-bound refresh token
-// when offline_access was approved.
+// when offline_access was approved. The tokens are signed before the code is
+// consumed and the refresh token is persisted after (see redeemCode).
 func redeemResource(ctx context.Context, d codeDeps, grantType string, req *Request, client storage.Client, authCode storage.AuthCode) (Responder, error) {
 	if authCode.Resource == "" {
 		return nil, resources.InvalidTarget("The code was not authorized for a resource.")
@@ -180,45 +231,35 @@ func redeemResource(ctx context.Context, d codeDeps, grantType string, req *Requ
 		return nil, oerr
 	}
 
-	auth, withRefresh, err := ExchangeAuthCode(ctx, d.storage, d.connectors, d.logger, d.lifecycle, authCode, client, req.ClientAuth.Binding(), req.ClientAuth.Restrictions, proofJKT(req))
+	auth, withRefresh, err := prepareAuthCode(ctx, d, authCode, client, req.ClientAuth.Binding(), req.ClientAuth.Restrictions, proofJKT(req))
 	if err != nil {
 		return nil, err
 	}
-	var refreshToken string
-	if withRefresh {
-		// The refresh token stores the approved resource and scopes: the
-		// ceiling of every later refresh.
-		refreshAuth := auth
-		refreshAuth.Resource = target.Resource.ID
-		refreshAuth.AuthorizationDetails = approved
-		if grantType != oauth2.GrantTypeAuthorizationCode {
-			refreshAuth.ResourceGrantType = grantType
-		}
-		if refreshToken, err = d.issuer.Refresh.Create(ctx, refreshAuth); err != nil {
-			d.logger.ErrorContext(ctx, "failed to create refresh token", "err", err)
-			return nil, &oauth2.Error{Type: oauth2.ServerError, Status: http.StatusInternalServerError}
-		}
+	// The refresh token stores the approved resource and scopes: the
+	// ceiling of every later refresh.
+	refreshAuth := auth
+	refreshAuth.Resource = target.Resource.ID
+	refreshAuth.AuthorizationDetails = approved
+	if grantType != oauth2.GrantTypeAuthorizationCode {
+		refreshAuth.ResourceGrantType = grantType
 	}
 	auth.Scopes = identity
-	return issueResourceTokens(ctx, d.logger, d.issuer, auth, target, authCode.ID, refreshToken)
+	return issueResourceTokens(ctx, d.logger, d.issuer, auth, target, authCode.ID, func() (string, error) {
+		return commitAuthCode(ctx, d, authCode, refreshAuth, withRefresh)
+	})
 }
 
-// ExchangeAuthCode consumes a validated authorization code and returns the
-// authorization to issue tokens for and whether a refresh token is warranted. The
-// caller then mints the tokens, binding authCode.ID into c_hash. It is shared by
-// the authorization_code grant and the device flow (see redeemCode).
-//
-// DeleteAuthCode is the atomic single-use gate: it serializes concurrent
-// redemptions of the same code, so a second request finds the code already gone
-// and is rejected — a code yields tokens at most once. Consuming it before
-// minting means a signing failure afterwards leaves the code spent, which is the
-// right trade: replay safety over a retry on a rare signer outage.
+// prepareAuthCode checks a validated authorization code against the request
+// and returns the authorization to issue tokens for and whether a refresh
+// token is warranted. It has no side effects: the code stays unconsumed until
+// commitAuthCode.
 //
 // proofJKT is the thumbprint of the request's verified DPoP proof, empty
 // without one. A code bound through dpop_jkt is redeemed only with a proof
 // of that key; the issued access and refresh tokens are bound to the proof
 // key.
-func ExchangeAuthCode(ctx context.Context, s storage.Storage, conns *connectors.Cache, logger *slog.Logger, lc *lifecycle.Checker, authCode storage.AuthCode, client storage.Client, clientSource string, restrictions *clientlookup.Restrictions, proofJKT string) (tokens.Authorization, bool, error) {
+func prepareAuthCode(ctx context.Context, d codeDeps, authCode storage.AuthCode, client storage.Client, clientSource string, restrictions *clientlookup.Restrictions, proofJKT string) (tokens.Authorization, bool, error) {
+	logger := d.logger
 	if authCode.DPoPJKT != "" && authCode.DPoPJKT != proofJKT {
 		logger.InfoContext(ctx, "auth code bound to another DPoP key", "client_id", client.ID)
 		return tokens.Authorization{}, false, &oauth2.Error{Type: oauth2.InvalidGrant, Description: "The code is bound to another DPoP key.", Status: http.StatusBadRequest}
@@ -234,18 +275,21 @@ func ExchangeAuthCode(ctx context.Context, s storage.Storage, conns *connectors.
 	// The authorization must still be current: neither its principal, its
 	// client nor their relationship disabled, and the code not issued before
 	// a revocation. Checked before the code is consumed.
-	if err := lc.Active(ctx, lifecycle.Subject{ConnectorID: authCode.ConnectorID, UserID: authCode.Claims.UserID, ClientID: client.ID},
+	if err := d.lifecycle.Active(ctx, lifecycle.Subject{ConnectorID: authCode.ConnectorID, UserID: authCode.Claims.UserID, ClientID: client.ID},
 		authCode.Expiry.Add(-tokens.AuthCodeLifetime)); err != nil {
 		logger.InfoContext(ctx, "authorization code refused by authorization control", "client_id", client.ID, "err", err)
 		return tokens.Authorization{}, false, lifecycle.GrantError(err)
 	}
-	if err := s.DeleteAuthCode(ctx, authCode.ID); err != nil {
-		if err == storage.ErrNotFound {
-			return tokens.Authorization{}, false, &oauth2.Error{Type: oauth2.InvalidGrant, Description: "Invalid or expired code parameter.", Status: http.StatusBadRequest}
-		}
-		logger.ErrorContext(ctx, "failed to delete auth code", "err", err)
+
+	// A refresh token is only issued when the connector supports it, the grant
+	// type is allowed and offline_access was requested (RFC 6749 §1.5).
+	conn, err := d.connectors.Get(ctx, authCode.ConnectorID)
+	if err != nil {
+		logger.ErrorContext(ctx, "connector not found", "connector_id", authCode.ConnectorID, "err", err)
 		return tokens.Authorization{}, false, &oauth2.Error{Type: oauth2.ServerError, Status: http.StatusInternalServerError}
 	}
+	// A metadata client gets a refresh token only if it may use one.
+	withRefresh := shouldIssueRefreshToken(conn, authCode.Scopes) && restrictions.AllowsGrant(oauth2.GrantTypeRefreshToken)
 
 	auth := tokens.Authorization{
 		Client:        client,
@@ -275,16 +319,34 @@ func ExchangeAuthCode(ctx context.Context, s storage.Storage, conns *connectors.
 	} else {
 		auth.IDTokenAuthTime = authCode.AuthTime
 	}
-
-	// A refresh token is only issued when the connector supports it, the grant
-	// type is allowed and offline_access was requested (RFC 6749 §1.5).
-	conn, err := conns.Get(ctx, authCode.ConnectorID)
-	if err != nil {
-		logger.ErrorContext(ctx, "connector not found", "connector_id", authCode.ConnectorID, "err", err)
-		return tokens.Authorization{}, false, &oauth2.Error{Type: oauth2.ServerError, Status: http.StatusInternalServerError}
-	}
-
-	// A metadata client gets a refresh token only if it may use one.
-	withRefresh := shouldIssueRefreshToken(conn, authCode.Scopes) && restrictions.AllowsGrant(oauth2.GrantTypeRefreshToken)
 	return auth, withRefresh, nil
+}
+
+// commitAuthCode consumes the code and, when withRefresh, persists the refresh
+// token for auth, returning it.
+//
+// DeleteAuthCode is the atomic single-use gate: it serializes concurrent
+// redemptions of the same code, so a second request finds the code already gone
+// and is rejected — a code yields tokens at most once. Only the refresh token is
+// created after it; its ID is derived from the code, so a later replay of the
+// code can revoke it. A failure to create it leaves the code spent, which is the
+// right trade: replay safety over a retry on a rare storage outage.
+func commitAuthCode(ctx context.Context, d codeDeps, authCode storage.AuthCode, auth tokens.Authorization, withRefresh bool) (string, error) {
+	if err := d.storage.DeleteAuthCode(ctx, authCode.ID); err != nil {
+		if err == storage.ErrNotFound {
+			return "", &oauth2.Error{Type: oauth2.InvalidGrant, Description: "Invalid or expired code parameter.", Status: http.StatusBadRequest}
+		}
+		d.logger.ErrorContext(ctx, "failed to delete auth code", "err", err)
+		return "", &oauth2.Error{Type: oauth2.ServerError, Status: http.StatusInternalServerError}
+	}
+	if !withRefresh {
+		return "", nil
+	}
+	auth.RefreshID = tokens.RefreshIDForCode(authCode.ID)
+	refreshToken, err := d.issuer.Refresh.Create(ctx, auth)
+	if err != nil {
+		d.logger.ErrorContext(ctx, "failed to create refresh token", "err", err)
+		return "", &oauth2.Error{Type: oauth2.ServerError, Status: http.StatusInternalServerError}
+	}
+	return refreshToken, nil
 }

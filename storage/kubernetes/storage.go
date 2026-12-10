@@ -647,106 +647,87 @@ func (cli *client) UpdateConnector(ctx context.Context, id string, updater func(
 	})
 }
 
+// GarbageCollect deletes expired objects. Each kind is listed in pages of
+// gcResultLimit, following the API server's continue tokens, so a backlog
+// larger than one page is collected in one run instead of growing whenever
+// objects expire faster than a page per run.
 func (cli *client) GarbageCollect(ctx context.Context, now time.Time) (result storage.GCResult, err error) {
-	var authRequests AuthRequestList
-	if err := cli.listN(resourceAuthRequest, &authRequests, gcResultLimit); err != nil {
-		return result, fmt.Errorf("failed to list auth requests: %v", err)
+	var delErr error
+	// collect deletes one expired object and counts it, recording a failure.
+	collect := func(resource, name, kind string, count *int64, countFailed bool) {
+		if err := cli.delete(resource, name); err != nil && !errors.Is(err, storage.ErrNotFound) {
+			cli.logger.Error("failed to delete "+kind, "err", err)
+			delErr = fmt.Errorf("failed to delete %s: %v", kind, err)
+			if !countFailed {
+				return
+			}
+		}
+		*count++
 	}
 
-	var delErr error
-	for _, authRequest := range authRequests.AuthRequests {
-		if now.After(authRequest.Expiry) {
-			if err := cli.delete(resourceAuthRequest, authRequest.ObjectMeta.Name); err != nil && !errors.Is(err, storage.ErrNotFound) {
-				cli.logger.Error("failed to delete auth request", "err", err)
-				delErr = fmt.Errorf("failed to delete auth request: %v", err)
+	if err := listAllPages(cli, resourceAuthRequest, func(l *AuthRequestList) string { return l.Continue }, func(l *AuthRequestList) {
+		for _, authRequest := range l.AuthRequests {
+			if now.After(authRequest.Expiry) {
+				collect(resourceAuthRequest, authRequest.ObjectMeta.Name, "auth request", &result.AuthRequests, true)
 			}
-			result.AuthRequests++
 		}
+	}); err != nil {
+		return result, fmt.Errorf("failed to list auth requests: %v", err)
 	}
 	if delErr != nil {
 		return result, delErr
 	}
 
-	var authCodes AuthCodeList
-	if err := cli.listN(resourceAuthCode, &authCodes, gcResultLimit); err != nil {
+	if err := listAllPages(cli, resourceAuthCode, func(l *AuthCodeList) string { return l.Continue }, func(l *AuthCodeList) {
+		for _, authCode := range l.AuthCodes {
+			if now.After(authCode.Expiry) {
+				collect(resourceAuthCode, authCode.ObjectMeta.Name, "auth code", &result.AuthCodes, true)
+			}
+		}
+	}); err != nil {
 		return result, fmt.Errorf("failed to list auth codes: %v", err)
 	}
 
-	for _, authCode := range authCodes.AuthCodes {
-		if now.After(authCode.Expiry) {
-			if err := cli.delete(resourceAuthCode, authCode.ObjectMeta.Name); err != nil && !errors.Is(err, storage.ErrNotFound) {
-				cli.logger.Error("failed to delete auth code", "err", err)
-				delErr = fmt.Errorf("failed to delete auth code: %v", err)
+	if err := listAllPages(cli, resourceDeviceRequest, func(l *DeviceRequestList) string { return l.Continue }, func(l *DeviceRequestList) {
+		for _, deviceRequest := range l.DeviceRequests {
+			if now.After(deviceRequest.Expiry) {
+				collect(resourceDeviceRequest, deviceRequest.ObjectMeta.Name, "device request", &result.DeviceRequests, true)
 			}
-			result.AuthCodes++
 		}
-	}
-
-	var deviceRequests DeviceRequestList
-	if err := cli.listN(resourceDeviceRequest, &deviceRequests, gcResultLimit); err != nil {
+	}); err != nil {
 		return result, fmt.Errorf("failed to list device requests: %v", err)
 	}
 
-	for _, deviceRequest := range deviceRequests.DeviceRequests {
-		if now.After(deviceRequest.Expiry) {
-			if err := cli.delete(resourceDeviceRequest, deviceRequest.ObjectMeta.Name); err != nil && !errors.Is(err, storage.ErrNotFound) {
-				cli.logger.Error("failed to delete device request", "err", err)
-				delErr = fmt.Errorf("failed to delete device request: %v", err)
+	if err := listAllPages(cli, resourceDeviceToken, func(l *DeviceTokenList) string { return l.Continue }, func(l *DeviceTokenList) {
+		for _, deviceToken := range l.DeviceTokens {
+			if now.After(deviceToken.Expiry) {
+				collect(resourceDeviceToken, deviceToken.ObjectMeta.Name, "device token", &result.DeviceTokens, true)
 			}
-			result.DeviceRequests++
 		}
-	}
-
-	var deviceTokens DeviceTokenList
-	if err := cli.listN(resourceDeviceToken, &deviceTokens, gcResultLimit); err != nil {
+	}); err != nil {
 		return result, fmt.Errorf("failed to list device tokens: %v", err)
 	}
 
-	for _, deviceToken := range deviceTokens.DeviceTokens {
-		if now.After(deviceToken.Expiry) {
-			if err := cli.delete(resourceDeviceToken, deviceToken.ObjectMeta.Name); err != nil && !errors.Is(err, storage.ErrNotFound) {
-				cli.logger.Error("failed to delete device token", "err", err)
-				delErr = fmt.Errorf("failed to delete device token: %v", err)
+	if err := listAllPages(cli, resourceAuthSession, func(l *AuthSessionList) string { return l.Continue }, func(l *AuthSessionList) {
+		for _, authSession := range l.AuthSessions {
+			if now.After(authSession.AbsoluteExpiry) || now.After(authSession.IdleExpiry) {
+				collect(resourceAuthSession, authSession.ObjectMeta.Name, "auth session", &result.AuthSessions, false)
 			}
-			result.DeviceTokens++
 		}
-	}
-
-	var authSessions AuthSessionList
-	if err := cli.listN(resourceAuthSession, &authSessions, gcResultLimit); err != nil {
+	}); err != nil {
 		return result, fmt.Errorf("failed to list auth sessions: %v", err)
 	}
 
-	for _, authSession := range authSessions.AuthSessions {
-		if now.After(authSession.AbsoluteExpiry) || now.After(authSession.IdleExpiry) {
-			if err := cli.delete(resourceAuthSession, authSession.ObjectMeta.Name); err != nil && !errors.Is(err, storage.ErrNotFound) {
-				cli.logger.Error("failed to delete auth session", "err", err)
-				delErr = fmt.Errorf("failed to delete auth session: %v", err)
-			} else {
-				result.AuthSessions++
+	if err := listAllPages(cli, resourceReplayEntry, func(l *ReplayEntryList) string { return l.Continue }, func(l *ReplayEntryList) {
+		for _, e := range l.ReplayEntries {
+			if now.After(e.Expiry) {
+				collect(resourceReplayEntry, e.ObjectMeta.Name, "replay entry", &result.ReplayEntries, false)
 			}
 		}
-	}
-
-	var replayEntries ReplayEntryList
-	if err := cli.listN(resourceReplayEntry, &replayEntries, gcResultLimit); err != nil {
+	}); err != nil {
 		return result, fmt.Errorf("failed to list replay entries: %v", err)
 	}
 
-	for _, e := range replayEntries.ReplayEntries {
-		if now.After(e.Expiry) {
-			if err := cli.delete(resourceReplayEntry, e.ObjectMeta.Name); err != nil && !errors.Is(err, storage.ErrNotFound) {
-				cli.logger.Error("failed to delete replay entry", "err", err)
-				delErr = fmt.Errorf("failed to delete replay entry: %v", err)
-			} else {
-				result.ReplayEntries++
-			}
-		}
-	}
-
-	if delErr != nil {
-		return result, delErr
-	}
 	return result, delErr
 }
 

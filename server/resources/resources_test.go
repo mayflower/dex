@@ -1,11 +1,14 @@
 package resources
 
 import (
+	"log/slog"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
 	"github.com/dexidp/dex/server/oauth2"
+	"github.com/dexidp/dex/storage"
+	"github.com/dexidp/dex/storage/memory"
 )
 
 func TestParseIndicator(t *testing.T) {
@@ -37,4 +40,21 @@ func TestParseIndicator(t *testing.T) {
 			require.Equal(t, tc.want, got)
 		})
 	}
+}
+
+// TestAuthorizeDeduplicatesScopes: a repeated scope is granted once, in the
+// order of its first occurrence (RFC 6749 §3.3).
+func TestAuthorizeDeduplicatesScopes(t *testing.T) {
+	ctx := t.Context()
+	logger := slog.New(slog.DiscardHandler)
+	store := memory.New(logger)
+	require.NoError(t, store.CreateResource(ctx, storage.Resource{
+		ID: "https://api.example.com", Name: "API", Scopes: []string{"api.read", "api.write"},
+		Grants: []storage.ResourceGrant{{ClientID: "app", GrantTypes: []string{"client_credentials"}, Scopes: []string{"api.read", "api.write"}}},
+	}))
+
+	target, oerr := Authorize(ctx, store, logger, "https://api.example.com", "app", "client_credentials",
+		[]string{"api.write", "api.read", "api.write", "api.read"}, nil)
+	require.Nil(t, oerr)
+	require.Equal(t, []string{"api.write", "api.read"}, target.Scopes)
 }

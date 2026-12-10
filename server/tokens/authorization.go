@@ -69,6 +69,11 @@ type Authorization struct {
 	// for Resource, stored with a refresh token created from this
 	// authorization as the ceiling of its refreshes.
 	AuthorizationDetails []storage.AuthorizationDetail
+
+	// RefreshID is the ID to give a refresh token created from this
+	// authorization; empty generates a random one. The authorization code
+	// grant derives it from the code (RefreshIDForCode).
+	RefreshID string
 }
 
 // TokenSet is what the /token endpoint returns for an Authorization.
@@ -133,9 +138,10 @@ func (r Response) Write(w http.ResponseWriter) error {
 	return nil
 }
 
-// AuthCodeLifetime is how long an authorization code is valid. A code's
-// issue time is its expiry minus this lifetime.
-const AuthCodeLifetime = 30 * time.Minute
+// AuthCodeLifetime is how long an authorization code is valid: the maximum
+// RFC 6749 §4.1.2 recommends. A code's issue time is its expiry minus this
+// lifetime.
+const AuthCodeLifetime = 10 * time.Minute
 
 // RefreshContext is the authentication context a refresh token keeps for
 // the authorization: refreshes reissue it instead of a later login time.

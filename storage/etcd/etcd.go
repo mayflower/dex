@@ -3,6 +3,7 @@ package etcd
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -129,22 +130,51 @@ func (c *conn) GarbageCollect(ctx context.Context, now time.Time) (result storag
 		}
 	}
 
-	replayEntries, err := c.listReplayEntries(ctx)
+	n, err := c.collectReplayEntries(ctx, now)
+	result.ReplayEntries = n
 	if err != nil {
 		return result, err
 	}
-	for _, e := range replayEntries {
-		if now.After(e.Expiry) {
-			if err := c.deleteKey(ctx, keyID(replayEntryPrefix, e.ID)); err != nil {
+	return result, delErr
+}
+
+// gcPageSize is how many replay entries garbage collection reads at once.
+const gcPageSize = 500
+
+// collectReplayEntries deletes the expired replay entries. Replay entries are
+// written for every replay-protected request, so they are read in pages of
+// gcPageSize keys instead of all at once: the backlog never has to fit in
+// memory, and every expired entry is collected in one run.
+func (c *conn) collectReplayEntries(ctx context.Context, now time.Time) (collected int64, err error) {
+	end := clientv3.GetPrefixRangeEnd(replayEntryPrefix)
+	from := replayEntryPrefix
+	var delErr error
+	for {
+		res, err := c.db.Get(ctx, from, clientv3.WithRange(end), clientv3.WithLimit(gcPageSize))
+		if err != nil {
+			return collected, err
+		}
+		for _, kv := range res.Kvs {
+			var e ReplayEntry
+			if err := json.Unmarshal(kv.Value, &e); err != nil {
+				return collected, err
+			}
+			if !now.After(e.Expiry) {
+				continue
+			}
+			if err := c.deleteKey(ctx, string(kv.Key)); err != nil && !errors.Is(err, storage.ErrNotFound) {
 				c.logger.Error("failed to delete replay entry", "err", err)
 				delErr = fmt.Errorf("failed to delete replay entry: %v", err)
-			} else {
-				result.ReplayEntries++
+			} else if err == nil {
+				collected++
 			}
 		}
+		if !res.More || len(res.Kvs) == 0 {
+			return collected, delErr
+		}
+		// The next page starts right after the last key read.
+		from = string(res.Kvs[len(res.Kvs)-1].Key) + "\x00"
 	}
-
-	return result, delErr
 }
 
 // CreateReplayEntry relies on txnCreate's compare-on-create-revision, so
@@ -153,21 +183,6 @@ func (c *conn) CreateReplayEntry(ctx context.Context, e storage.ReplayEntry) err
 	ctx, cancel := context.WithTimeout(ctx, defaultStorageTimeout)
 	defer cancel()
 	return c.txnCreate(ctx, keyID(replayEntryPrefix, e.ID), ReplayEntry{ID: e.ID, Expiry: e.Expiry})
-}
-
-func (c *conn) listReplayEntries(ctx context.Context) (entries []ReplayEntry, err error) {
-	res, err := c.db.Get(ctx, replayEntryPrefix, clientv3.WithPrefix())
-	if err != nil {
-		return entries, err
-	}
-	for _, v := range res.Kvs {
-		var e ReplayEntry
-		if err = json.Unmarshal(v.Value, &e); err != nil {
-			return entries, err
-		}
-		entries = append(entries, e)
-	}
-	return entries, nil
 }
 
 func (c *conn) CreateAuthRequest(ctx context.Context, a storage.AuthRequest) error {

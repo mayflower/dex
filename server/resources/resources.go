@@ -124,6 +124,9 @@ func Authorize(ctx context.Context, store storage.Storage, logger *slog.Logger, 
 	if len(scopes) == 0 && len(details) == 0 {
 		return nil, &oauth2.Error{Type: oauth2.InvalidScope, Description: "A scope is required for a resource.", Status: http.StatusBadRequest}
 	}
+	// A repeated scope is one scope (RFC 6749 §3.3: the scope is a set);
+	// the first occurrence keeps its place.
+	scopes = unique(scopes)
 	var denied []string
 	for _, s := range scopes {
 		if !slices.Contains(rg.Scopes, s) {
@@ -149,6 +152,18 @@ func Authorize(ctx context.Context, store storage.Storage, logger *slog.Logger, 
 		target.Details = normalized
 	}
 	return target, nil
+}
+
+// unique returns scopes without repetitions, in the order of their first
+// occurrence.
+func unique(scopes []string) []string {
+	out := make([]string, 0, len(scopes))
+	for _, s := range scopes {
+		if !slices.Contains(out, s) {
+			out = append(out, s)
+		}
+	}
+	return out
 }
 
 // Permitted applies the current policy to an existing authorization, such as

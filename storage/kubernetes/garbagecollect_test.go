@@ -159,3 +159,47 @@ func gcTestResult(resource string) storage.GCResult {
 		panic("unexpected garbage collection resource")
 	}
 }
+
+// TestGarbageCollectPages follows the API server's continue tokens: expired
+// replay entries beyond the first page of gcResultLimit are collected in the
+// same run instead of piling up.
+func TestGarbageCollectPages(t *testing.T) {
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	const pages = 3
+	var mu sync.Mutex
+	var deleted []string
+	var continues []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		if r.Method == http.MethodDelete {
+			deleted = append(deleted, path.Base(r.URL.Path))
+			return
+		}
+		if path.Base(r.URL.Path) != resourceReplayEntry {
+			json.NewEncoder(w).Encode(map[string]interface{}{"items": []interface{}{}})
+			return
+		}
+		cont := r.URL.Query().Get("continue")
+		continues = append(continues, r.URL.Query().Get("limit")+"/"+cont)
+		page := 0
+		if cont != "" {
+			fmt.Sscanf(cont, "page-%d", &page)
+		}
+		items := []map[string]interface{}{gcTestObject(fmt.Sprintf("expired-%d", page), now.Add(-time.Second), now)}
+		meta := map[string]string{}
+		if page+1 < pages {
+			meta["continue"] = fmt.Sprintf("page-%d", page+1)
+		}
+		json.NewEncoder(w).Encode(map[string]interface{}{"metadata": meta, "items": items})
+	}))
+	t.Cleanup(server.Close)
+	cli := &client{client: server.Client(), baseURL: server.URL, logger: slog.New(slog.DiscardHandler)}
+
+	result, err := cli.GarbageCollect(context.Background(), now)
+	require.NoError(t, err)
+	require.Equal(t, storage.GCResult{ReplayEntries: pages}, result)
+	limit := fmt.Sprint(gcResultLimit)
+	require.Equal(t, []string{limit + "/", limit + "/page-1", limit + "/page-2"}, continues)
+	require.Equal(t, []string{"expired-0", "expired-1", "expired-2"}, deleted)
+}

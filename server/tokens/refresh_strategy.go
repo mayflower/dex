@@ -65,12 +65,32 @@ func NewRefreshTokenPolicy(logger *slog.Logger, rotation bool, validIfNotUsedFor
 
 	rotate := !rotation
 	logger.Info("config refresh tokens rotation", "enabled", rotate)
+	if !rotate {
+		logger.Info("refresh tokens of public clients are rotated regardless of disableRotation")
+	}
 	return NewRefreshStrategy(rotate, absoluteDur, validDur, reuseDur, time.Now), nil
 }
 
 // RotationEnabled reports whether refresh tokens are rotated on use.
 func (s *RefreshStrategy) RotationEnabled() bool {
 	return s.rotate
+}
+
+// ForPublicClient returns the strategy for a refresh token presented by a
+// public client: the same lifetimes and reuse interval, with rotation always
+// on. The MCP authorization specification requires rotation for public
+// clients, and RFC 9700 §4.14.2 requires rotation or a sender-constrained
+// token. Dex rotates DPoP-bound tokens of public clients as well: the MCP
+// requirement admits no exception, a token issued without DPoP is bound by
+// whoever first refreshes it with a proof, and rotation costs a bound client
+// nothing.
+func (s *RefreshStrategy) ForPublicClient() *RefreshStrategy {
+	if s.rotate {
+		return s
+	}
+	c := *s
+	c.rotate = true
+	return &c
 }
 
 // AbsoluteLifetime is the interval from creation to the end of a token's life

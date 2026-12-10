@@ -65,6 +65,9 @@ func (g *refresh) ConnectorID(ctx context.Context, req *Request, client storage.
 
 	refreshToken, err := tokens.LookupRefreshToken(ctx, g.storage, g.policy, g.logger, &client.ID, token)
 	if err != nil {
+		if errors.Is(err, tokens.ErrRefreshTokenReused) {
+			return "", g.revokeReused(ctx, token.RefreshId)
+		}
 		return "", refreshLookupError(err)
 	}
 	// Only a client of the source the token was issued to (registered or a
@@ -189,8 +192,17 @@ func (g *refresh) Authorize(ctx context.Context, req *Request, client storage.Cl
 		return g.refreshWithConnector(ctx, conn, connectorData, scopes, tokens.IdentityFromClaims(refreshToken.Claims))
 	}
 
-	rawNewToken, ident, err := g.issuer.Refresh.RotateBound(ctx, refreshToken, req.refreshID, proofJKT(req), g.policy, freshIdentity)
+	// Refresh tokens of public clients always rotate (see
+	// RefreshStrategy.ForPublicClient), whatever disableRotation says.
+	policy := g.policy
+	if !req.ClientAuth.Authenticated {
+		policy = policy.ForPublicClient()
+	}
+	rawNewToken, ident, err := g.issuer.Refresh.RotateBound(ctx, refreshToken, req.refreshID, proofJKT(req), policy, freshIdentity)
 	if err != nil {
+		if errors.Is(err, tokens.ErrRefreshTokenReused) {
+			return nil, g.revokeReused(ctx, refreshToken.ID)
+		}
 		if upstreamRejected(err) {
 			g.logger.InfoContext(ctx, "failed to rotate refresh token", "err", err)
 		} else {
@@ -213,7 +225,7 @@ func (g *refresh) Authorize(ctx context.Context, req *Request, client storage.Cl
 		DPoPJKT: proofJKT(req),
 	}
 	if target != nil {
-		return issueResourceTokens(ctx, g.logger, g.issuer, auth, target, "", rawNewToken)
+		return issueResourceTokens(ctx, g.logger, g.issuer, auth, target, "", func() (string, error) { return rawNewToken, nil })
 	}
 
 	accessToken, _, err := g.issuer.SignAccessToken(ctx, auth)
@@ -230,6 +242,28 @@ func (g *refresh) Authorize(ctx context.Context, req *Request, client storage.Cl
 	ts := tokens.TokenSet{AccessToken: accessToken, IDToken: idToken, RefreshToken: rawNewToken, Expiry: expiry, DPoPJKT: auth.DPoPJKT}
 	audit.RecordIssuance(ctx, audit.Principal{Subject: auth.Claims.UserID, Connector: auth.ConnectorID}, auth.Scopes)
 	return ts.Response(g.now()), nil
+}
+
+// revokeReused answers the presentation of a refresh token that rotation has
+// replaced. RFC 9700 §4.14.2: the server cannot tell whether the legitimate
+// client or an attacker presented it, so it revokes the grant's active refresh
+// token; whoever holds the current one must log in again. The refresh token's
+// ID is stable across rotation, so revoking it in storage ends the grant on
+// every replica. A failed revocation is logged; the request is refused either
+// way.
+func (g *refresh) revokeReused(ctx context.Context, id string) *oauth2.Error {
+	revoked, err := g.issuer.Refresh.RevokeToken(ctx, id)
+	switch {
+	case errors.Is(err, storage.ErrNotFound):
+		// Revoked or replaced in the meantime.
+	case err != nil:
+		g.logger.ErrorContext(ctx, "refresh token reuse detected, failed to revoke the grant", "token_id", id, "err", err)
+	default:
+		g.logger.WarnContext(ctx, "refresh token reuse detected, grant revoked",
+			"token_id", id, "client_id", revoked.ClientID, "user_id", revoked.Claims.UserID)
+		audit.RecordPrincipal(ctx, audit.Principal{Subject: revoked.Claims.UserID, Connector: revoked.ConnectorID})
+	}
+	return &oauth2.Error{Type: oauth2.InvalidGrant, Description: "The refresh token was already used; its grant has been revoked.", Status: http.StatusBadRequest}
 }
 
 // sessionID returns the sid for the refreshed tokens, and refuses the refresh when
@@ -249,21 +283,32 @@ func (g *refresh) sessionID(ctx context.Context, refreshToken *storage.RefreshTo
 
 	offlineSessions, err := g.storage.GetOfflineSessions(ctx, refreshToken.Claims.UserID, refreshToken.ConnectorID)
 	if err != nil {
-		if !errors.Is(err, storage.ErrNotFound) {
+		notFound := errors.Is(err, storage.ErrNotFound)
+		if !notFound {
 			g.logger.ErrorContext(ctx, "refresh: failed to read offline session for sid", "err", err)
 		}
 		if bound {
 			// Nothing to check the token against. For a standalone token that costs
 			// only its sid, which can make it look less bound than it is but never
 			// more; for a bound one it would mean handing out a token whose whole
-			// validity rests on a session nobody could read.
+			// validity rests on a session nobody could read. A storage failure is
+			// a server error, not a verdict on the token.
+			if !notFound {
+				return "", &oauth2.Error{Type: oauth2.ServerError, Status: http.StatusInternalServerError}
+			}
 			return "", sessionEndedError()
 		}
 		return "", nil
 	}
 
 	ref, ok := offlineSessions.Refresh[refreshToken.ClientID]
-	if !ok || ref.SessionID == "" {
+	if ok && ref != nil && ref.ID != refreshToken.ID {
+		// Replaced by a later issuance to the client: the session reference,
+		// and anything decided on it, belongs to the token that replaced it.
+		g.logger.InfoContext(ctx, "refresh: refused, token replaced by a later issuance", "client_id", refreshToken.ClientID)
+		return "", refreshLookupError(tokens.ErrRefreshTokenInvalid)
+	}
+	if !ok || ref == nil || ref.SessionID == "" {
 		// Issued outside a browser flow — the password grant, or before sessions were
 		// turned on. There is no session to be bound to, so there is none to end.
 		return "", nil
@@ -273,7 +318,11 @@ func (g *refresh) sessionID(ctx context.Context, refreshToken *storage.RefreshTo
 		return ref.SessionID, nil
 	}
 
-	if !g.sessions.Alive(ctx, ref.SessionID) {
+	alive, err := g.sessions.Check(ctx, ref.SessionID)
+	if err != nil {
+		return "", &oauth2.Error{Type: oauth2.ServerError, Status: http.StatusInternalServerError}
+	}
+	if !alive {
 		// Through the store, not storage.DeleteRefresh: the token and the offline
 		// session's reference to it have to go together, or the admin API lists a
 		// token that no longer exists and fails trying to revoke it.
@@ -388,7 +437,8 @@ func (g *refresh) refreshScopes(req *Request, refreshToken *storage.RefreshToken
 		}
 	}
 	if len(unauthorized) > 0 {
-		return nil, oauth2.Errorf(oauth2.InvalidRequest, http.StatusBadRequest, "Requested scopes contain unauthorized scope(s): %q.", unauthorized)
+		// RFC 6749 §5.2: a scope beyond the one granted is invalid_scope.
+		return nil, oauth2.Errorf(oauth2.InvalidScope, http.StatusBadRequest, "Requested scopes contain unauthorized scope(s): %q.", unauthorized)
 	}
 	return req.Scopes, nil
 }
@@ -480,6 +530,11 @@ func rotateError(err error) *oauth2.Error {
 	}
 	if upstreamRejected(err) {
 		return &oauth2.Error{Type: oauth2.InvalidGrant, Description: "The upstream identity provider rejected the refresh token.", Status: http.StatusBadRequest}
+	}
+	// Replaced by a later issuance, or deleted (revoked, replaced) while
+	// this request was in flight: the token is no longer valid.
+	if errors.Is(err, tokens.ErrRefreshTokenInvalid) || errors.Is(err, storage.ErrNotFound) {
+		return &oauth2.Error{Type: oauth2.InvalidGrant, Description: "Refresh token is invalid or has already been claimed by another client.", Status: http.StatusBadRequest}
 	}
 	return &oauth2.Error{Type: oauth2.InvalidRequest, Status: http.StatusInternalServerError}
 }

@@ -135,8 +135,11 @@ func issueAPIAccessToken(ctx context.Context, issuer *tokens.Issuer, a tokens.AP
 // issueResourceTokens issues the tokens of a user-delegated resource
 // authorization: an RFC 9068 access token for the resource and, when openid
 // was approved, an ID token whose audience stays the client. auth.Scopes
-// holds only the identity scopes. refreshToken, when set, is returned as is.
-func issueResourceTokens(ctx context.Context, logger *slog.Logger, issuer *tokens.Issuer, auth tokens.Authorization, target *ResourceTarget, code, refreshToken string) (Responder, error) {
+// holds only the identity scopes. commit runs once both are signed: it
+// performs the grant's state change (consuming a code) and returns the
+// refresh token for the response, empty for none. A signing failure
+// therefore changes nothing.
+func issueResourceTokens(ctx context.Context, logger *slog.Logger, issuer *tokens.Issuer, auth tokens.Authorization, target *ResourceTarget, code string, commit func() (string, error)) (Responder, error) {
 	fail := func(msg string, err error) (Responder, error) {
 		logger.ErrorContext(ctx, msg, "err", err)
 		return nil, &oauth2.Error{Type: oauth2.ServerError, Status: http.StatusInternalServerError}
@@ -167,11 +170,10 @@ func issueResourceTokens(ctx context.Context, logger *slog.Logger, issuer *token
 		return fail("failed to issue API access token", err)
 	}
 	resp := tokens.Response{
-		AccessToken:  accessToken,
-		TokenType:    tokens.TokenTypeFor(auth.DPoPJKT),
-		ExpiresIn:    int(claims.Expiry - claims.IssuedAt),
-		Scope:        claims.Scope,
-		RefreshToken: refreshToken,
+		AccessToken: accessToken,
+		TokenType:   tokens.TokenTypeFor(auth.DPoPJKT),
+		ExpiresIn:   int(claims.Expiry - claims.IssuedAt),
+		Scope:       claims.Scope,
 
 		AuthorizationDetails: claims.AuthorizationDetails,
 	}
@@ -179,6 +181,9 @@ func issueResourceTokens(ctx context.Context, logger *slog.Logger, issuer *token
 		if resp.IDToken, _, err = issuer.SignIDToken(ctx, auth, accessToken, code); err != nil {
 			return fail("failed to issue ID token", err)
 		}
+	}
+	if resp.RefreshToken, err = commit(); err != nil {
+		return nil, err
 	}
 	audit.RecordIssuance(ctx, audit.Principal{Subject: auth.Claims.UserID, Connector: auth.ConnectorID}, append(slices.Clone(auth.Scopes), target.Scopes...))
 	audit.RecordGrantedDetailTypes(ctx, storage.DetailTypes(target.Details))

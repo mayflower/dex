@@ -66,7 +66,9 @@ refresh with a proof; from then on that key is required. A refresh that fails
 after this first binding, for example because the upstream identity provider
 is unavailable, takes the binding back. Whoever holds an unbound refresh token
 can bind it to their own key; that is no worse than holding a bearer refresh
-token, which can be rotated away from its owner.
+token, which can be rotated away from its owner. Binding does not replace
+rotation: a public client's bound refresh token still rotates on every
+refresh ([resources.md](resources.md#rotation-and-reuse)).
 
 ## Proof checks
 
@@ -234,8 +236,8 @@ nothing without the key.
 ## Introspection
 
 Introspection ([introspection.md](introspection.md)) preserves the binding:
-bound access and refresh tokens report `cnf: {"jkt": "…"}`, and access tokens
-report `token_type: DPoP`. Bearer tokens report `token_type: Bearer` and no
+bound access and refresh tokens report `cnf: {"jkt": "…"}` and
+`token_type: DPoP`. Bearer tokens report `token_type: Bearer` and no
 `cnf`. A resource server that introspects must still check the proof itself.
 
 ## Audit

@@ -10,6 +10,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/dexidp/dex/storage"
 	dexsql "github.com/dexidp/dex/storage/sql"
 )
 
@@ -35,4 +36,20 @@ func TestRefreshGrantStorageBackedPasswordDBSQLite(t *testing.T) {
 	var second tokenResponse
 	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &second))
 	require.NotEqual(t, first, second.RefreshToken, "refresh token was not rotated")
+}
+
+// TestRefreshReuseRevokesGrantSQLite runs the reuse scenario on two replicas
+// with separate connections to one SQLite database: the revocation is made
+// in storage, so the other replica sees it.
+func TestRefreshReuseRevokesGrantSQLite(t *testing.T) {
+	file := t.TempDir() + "/dex.db"
+	testRefreshReuseRevokes(t, func(t *testing.T) (storage.Storage, storage.Storage) {
+		open := func() storage.Storage {
+			s, err := (&dexsql.SQLite3{File: file}).Open(newLogger(t))
+			require.NoError(t, err)
+			t.Cleanup(func() { s.Close() })
+			return s
+		}
+		return open(), open()
+	})
 }
