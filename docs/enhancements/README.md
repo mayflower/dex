@@ -17,7 +17,7 @@ This will make it easier for the community to describe, track, and look through 
 ### Writing an enhancement proposal
 
 1. Fork the repo.
-2. Copy the [`docs/enhancements/_title-YYYY-MM-DD-#issue.md`](docs/enhancements/_title-YYYY-MM-DD-#issue.md) template with the appropriate
+2. Copy the [`docs/enhancements/_title-YYYY-MM-DD-#issue.md`](_title-YYYY-MM-DD-%23issue.md) template with the appropriate
    name.
 3. Fill all sections according to hints in them. Provide as much information as you can.
 4. Submit your PR and discuss it with the Dex team.
