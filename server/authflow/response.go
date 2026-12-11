@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/dexidp/dex/server/audit"
 	"github.com/dexidp/dex/server/oauth2"
 	"github.com/dexidp/dex/server/tokens"
 	"github.com/dexidp/dex/storage"
@@ -60,6 +61,15 @@ func (h *Handler) writeResponse(w http.ResponseWriter, r *http.Request, authReq 
 			return // the handler already wrote the response (error or OOB)
 		}
 	}
+	h.Audit.Emit(ctx, audit.Event{
+		Operation:     audit.OpAuthorize,
+		Action:        responseTypesAction(authReq.ResponseTypes),
+		Outcome:       audit.Success,
+		Reason:        audit.ReasonOK,
+		Client:        identifiedClient(authReq),
+		Principal:     &audit.Principal{Subject: authReq.Claims.UserID, Connector: authReq.ConnectorID},
+		GrantedScopes: authReq.Scopes,
+	})
 
 	// "state" is returned only if the client sent one (RFC 6749 sections
 	// 4.1.2 and 4.2.2). A client that sent none rejects an empty one.

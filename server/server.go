@@ -14,6 +14,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 
 	"github.com/dexidp/dex/pkg/featureflags"
+	"github.com/dexidp/dex/server/audit"
 	"github.com/dexidp/dex/server/authflow"
 	"github.com/dexidp/dex/server/backchannel"
 	"github.com/dexidp/dex/server/connectors"
@@ -63,6 +64,9 @@ type Server struct {
 	// backchannel notifies relying parties that a session ended. Shared with the
 	// gRPC API, which ends sessions too.
 	backchannel *backchannel.Notifier
+
+	// audit records authorization decisions. Shared with the gRPC API.
+	audit *audit.Emitter
 }
 
 // Connectors is the server's connector cache. The gRPC API needs it to
@@ -78,6 +82,10 @@ func (s *Server) Discovery() *discovery.Handler { return s.discovery }
 // API terminates sessions as well, and an RP cannot tell — and has no reason to
 // care — whether a session ended by logout or by an operator's hand.
 func (s *Server) Backchannel() *backchannel.Notifier { return s.backchannel }
+
+// Audit is the server's audit emitter. The gRPC API records its changes with
+// it too.
+func (s *Server) Audit() *audit.Emitter { return s.audit }
 
 // NewServer constructs a server from the provided config.
 func NewServer(ctx context.Context, c Config) (*Server, error) {
@@ -113,6 +121,7 @@ func newServer(ctx context.Context, c Config) (*Server, error) {
 			s.issuer.TypedAccessTokenClients[clientID] = true
 		}
 	}
+	s.audit = audit.New(s.logger, registerer(c.PrometheusRegistry), c.AuditPolicyRevision)
 	s.connectors = connectors.NewCache(s.storage, connectors.Resolver(s.storage, s.logger, ConnectorsConfig))
 	s.backchannel = &backchannel.Notifier{
 		Storage:   s.storage,
@@ -245,6 +254,15 @@ func instrumentHandler(registry *prometheus.Registry) func(string, http.Handler)
 	}
 }
 
+// registerer returns r as a prometheus.Registerer, or nil without a registry,
+// so that a nil *prometheus.Registry never becomes a non-nil interface.
+func registerer(r *prometheus.Registry) prometheus.Registerer {
+	if r == nil {
+		return nil
+	}
+	return r
+}
+
 // idJAGMetrics registers the ID-JAG counters only when ID-JAG is enabled, so a
 // server without it exports no metrics that never move.
 func idJAGMetrics(c Config) *grants.IDJAGMetrics {
@@ -280,6 +298,7 @@ func (s *Server) mount(routes router.Mux, c Config, rc resolvedConfig) {
 			SupportedGrantTypes: rc.grantTypes,
 			IDJAG:               c.IDJAG,
 			IDJAGMetrics:        idJAGMetrics(c),
+			Audit:               s.audit,
 		},
 		&userinfo.Handler{
 			Issuer: s.issuerURL.String(),
@@ -303,6 +322,7 @@ func (s *Server) mount(routes router.Mux, c Config, rc resolvedConfig) {
 			Logger:           s.logger,
 			Issuer:           s.issuer,
 			Connectors:       s.connectors,
+			Audit:            s.audit,
 		},
 		&home.Handler{
 			IssuerURL: s.issuerURL,
@@ -328,6 +348,7 @@ func (s *Server) mount(routes router.Mux, c Config, rc resolvedConfig) {
 			MFAEnabled:             len(c.MFAProviders) > 0,
 			DefaultMFAChain:        c.DefaultMFAChain,
 			SkipApproval:           c.SkipApprovalScreen,
+			Audit:                  s.audit,
 		},
 		&mfa.Handler{
 			Storage:         s.storage,
@@ -346,6 +367,7 @@ func (s *Server) mount(routes router.Mux, c Config, rc resolvedConfig) {
 			IssuerURL:    s.issuerURL,
 			Sessions:     sessions,
 			SkipApproval: c.SkipApprovalScreen,
+			Audit:        s.audit,
 		},
 		&logout.Handler{
 			Storage:     s.storage,
@@ -358,6 +380,7 @@ func (s *Server) mount(routes router.Mux, c Config, rc resolvedConfig) {
 			IssuerURL:   s.issuerURL,
 			Now:         rc.now,
 			Backchannel: s.backchannel,
+			Audit:       s.audit,
 		},
 	} {
 		h.Mount(routes)

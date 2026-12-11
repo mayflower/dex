@@ -14,6 +14,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/dexidp/dex/server/audit"
 	"github.com/dexidp/dex/server/connectors"
 	"github.com/dexidp/dex/server/grants"
 	"github.com/dexidp/dex/server/oauth2"
@@ -53,6 +54,10 @@ type Handler struct {
 	// via grants.ExchangeAuthCode.
 	Issuer     *tokens.Issuer
 	Connectors *connectors.Cache
+
+	// Audit records the device authorization endpoint's decisions and the
+	// user's approvals. Nil disables auditing.
+	Audit *audit.Emitter
 }
 
 // Mount registers the device authorization routes.
@@ -125,6 +130,10 @@ type deviceCodeRequest struct {
 	clientSecret string
 	scopes       []string
 	pkce         storage.PKCE
+
+	// authMethod is how the client presented its credentials, for audit
+	// records.
+	authMethod string
 }
 
 // parseDeviceCodeRequest parses and validates the /device/code form.
@@ -160,6 +169,7 @@ func (h *Handler) parseDeviceCodeRequest(r *http.Request) (deviceCodeRequest, *d
 	return deviceCodeRequest{
 		clientID:     clientID,
 		clientSecret: clientSecret,
+		authMethod:   grants.ClientAuthMethod(r, clientSecret),
 		scopes:       scopes,
 		pkce: storage.PKCE{
 			CodeChallenge:       r.Form.Get("code_challenge"),
@@ -221,7 +231,14 @@ func (h *Handler) createDeviceAuthorization(ctx context.Context, req deviceCodeR
 }
 
 func (h *Handler) handleDeviceCode(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	// The decision is audited like the token endpoint's: the client that
+	// authenticated, or the client_id a refused request named.
+	ev := audit.Event{Operation: audit.OpDeviceAuthorization, Action: actionRequest, Outcome: audit.Failure, Started: time.Now()}
+	defer func() { h.Audit.Emit(ctx, ev) }()
+
 	if r.Method != http.MethodPost {
+		ev.Reason = oauth2.InvalidRequest
 		h.renderError(r, w, http.StatusBadRequest, "Invalid device code request type")
 		h.writeError(w, oauth2.InvalidRequest, "", http.StatusBadRequest)
 		return
@@ -229,23 +246,55 @@ func (h *Handler) handleDeviceCode(w http.ResponseWriter, r *http.Request) {
 
 	req, ferr := h.parseDeviceCodeRequest(r)
 	if ferr != nil {
+		ev.Reason = flowErrorReason(ferr)
+		ev.AttemptedClientID = grants.AttemptedClientID(r, r.Form)
 		h.writeFlowError(r, w, ferr)
 		return
 	}
+	ev.RequestedScopes = req.scopes
 
 	// Issue a code only to a client that can complete the flow.
-	if _, oerr := grants.AuthenticateClient(r.Context(), h.Storage, h.Logger, req.clientID, req.clientSecret); oerr != nil {
+	client, oerr := grants.AuthenticateClient(ctx, h.Storage, h.Logger, req.clientID, req.clientSecret)
+	if oerr != nil {
+		ev.Reason = oerr.Type
+		ev.AttemptedClientID = req.clientID
 		h.writeFlowError(r, w, oauth2FlowError(oerr))
 		return
 	}
+	ev.Client = grants.AuditClient(client, req.authMethod)
 
-	resp, ferr := h.createDeviceAuthorization(r.Context(), req)
+	resp, ferr := h.createDeviceAuthorization(ctx, req)
 	if ferr != nil {
+		ev.Reason = flowErrorReason(ferr)
 		h.writeFlowError(r, w, ferr)
 		return
 	}
 
+	ev.Outcome, ev.Reason = audit.Success, audit.ReasonOK
 	writeDeviceCodeResponse(w, resp)
+}
+
+// Actions of device authorization audit events.
+const (
+	// actionRequest: the client asked for a device and user code at
+	// /device/code (RFC 8628 §3.1).
+	actionRequest = "request"
+	// actionApprove: the user approved the request in the browser and the
+	// device's tokens were issued for the device to collect.
+	actionApprove = "approve"
+)
+
+// flowErrorReason is the audit reason of a failed flow step: its OAuth 2.0
+// error code, server_error for a failure of the server, invalid_request
+// otherwise.
+func flowErrorReason(e *deviceFlowError) string {
+	if e.status >= http.StatusInternalServerError {
+		return audit.ReasonServerError
+	}
+	if e.code != "" {
+		return e.code
+	}
+	return oauth2.InvalidRequest
 }
 
 // writeDeviceCodeResponse writes the device authorization response: it can carry
@@ -327,17 +376,28 @@ func (h *Handler) verifyUserCode(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) handleDeviceCallback(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	// The user's approval is audited once the device's tokens are stored for
+	// it to collect; any step that fails is a failed approval.
+	ev := &audit.Event{Operation: audit.OpDeviceAuthorization, Action: actionApprove, Outcome: audit.Failure, Started: time.Now()}
+	defer func() { h.Audit.Emit(ctx, *ev) }()
+
 	if r.Method != http.MethodGet {
+		ev.Reason = oauth2.InvalidRequest
 		h.Logger.ErrorContext(r.Context(), "unsupported method in device callback", "method", r.Method)
 		h.renderError(r, w, http.StatusBadRequest, "Method not allowed.")
 		return
 	}
 
-	clientName, ferr := h.completeDeviceAuthorization(w, r)
+	clientName, ferr := h.completeDeviceAuthorization(w, r, ev)
 	if ferr != nil {
+		if ev.Reason == "" {
+			ev.Reason = flowErrorReason(ferr)
+		}
 		h.writeFlowError(r, w, ferr)
 		return
 	}
+	ev.Outcome, ev.Reason = audit.Success, audit.ReasonOK
 
 	if err := h.Templates.DeviceSuccess(r, w, clientName); err != nil {
 		h.Logger.ErrorContext(r.Context(), "Server template error", "err", err)
@@ -348,8 +408,8 @@ func (h *Handler) handleDeviceCallback(w http.ResponseWriter, r *http.Request) {
 // completeDeviceAuthorization handles the browser callback: it exchanges the
 // authorization code for tokens and stores them against the device code so the
 // polling device_code grant can return them. It returns the client name for the
-// success page.
-func (h *Handler) completeDeviceAuthorization(w http.ResponseWriter, r *http.Request) (string, *deviceFlowError) {
+// success page. It records what it verified on ev, the approval's audit event.
+func (h *Handler) completeDeviceAuthorization(w http.ResponseWriter, r *http.Request, ev *audit.Event) (string, *deviceFlowError) {
 	ctx := r.Context()
 
 	userCode := r.FormValue("state")
@@ -364,6 +424,12 @@ func (h *Handler) completeDeviceAuthorization(w http.ResponseWriter, r *http.Req
 		h.Logger.ErrorContext(ctx, "OAuth2 authorization error",
 			"error", errMsg,
 			"error_description", r.FormValue("error_description"))
+		// The error parameter is caller-controlled: only a known value
+		// becomes the reason.
+		ev.Reason = audit.ReasonOther
+		if errMsg == oauth2.AccessDenied {
+			ev.Reason = audit.ReasonAccessDenied
+		}
 		return "", &deviceFlowError{status: http.StatusBadRequest, message: "Authorization failed. Please try again."}
 	}
 
@@ -404,10 +470,19 @@ func (h *Handler) completeDeviceAuthorization(w http.ResponseWriter, r *http.Req
 		return "", &deviceFlowError{status: http.StatusBadRequest, message: "Invalid or expired auth code."}
 	}
 
+	// The client is identified by the device request the user approved and
+	// re-checked against the credentials it presented at /device/code; the
+	// browser that carries this callback is not the client. The principal is
+	// the user the stored code was issued for.
+	ev.AttemptedClientID = deviceReq.ClientID
+	ev.RequestedScopes = deviceReq.Scopes
+	ev.Principal = &audit.Principal{Subject: authCode.Claims.UserID, Connector: authCode.ConnectorID}
 	client, oerr := grants.AuthenticateClient(ctx, h.Storage, h.Logger, deviceReq.ClientID, deviceReq.ClientSecret)
 	if oerr != nil {
 		return "", oauth2FlowError(oerr)
 	}
+	ev.AttemptedClientID = ""
+	ev.Client = &audit.Client{ID: client.ID}
 
 	// ExchangeAuthCode consumes the code (its atomic single-use gate) and returns
 	// what to issue; the tokens are minted here.
@@ -421,6 +496,7 @@ func (h *Handler) completeDeviceAuthorization(w http.ResponseWriter, r *http.Req
 		h.Logger.ErrorContext(ctx, "could not issue tokens for device flow", "client_id", deviceReq.ClientID, "err", err)
 		return "", &deviceFlowError{status: http.StatusInternalServerError, message: "Failed to exchange auth code."}
 	}
+	ev.GrantedScopes = auth.Scopes
 
 	old, err := h.Storage.GetDeviceToken(ctx, deviceReq.DeviceCode)
 	if err != nil || h.Now().After(old.Expiry) {

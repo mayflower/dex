@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 
+	"github.com/dexidp/dex/server/audit"
 	"github.com/dexidp/dex/server/oauth2"
 	"github.com/dexidp/dex/storage"
 )
@@ -28,6 +29,46 @@ func ClientCredentials(r *http.Request, form url.Values) (id, secret string, oer
 		return "", "", &oauth2.Error{Type: oauth2.InvalidRequest, Description: "client_secret improperly encoded", Status: http.StatusBadRequest}
 	}
 	return id, secret, nil
+}
+
+// Client authentication methods (RFC 7591 §2) as audit events record them.
+const (
+	AuthMethodSecretBasic = "client_secret_basic"
+	AuthMethodSecretPost  = "client_secret_post"
+	AuthMethodNone        = "none"
+)
+
+// ClientAuthMethod names how a request presented its client credentials: in
+// the Authorization header, as a client_secret form parameter, or not at all
+// (a public client or one without a secret). It reads only what
+// ClientCredentials reads and is meant for audit records.
+func ClientAuthMethod(r *http.Request, secret string) string {
+	if _, _, ok := r.BasicAuth(); ok {
+		return AuthMethodSecretBasic
+	}
+	if secret != "" {
+		return AuthMethodSecretPost
+	}
+	return AuthMethodNone
+}
+
+// AuditClient describes a client that AuthenticateClient verified, for an
+// audit event.
+func AuditClient(client storage.Client, method string) *audit.Client {
+	return &audit.Client{ID: client.ID, Authenticated: true, Method: method}
+}
+
+// AttemptedClientID returns the client identifier a request names, without
+// verifying it. It is meant only for audit records of failed requests, where
+// it is kept apart from authenticated identities; it never fails.
+func AttemptedClientID(r *http.Request, form url.Values) string {
+	if id, _, ok := r.BasicAuth(); ok {
+		if unescaped, err := url.QueryUnescape(id); err == nil {
+			return unescaped
+		}
+		return id
+	}
+	return form.Get("client_id")
 }
 
 // AuthenticateClient looks the client up and checks its secret in constant time.

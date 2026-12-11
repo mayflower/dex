@@ -218,3 +218,13 @@ func TestParseCipherSuites(t *testing.T) {
 		})
 	}
 }
+
+// TestPolicyRevision: the audit policy revision is a short, stable digest of
+// the configuration file that changes with it.
+func TestPolicyRevision(t *testing.T) {
+	a := policyRevision([]byte("issuer: https://a.example\n"))
+	require.Equal(t, a, policyRevision([]byte("issuer: https://a.example\n")))
+	require.NotEqual(t, a, policyRevision([]byte("issuer: https://b.example\n")))
+	require.True(t, strings.HasPrefix(a, "sha256:"))
+	require.Len(t, a, len("sha256:")+16)
+}

@@ -10,6 +10,7 @@ import (
 	"github.com/gorilla/mux"
 
 	"github.com/dexidp/dex/connector"
+	"github.com/dexidp/dex/server/audit"
 	"github.com/dexidp/dex/server/tokens"
 	"github.com/dexidp/dex/storage"
 )
@@ -73,6 +74,7 @@ func (h *Handler) handlePasswordLogin(w http.ResponseWriter, r *http.Request) {
 					// SPNEGO handled the request but reported an error (e.g., LDAP lookup failed
 					// after successful Kerberos auth). Log error details, show generic message to user.
 					h.Logger.ErrorContext(ctx, "SPNEGO authentication error", "err", err)
+					h.auditLoginFailure(ctx, authReq, audit.ReasonConnectorError)
 					h.renderError(r, w, http.StatusUnauthorized, ErrMsgAuthenticationFailed)
 					return
 				}
@@ -105,6 +107,7 @@ func (h *Handler) handlePasswordLogin(w http.ResponseWriter, r *http.Request) {
 		identity, ok, err := pwConn.Login(r.Context(), scopes, username, password)
 		if err != nil {
 			h.Logger.ErrorContext(r.Context(), "failed to login user", "err", err)
+			h.auditLoginFailure(ctx, authReq, audit.ReasonConnectorError)
 			h.renderError(r, w, http.StatusInternalServerError, ErrMsgLoginError)
 			return
 		}
@@ -113,6 +116,7 @@ func (h *Handler) handlePasswordLogin(w http.ResponseWriter, r *http.Request) {
 				h.Logger.ErrorContext(r.Context(), "server template error", "err", err)
 			}
 			h.Logger.ErrorContext(r.Context(), "failed login attempt: Invalid credentials.", "user", username)
+			h.auditLoginFailure(ctx, authReq, audit.ReasonInvalidCredentials)
 			return
 		}
 		authReq, err = h.finalizeLogin(r.Context(), identity, authReq, conn.Connector)

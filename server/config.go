@@ -92,6 +92,10 @@ type Config struct {
 
 	PrometheusRegistry *prometheus.Registry
 
+	// AuditPolicyRevision identifies the effective configuration in audit
+	// events, typically a digest of the configuration file.
+	AuditPolicyRevision string
+
 	HealthChecker gosundheit.Health
 
 	// If enabled, the server will continue starting even if some connectors fail to initialize.

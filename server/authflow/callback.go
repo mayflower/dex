@@ -11,6 +11,7 @@ import (
 	"github.com/gorilla/mux"
 
 	"github.com/dexidp/dex/connector"
+	"github.com/dexidp/dex/server/audit"
 	"github.com/dexidp/dex/server/tokens"
 	"github.com/dexidp/dex/storage"
 )
@@ -89,8 +90,10 @@ func (h *Handler) handleConnectorCallback(w http.ResponseWriter, r *http.Request
 		h.Logger.ErrorContext(r.Context(), "failed to authenticate", "err", err)
 		var groupsErr *connector.UserNotInRequiredGroupsError
 		if errors.As(err, &groupsErr) {
+			h.auditLoginFailure(ctx, authReq, audit.ReasonNotInRequiredGroups)
 			h.renderError(r, w, http.StatusForbidden, ErrMsgNotInRequiredGroups)
 		} else {
+			h.auditLoginFailure(ctx, authReq, audit.ReasonConnectorError)
 			h.renderError(r, w, http.StatusInternalServerError, ErrMsgAuthenticationFailed)
 		}
 		return

@@ -9,6 +9,7 @@ import (
 	"fmt"
 
 	"github.com/dexidp/dex/connector"
+	"github.com/dexidp/dex/server/audit"
 	"github.com/dexidp/dex/server/tokens"
 	"github.com/dexidp/dex/server/useridentity"
 	"github.com/dexidp/dex/storage"
@@ -38,7 +39,15 @@ func (h *Handler) sessionAuthRequest(ctx context.Context, authReq storage.AuthRe
 
 // finalizeLogin associates the user's identity with the current AuthRequest, then returns
 // the approval page's path.
-func (h *Handler) finalizeLogin(ctx context.Context, identity connector.Identity, authReq storage.AuthRequest, conn connector.Connector) (storage.AuthRequest, error) {
+func (h *Handler) finalizeLogin(ctx context.Context, identity connector.Identity, authReq storage.AuthRequest, conn connector.Connector) (_ storage.AuthRequest, err error) {
+	// A failure here (account locked, storage error) is a failed login. It is
+	// recorded with the original request, since the result is zeroed on error.
+	requested := authReq
+	defer func() {
+		if err != nil {
+			h.auditLoginFailure(ctx, requested, audit.ReasonServerError)
+		}
+	}()
 	// Enforce the account lock and persist the user's identity the same way
 	// every login path must. The UserIdentity row only exists when the
 	// sessions feature is on; a first-time login cannot be blocked.
@@ -81,6 +90,14 @@ func (h *Handler) finalizeLogin(ctx context.Context, identity connector.Identity
 		"user_id", claims.UserID,
 		"username", claims.Username, "preferred_username", claims.PreferredUsername,
 		"email", email, "groups", claims.Groups)
+	h.Audit.Emit(ctx, audit.Event{
+		Operation:       audit.OpLogin,
+		Outcome:         audit.Success,
+		Reason:          audit.ReasonOK,
+		Client:          identifiedClient(authReq),
+		Principal:       &audit.Principal{Subject: claims.UserID, Connector: authReq.ConnectorID},
+		RequestedScopes: authReq.Scopes,
+	})
 
 	offlineAccessRequested := false
 	for _, scope := range authReq.Scopes {

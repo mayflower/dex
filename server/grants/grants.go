@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/dexidp/dex/connector"
+	"github.com/dexidp/dex/server/audit"
 	"github.com/dexidp/dex/server/connectors"
 	"github.com/dexidp/dex/server/internal"
 	"github.com/dexidp/dex/server/oauth2"
@@ -28,6 +29,10 @@ type Request struct {
 	Scopes       []string
 	Nonce        string
 	ConnectorID  string
+
+	// ClientAuthMethod is how the client credentials were presented, for
+	// audit records (see ClientAuthMethod).
+	ClientAuthMethod string
 
 	// authorization_code
 	Code         string
@@ -86,6 +91,7 @@ func parseRequest(r *http.Request) (*Request, *oauth2.Error) {
 	if req.ClientID, req.ClientSecret, oerr = ClientCredentials(r, r.PostForm); oerr != nil {
 		return nil, oerr
 	}
+	req.ClientAuthMethod = ClientAuthMethod(r, req.ClientSecret)
 
 	return req, nil
 }
@@ -158,6 +164,8 @@ type Handler struct {
 	SupportedGrantTypes []string
 	IDJAG               *IDJAGConfig
 	IDJAGMetrics        *IDJAGMetrics
+	// Audit records one event per token request. Nil disables auditing.
+	Audit *audit.Emitter
 
 	grants map[string]Grant
 }
@@ -191,79 +199,114 @@ func (h *Handler) Mount(m router.Mux) {
 func (h *Handler) handleToken(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	w.Header().Set("Content-Type", "application/json")
+	// A request refused before it reaches a grant is audited here; dispatch
+	// audits everything a grant handles.
+	reject := func(oerr *oauth2.Error, action string) {
+		h.Audit.Emit(ctx, audit.Event{Operation: audit.OpToken, Action: action, Outcome: audit.Failure, Reason: oerr.Type})
+		h.writeError(ctx, w, oerr)
+	}
 	if r.Method != http.MethodPost {
-		h.writeError(ctx, w, &oauth2.Error{Type: oauth2.InvalidRequest, Description: "method not allowed", Status: http.StatusBadRequest})
+		reject(&oauth2.Error{Type: oauth2.InvalidRequest, Description: "method not allowed", Status: http.StatusBadRequest}, "")
 		return
 	}
 	if err := r.ParseForm(); err != nil {
 		h.Logger.ErrorContext(ctx, "could not parse request body", "err", err)
-		h.writeError(ctx, w, &oauth2.Error{Type: oauth2.InvalidRequest, Status: http.StatusBadRequest})
+		reject(&oauth2.Error{Type: oauth2.InvalidRequest, Status: http.StatusBadRequest}, "")
 		return
 	}
 
 	grantType := r.PostFormValue("grant_type")
 	if !h.dispatch(w, r, grantType) {
 		h.Logger.ErrorContext(ctx, "unsupported grant type", "grant_type", grantType)
-		h.writeError(ctx, w, &oauth2.Error{Type: oauth2.UnsupportedGrantType, Status: http.StatusBadRequest})
+		// The action is a fixed value: the caller's grant_type must not
+		// become a metric label.
+		reject(&oauth2.Error{Type: oauth2.UnsupportedGrantType, Status: http.StatusBadRequest}, "unsupported")
 	}
 }
 
 // dispatch runs the token-endpoint pipeline for the grant registered for
 // grantType. It reports whether a grant handled the request, so the caller can
 // fall back (e.g. the implicit grant, which is not a token-endpoint grant).
+// Every handled request produces exactly one audit event, written after the
+// outcome is final.
 func (h *Handler) dispatch(w http.ResponseWriter, r *http.Request, grantType string) bool {
 	grant, ok := h.grants[grantType]
 	if !ok {
 		return false
 	}
 
-	ctx := r.Context()
-	req, oerr := parseRequest(r)
-	if oerr != nil {
-		h.writeError(ctx, w, oerr)
+	ev := &audit.Event{Operation: audit.OpToken, Action: grant.GrantType(), Outcome: audit.Failure, Started: time.Now()}
+	ctx := audit.WithEvent(r.Context(), ev)
+	defer func() { h.Audit.Emit(ctx, *ev) }()
+	fail := func(err error) bool {
+		ev.Reason = errorReason(err)
+		h.writeError(ctx, w, err)
 		return true
 	}
 
-	// 1. Authenticate the client.
+	req, oerr := parseRequest(r)
+	if oerr != nil {
+		ev.AttemptedClientID = AttemptedClientID(r, r.PostForm)
+		return fail(oerr)
+	}
+	ev.RequestedScopes = req.Scopes
+
+	// 1. Authenticate the client. A grant that does not authenticate it
+	// (device_code) records the client_id the request names as attempted
+	// only, never as an authenticated client.
 	client := storage.Client{}
 	if grant.RequiresClientAuth() {
-		client, ok = h.authenticateClient(ctx, w, req)
-		if !ok {
-			return true
+		client, oerr = AuthenticateClient(ctx, h.Storage, h.Logger, req.ClientID, req.ClientSecret)
+		if oerr != nil {
+			ev.AttemptedClientID = req.ClientID
+			return fail(oerr)
 		}
+		ev.Client = AuditClient(client, req.ClientAuthMethod)
+	} else {
+		ev.AttemptedClientID = req.ClientID
 	}
 
 	// 2. Validate the requested scopes.
 	if oerr := h.validateScopes(ctx, client, req, grant.ScopePolicy()); oerr != nil {
-		h.writeError(ctx, w, oerr)
-		return true
+		return fail(oerr)
 	}
 
 	// 3. Resolve the grant's connector and enforce the connector-authorization
 	// invariant. A grant that uses no connector resolves to the zero Connector.
 	connID, oerr := grant.ConnectorID(ctx, req, client)
 	if oerr != nil {
-		h.writeError(ctx, w, oerr)
-		return true
+		return fail(oerr)
 	}
 	conn, oerr := h.resolveConnector(ctx, connID, client, grant.GrantType())
 	if oerr != nil {
-		h.writeError(ctx, w, oerr)
-		return true
+		return fail(oerr)
 	}
 
 	// 4. Let the grant prove the identity and produce the response.
 	resp, err := grant.Authorize(ctx, req, client, conn)
 	if err != nil {
-		h.writeError(ctx, w, err)
-		return true
+		return fail(err)
 	}
 
-	// 5. Write the response.
+	// 5. Write the response. Success is recorded only once the response that
+	// carries the tokens was written.
 	if err := resp.Write(w); err != nil {
 		h.Logger.ErrorContext(ctx, "failed to write token response", "err", err)
+		ev.Reason = audit.ReasonWriteFailed
+		return true
 	}
+	ev.Outcome, ev.Reason = audit.Success, audit.ReasonOK
 	return true
+}
+
+// errorReason maps an error to its stable audit reason: the OAuth 2.0 error
+// code, or server_error for anything else.
+func errorReason(err error) string {
+	var oerr *oauth2.Error
+	if errors.As(err, &oerr) && oerr != nil {
+		return oerr.Type
+	}
+	return audit.ReasonServerError
 }
 
 // validateScopes validates the requested scopes per the grant's policy: it
@@ -337,17 +380,6 @@ func (h *Handler) resolveConnector(ctx context.Context, connID string, client st
 	return conn, nil
 }
 
-// authenticateClient resolves the client from the parsed credentials. On failure
-// it writes the error response and returns ok=false.
-func (h *Handler) authenticateClient(ctx context.Context, w http.ResponseWriter, req *Request) (storage.Client, bool) {
-	client, oerr := AuthenticateClient(ctx, h.Storage, h.Logger, req.ClientID, req.ClientSecret)
-	if oerr != nil {
-		h.writeError(ctx, w, oerr)
-		return storage.Client{}, false
-	}
-	return client, true
-}
-
 // writeError writes err as an OAuth2 error response. An *oauth2.Error carries its
 // own type/description/status; anything else is reported as a server error.
 func (h *Handler) writeError(ctx context.Context, w http.ResponseWriter, err error) {
@@ -371,7 +403,15 @@ func issueTokens(ctx context.Context, logger *slog.Logger, issuer *tokens.Issuer
 		logger.ErrorContext(ctx, "failed to issue tokens", "err", err)
 		return nil, &oauth2.Error{Type: oauth2.ServerError, Status: http.StatusInternalServerError}
 	}
+	recordIssuance(ctx, auth)
 	return resp, nil
+}
+
+// recordIssuance records the verified principal and the granted scopes of a
+// completed issuance on the request's audit event. Every grant that mints
+// tokens outside issueTokens calls it once its tokens are signed.
+func recordIssuance(ctx context.Context, auth tokens.Authorization) {
+	audit.RecordIssuance(ctx, audit.Principal{Subject: auth.Claims.UserID, Connector: auth.ConnectorID}, auth.Scopes)
 }
 
 // shouldIssueRefreshToken reports whether a refresh token should be issued: the

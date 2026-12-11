@@ -26,6 +26,7 @@ func (h *Handler) handleConnectorLogin(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		h.Logger.ErrorContext(r.Context(), "failed to parse authorization request", "err", err)
 
+		h.auditAuthorizeRejected(ctx, r, err)
 		switch authErr := err.(type) {
 		case *redirectedAuthErr:
 			authErr.Handler().ServeHTTP(w, r)

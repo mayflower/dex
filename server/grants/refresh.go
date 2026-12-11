@@ -174,6 +174,7 @@ func (g *refresh) Authorize(ctx context.Context, req *Request, client storage.Cl
 	}
 
 	ts := tokens.TokenSet{AccessToken: accessToken, IDToken: idToken, RefreshToken: rawNewToken, Expiry: expiry}
+	recordIssuance(ctx, auth)
 	return ts.Response(g.now()), nil
 }
 

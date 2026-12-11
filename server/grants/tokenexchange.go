@@ -114,6 +114,9 @@ func (g *tokenExchange) Authorize(ctx context.Context, req *Request, client stor
 		g.logger.ErrorContext(ctx, "token exchange failed to create new token", "requested_token_type", reqType, "err", err)
 		return nil, &oauth2.Error{Type: oauth2.ServerError, Status: http.StatusInternalServerError}
 	}
+	// The principal is the one the connector verified from the subject
+	// token; the subject token itself is never recorded.
+	recordIssuance(ctx, auth)
 
 	return tokens.Response{
 		AccessToken:     token,

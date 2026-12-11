@@ -11,6 +11,7 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus"
 
+	"github.com/dexidp/dex/server/audit"
 	"github.com/dexidp/dex/server/internal"
 	"github.com/dexidp/dex/server/oauth2"
 	"github.com/dexidp/dex/server/session"
@@ -197,6 +198,9 @@ func (g *idJAG) Authorize(ctx context.Context, req *Request, client storage.Clie
 		return nil, &oauth2.Error{Type: oauth2.ServerError, Status: http.StatusInternalServerError}
 	}
 
+	// The principal is the user of the verified subject token; neither the
+	// subject token nor the ID-JAG is recorded.
+	audit.RecordIssuance(ctx, audit.Principal{Subject: subject.UserId, Connector: subject.ConnId}, scopes)
 	scopesReduced := claims.Scope != strings.Join(req.Scopes, " ")
 	g.logger.InfoContext(ctx, "ID-JAG issued", append(logAttrs, "granted_scope", scopes, "jti", claims.JWTID)...)
 	g.metrics.issue(scopesReduced)

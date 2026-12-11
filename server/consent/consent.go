@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 
+	"github.com/dexidp/dex/server/audit"
 	"github.com/dexidp/dex/server/internal"
 	"github.com/dexidp/dex/server/oauth2"
 	"github.com/dexidp/dex/server/router"
@@ -25,6 +26,8 @@ type Handler struct {
 	IssuerURL    oauth2.IssuerURL
 	Sessions     *session.Manager
 	SkipApproval bool
+	// Audit records consent decisions. Nil disables auditing.
+	Audit *audit.Emitter
 }
 
 // renderError renders a user-facing HTML error page.
@@ -102,7 +105,15 @@ func (h *Handler) handleApproval(w http.ResponseWriter, r *http.Request) {
 			h.Logger.ErrorContext(ctx, "server template error", "err", err)
 		}
 	case http.MethodPost:
+		consentEvent := audit.Event{
+			Operation: audit.OpConsent,
+			Client:    &audit.Client{ID: authReq.ClientID},
+			Principal: &audit.Principal{Subject: authReq.Claims.UserID, Connector: authReq.ConnectorID},
+		}
 		if r.FormValue("approval") != "approve" {
+			consentEvent.Action, consentEvent.Outcome, consentEvent.Reason = "deny", audit.Failure, audit.ReasonAccessDenied
+			consentEvent.RequestedScopes = authReq.Scopes
+			h.Audit.Emit(ctx, consentEvent)
 			h.renderError(r, w, http.StatusInternalServerError, "Approval rejected.")
 			return
 		}
@@ -119,6 +130,9 @@ func (h *Handler) handleApproval(w http.ResponseWriter, r *http.Request) {
 				h.Logger.ErrorContext(ctx, "failed to update user identity consents", "err", err)
 			}
 		}
+		consentEvent.Action, consentEvent.Outcome, consentEvent.Reason = "approve", audit.Success, audit.ReasonOK
+		consentEvent.GrantedScopes = authReq.Scopes
+		h.Audit.Emit(ctx, consentEvent)
 		http.Redirect(w, r, h.buildApprovedURL(authReq), http.StatusSeeOther)
 	}
 }
