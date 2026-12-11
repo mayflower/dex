@@ -89,6 +89,8 @@ jobs:
             type=ref,event=pr,prefix=pr-,suffix=-${{ matrix.variant }}
             type=semver,pattern={{raw}},suffix=-${{ matrix.variant }}
             type=raw,value=latest,enable={{is_default_branch}},suffix=-${{ matrix.variant }}
+            type=sha,prefix=production-,enable=${{ github.ref == 'refs/heads/production' && matrix.variant == 'alpine' }}
+            type=sha,prefix=production-,suffix=-${{ matrix.variant }},enable=${{ github.ref == 'refs/heads/production' }}
           labels: |
             org.opencontainers.image.documentation=https://dexidp.io/docs/
 

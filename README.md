@@ -24,6 +24,13 @@ is in [docs/agent-identity](docs/agent-identity/README.md). Start with
 upstream Dex, read [upgrading](docs/agent-identity/upgrading.md): some
 upstream behavior changes without any configuration.
 
+Container images of the `production` branch are published to
+`ghcr.io/mayflower/dex` once its tests and linter pass: `production` follows
+the branch, `production-<short sha>` names one commit, and both have
+`-alpine` and `-distroless` variants (the untagged suffix is Alpine). Pushes
+to `master` publish `master` images the same way, without waiting for the
+tests.
+
 ## ID Tokens
 
 ID Tokens are an OAuth2 extension introduced by OpenID Connect and dex's primary feature. ID Tokens are [JSON Web Tokens][jwt-io] (JWTs) signed by dex and returned as part of the OAuth2 response that attests to the end user's identity. An example JWT might look like:

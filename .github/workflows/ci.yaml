@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [master]
+    branches: [master, production]
   pull_request:
 
 permissions:
@@ -245,9 +245,30 @@ jobs:
 
   artifacts:
     name: Artifacts
+    # The production branch publishes only after its tests (below).
+    if: github.ref != 'refs/heads/production'
     uses: ./.github/workflows/artifacts.yaml
     with:
       publish: ${{ github.event_name == 'push' }}
+    secrets:
+      DOCKER_USERNAME: ${{ secrets.DOCKER_USERNAME }}
+      DOCKER_PASSWORD: ${{ secrets.DOCKER_PASSWORD }}
+    permissions:
+      attestations: write
+      contents: read
+      packages: write
+      id-token: write
+      security-events: write
+
+  production-image:
+    name: Production image
+    # Built from the production branch once the tests and the linter passed;
+    # tagged production, production-<sha> and their -alpine/-distroless variants.
+    needs: [test, lint]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/production'
+    uses: ./.github/workflows/artifacts.yaml
+    with:
+      publish: true
     secrets:
       DOCKER_USERNAME: ${{ secrets.DOCKER_USERNAME }}
       DOCKER_PASSWORD: ${{ secrets.DOCKER_PASSWORD }}
