@@ -229,12 +229,14 @@ func (h *Handler) handleDeviceCode(w http.ResponseWriter, r *http.Request) {
 
 	req, ferr := h.parseDeviceCodeRequest(r)
 	if ferr != nil {
+		grants.Challenge(w, r, ferr.code, ferr.status)
 		h.writeFlowError(r, w, ferr)
 		return
 	}
 
 	// Issue a code only to a client that can complete the flow.
 	if _, oerr := grants.AuthenticateClient(r.Context(), h.Storage, h.Logger, req.clientID, req.clientSecret); oerr != nil {
+		grants.Challenge(w, r, oerr.Type, oerr.Status)
 		h.writeFlowError(r, w, oauth2FlowError(oerr))
 		return
 	}

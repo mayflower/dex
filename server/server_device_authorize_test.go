@@ -301,6 +301,12 @@ func TestDeviceCodeClientAuthentication(t *testing.T) {
 			if rr.Code != tc.expectedCode {
 				t.Fatalf("expected status %d, got %d: %s", tc.expectedCode, rr.Code, rr.Body)
 			}
+			// RFC 6749 §5.2: a client that failed to authenticate through the
+			// Authorization header gets a Basic challenge.
+			wantChallenge := tc.expectedCode == http.StatusUnauthorized && tc.basicID != ""
+			if challenge := rr.Header().Get("WWW-Authenticate"); wantChallenge != (challenge == `Basic realm="dex"`) {
+				t.Errorf("status %d with WWW-Authenticate %q", rr.Code, challenge)
+			}
 			if tc.expectedID == "" {
 				return
 			}
@@ -316,5 +322,44 @@ func TestDeviceCodeClientAuthentication(t *testing.T) {
 				t.Errorf("stored client_id %q, want %q", dr.ClientID, tc.expectedID)
 			}
 		})
+	}
+}
+
+// TestDeviceCodeMalformedBasicAuth checks that a malformed Basic header at the
+// device authorization endpoint is a failed client authentication (RFC 6749
+// §5.2), not a fallback to the form credentials.
+func TestDeviceCodeMalformedBasicAuth(t *testing.T) {
+	httpServer, s := newTestServer(t, nil)
+	defer httpServer.Close()
+
+	if err := s.storage.CreateClient(t.Context(), storage.Client{
+		ID:           "conf",
+		Secret:       "s3cret",
+		RedirectURIs: []string{s.issuerURL.AbsPath("/device/callback")},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	form := url.Values{"client_id": {"conf"}, "client_secret": {"s3cret"}}
+	req := httptest.NewRequest(http.MethodPost, s.issuerURL.AbsPath("/device/code"), strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Authorization", "Basic !!!")
+	rr := httptest.NewRecorder()
+	s.ServeHTTP(rr, req)
+
+	if rr.Code != http.StatusUnauthorized {
+		t.Fatalf("expected status %d, got %d: %s", http.StatusUnauthorized, rr.Code, rr.Body)
+	}
+	var resp struct {
+		Error string `json:"error"`
+	}
+	if err := json.Unmarshal(rr.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	if resp.Error != "invalid_client" {
+		t.Errorf("error %q, want invalid_client", resp.Error)
+	}
+	if challenge := rr.Header().Get("WWW-Authenticate"); challenge != `Basic realm="dex"` {
+		t.Errorf("WWW-Authenticate %q", challenge)
 	}
 }

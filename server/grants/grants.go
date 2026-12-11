@@ -201,7 +201,19 @@ func (h *Handler) handleToken(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// RFC 6749 §3.1, §3.2: an empty parameter counts as omitted, and a
+	// parameter must not be repeated, except the RFC 8707 resource and the
+	// RFC 8693 audience parameters.
+	if oerr := oauth2.NormalizeParams(r.PostForm, "resource", "audience"); oerr != nil {
+		h.writeError(ctx, w, oerr)
+		return
+	}
+
 	grantType := r.PostFormValue("grant_type")
+	if grantType == "" {
+		h.writeError(ctx, w, &oauth2.Error{Type: oauth2.InvalidRequest, Description: "Missing grant_type parameter.", Status: http.StatusBadRequest})
+		return
+	}
 	if !h.dispatch(w, r, grantType) {
 		h.Logger.ErrorContext(ctx, "unsupported grant type", "grant_type", grantType)
 		h.writeError(ctx, w, &oauth2.Error{Type: oauth2.UnsupportedGrantType, Status: http.StatusBadRequest})
@@ -220,6 +232,7 @@ func (h *Handler) dispatch(w http.ResponseWriter, r *http.Request, grantType str
 	ctx := r.Context()
 	req, oerr := parseRequest(r)
 	if oerr != nil {
+		Challenge(w, r, oerr.Type, oerr.Status)
 		h.writeError(ctx, w, oerr)
 		return true
 	}
@@ -227,7 +240,7 @@ func (h *Handler) dispatch(w http.ResponseWriter, r *http.Request, grantType str
 	// 1. Authenticate the client.
 	client := storage.Client{}
 	if grant.RequiresClientAuth() {
-		client, ok = h.authenticateClient(ctx, w, req)
+		client, ok = h.authenticateClient(ctx, w, r, req)
 		if !ok {
 			return true
 		}
@@ -338,10 +351,12 @@ func (h *Handler) resolveConnector(ctx context.Context, connID string, client st
 }
 
 // authenticateClient resolves the client from the parsed credentials. On failure
-// it writes the error response and returns ok=false.
-func (h *Handler) authenticateClient(ctx context.Context, w http.ResponseWriter, req *Request) (storage.Client, bool) {
+// it writes the error response, with a Basic challenge when r used the
+// Authorization header, and returns ok=false.
+func (h *Handler) authenticateClient(ctx context.Context, w http.ResponseWriter, r *http.Request, req *Request) (storage.Client, bool) {
 	client, oerr := AuthenticateClient(ctx, h.Storage, h.Logger, req.ClientID, req.ClientSecret)
 	if oerr != nil {
+		Challenge(w, r, oerr.Type, oerr.Status)
 		h.writeError(ctx, w, oerr)
 		return storage.Client{}, false
 	}
