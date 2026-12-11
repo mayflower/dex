@@ -43,6 +43,8 @@ const (
 	FieldCreatedAt = "created_at"
 	// FieldLastUsed holds the string denoting the last_used field in the database.
 	FieldLastUsed = "last_used"
+	// FieldClientSource holds the string denoting the client_source field in the database.
+	FieldClientSource = "client_source"
 	// Table holds the table name of the refreshtoken in the database.
 	Table = "refresh_tokens"
 )
@@ -65,6 +67,7 @@ var Columns = []string{
 	FieldObsoleteToken,
 	FieldCreatedAt,
 	FieldLastUsed,
+	FieldClientSource,
 }
 
 // ValidColumn reports if the column name is valid (part of the table columns).
@@ -94,6 +97,8 @@ var (
 	DefaultCreatedAt func() time.Time
 	// DefaultLastUsed holds the default value on creation for the "last_used" field.
 	DefaultLastUsed func() time.Time
+	// DefaultClientSource holds the default value on creation for the "client_source" field.
+	DefaultClientSource string
 	// IDValidator is a validator for the "id" field. It is called by the builders before save.
 	IDValidator func(string) error
 )
@@ -164,4 +169,9 @@ func ByCreatedAt(opts ...sql.OrderTermOption) OrderOption {
 // ByLastUsed orders the results by the last_used field.
 func ByLastUsed(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldLastUsed, opts...).ToFunc()
+}
+
+// ByClientSource orders the results by the client_source field.
+func ByClientSource(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldClientSource, opts...).ToFunc()
 }

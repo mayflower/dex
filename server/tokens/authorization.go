@@ -27,6 +27,11 @@ type Authorization struct {
 	// that user happens to have open to tokens minted by the password, token
 	// exchange and client credentials grants — none of which joined it.
 	SessionID string
+
+	// ClientSource is where the client was resolved from (empty: a
+	// registered client); a refresh token created from this authorization
+	// keeps it, and only a client of the same source may redeem it.
+	ClientSource string
 }
 
 // TokenSet is what the /token endpoint returns for an Authorization.

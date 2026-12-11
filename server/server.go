@@ -14,9 +14,12 @@ import (
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 
 	"github.com/dexidp/dex/pkg/featureflags"
+	"github.com/dexidp/dex/pkg/httpclient"
 	"github.com/dexidp/dex/server/authflow"
 	"github.com/dexidp/dex/server/backchannel"
+	"github.com/dexidp/dex/server/cimd"
 	"github.com/dexidp/dex/server/clientauth"
+	"github.com/dexidp/dex/server/clientlookup"
 	"github.com/dexidp/dex/server/connectors"
 	"github.com/dexidp/dex/server/consent"
 	"github.com/dexidp/dex/server/device"
@@ -142,6 +145,8 @@ func newServer(ctx context.Context, c Config) (*Server, error) {
 		PKCEMethods:     c.PKCE.CodeChallengeMethodsSupported,
 		SessionsEnabled: c.SessionConfig != nil,
 		IDJAGEnabled:    c.IDJAG != nil,
+
+		ClientMetadataEnabled: c.ClientMetadata != nil,
 	}
 
 	if err := s.openConnectors(ctx, c); err != nil {
@@ -282,16 +287,41 @@ func (s *Server) mount(routes router.Mux, c Config, rc resolvedConfig) {
 	// rest.
 	sessions := s.sessions
 
+	// One client lookup for every endpoint: registered clients, and with
+	// ClientMetadata clients resolved from Client ID Metadata Documents.
+	clients := &clientlookup.Lookup{Storage: s.storage}
 	// One client authenticator for the token endpoint and the device flow:
 	// both verify credentials, including private_key_jwt assertions and their
 	// replay state, the same way.
 	clientAuth := &clientauth.Authenticator{
 		Storage: s.storage,
 		Logger:  s.logger,
+		Clients: clients,
 		Issuer:  s.issuerURL.String(),
 		Keys:    &clientauth.KeyResolver{Logger: s.logger, Now: rc.now, HTTPClient: c.ClientKeysHTTPClient},
 		Replay:  s.replay,
 		Now:     rc.now,
+	}
+	if m := c.ClientMetadata; m != nil {
+		if m.Issuer == "" {
+			m.Issuer = s.issuerURL.String()
+		}
+		if m.Logger == nil {
+			m.Logger = s.logger
+		}
+		if m.HTTPClient == nil {
+			m.HTTPClient = cimd.NewHTTPClient(httpclient.RestrictedOptions{})
+		}
+		// CIMD draft-03 §10.1: a client ID must not name a server Dex
+		// trusts, such as an authorization server ID-JAGs are issued for.
+		m.ReservedIdentifiers = append(m.ReservedIdentifiers, trustedServerIDs(c)...)
+		clients.Metadata = m
+		// Key URLs in metadata documents are as untrusted as the documents
+		// (CIMD draft-03 §10.7): fetch them with the same restricted client.
+		clientAuth.MetadataKeys = &clientauth.KeyResolver{
+			Logger: s.logger, Now: rc.now, HTTPClient: m.HTTPClient,
+			MaxConcurrentFetches: cimd.DefaultMaxConcurrentFetches,
+		}
 	}
 
 	for _, h := range []router.Handler{
@@ -317,6 +347,7 @@ func (s *Server) mount(routes router.Mux, c Config, rc resolvedConfig) {
 			Logger: s.logger,
 		},
 		&introspection.Handler{
+			Clients:       clients,
 			Issuer:        s.issuerURL.String(),
 			Signer:        c.Signer,
 			Storage:       s.storage,
@@ -343,6 +374,7 @@ func (s *Server) mount(routes router.Mux, c Config, rc resolvedConfig) {
 			Sessions:  sessions,
 		},
 		&authflow.Handler{
+			Clients:                clients,
 			IssuerURL:              s.issuerURL,
 			Connectors:             s.connectors,
 			Storage:                s.storage,
@@ -361,6 +393,7 @@ func (s *Server) mount(routes router.Mux, c Config, rc resolvedConfig) {
 			SkipApproval:           c.SkipApprovalScreen,
 		},
 		&mfa.Handler{
+			Clients:         clients,
 			Storage:         s.storage,
 			Templates:       s.templates,
 			Logger:          s.logger,
@@ -371,6 +404,7 @@ func (s *Server) mount(routes router.Mux, c Config, rc resolvedConfig) {
 			Connectors:      s.connectors,
 		},
 		&consent.Handler{
+			Clients:      clients,
 			Storage:      s.storage,
 			Templates:    s.templates,
 			Logger:       s.logger,
@@ -380,6 +414,7 @@ func (s *Server) mount(routes router.Mux, c Config, rc resolvedConfig) {
 		},
 		&logout.Handler{
 			Storage:     s.storage,
+			Clients:     clients,
 			Templates:   s.templates,
 			Logger:      s.logger,
 			Sessions:    sessions,
@@ -467,4 +502,17 @@ func (s *Server) startGarbageCollection(ctx context.Context, frequency time.Dura
 // server still serves directly (e.g. /healthz).
 func (s *Server) renderError(r *http.Request, w http.ResponseWriter, status int, description string) {
 	templates.RenderError(s.templates, s.logger, r, w, status, description)
+}
+
+// trustedServerIDs are the identifiers of servers configured as trusted that a
+// Client ID Metadata Document URL must not equal (CIMD draft-03 §10.1): the
+// authorization servers ID-JAGs are issued for.
+func trustedServerIDs(c Config) []string {
+	var ids []string
+	if c.IDJAG != nil {
+		for _, p := range c.IDJAG.Policies {
+			ids = append(ids, p.AllowedAudiences...)
+		}
+	}
+	return ids
 }

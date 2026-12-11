@@ -83,6 +83,10 @@ func (RefreshToken) Fields() []ent.Field {
 		field.Time("last_used").
 			SchemaType(timeSchema).
 			Default(time.Now),
+		// Where the client was resolved from; empty for registered clients.
+		field.Text("client_source").
+			SchemaType(textSchema).
+			Default(""),
 	}
 }
 

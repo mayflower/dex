@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"time"
 
+	"github.com/dexidp/dex/server/clientlookup"
 	"github.com/dexidp/dex/server/connectors"
 	"github.com/dexidp/dex/server/oauth2"
 	"github.com/dexidp/dex/server/tokens"
@@ -65,7 +66,7 @@ func (g *authorizationCode) Authorize(ctx context.Context, req *Request, client 
 		return nil, &oauth2.Error{Type: oauth2.InvalidRequest, Description: "redirect_uri did not match URI from initial request.", Status: http.StatusBadRequest}
 	}
 
-	auth, withRefresh, err := ExchangeAuthCode(ctx, g.storage, g.connectors, g.logger, authCode, client)
+	auth, withRefresh, err := ExchangeAuthCode(ctx, g.storage, g.connectors, g.logger, authCode, client, req.ClientAuth.Binding(), req.ClientAuth.Restrictions)
 	if err != nil {
 		return nil, err
 	}
@@ -83,7 +84,19 @@ func (g *authorizationCode) Authorize(ctx context.Context, req *Request, client 
 // and is rejected — a code yields tokens at most once. Consuming it before
 // minting means a signing failure afterwards leaves the code spent, which is the
 // right trade: replay safety over a retry on a rare signer outage.
-func ExchangeAuthCode(ctx context.Context, s storage.Storage, conns *connectors.Cache, logger *slog.Logger, authCode storage.AuthCode, client storage.Client) (tokens.Authorization, bool, error) {
+//
+// clientSource is the binding of the redeeming client (clientauth.Result
+// .Binding) and restrictions the limits of a metadata client (nil for a
+// registered one).
+func ExchangeAuthCode(ctx context.Context, s storage.Storage, conns *connectors.Cache, logger *slog.Logger, authCode storage.AuthCode, client storage.Client, clientSource string, restrictions *clientlookup.Restrictions) (tokens.Authorization, bool, error) {
+	// The code was issued to a client of one source (registered or a
+	// metadata document): a client of another source with the same ID, for
+	// example one registered after a metadata client used that URL, does
+	// not redeem it.
+	if authCode.ClientSource != clientSource {
+		logger.InfoContext(ctx, "auth code issued to a client of another source", "client_id", client.ID)
+		return tokens.Authorization{}, false, &oauth2.Error{Type: oauth2.InvalidGrant, Description: "Invalid or expired code parameter.", Status: http.StatusBadRequest}
+	}
 	if err := s.DeleteAuthCode(ctx, authCode.ID); err != nil {
 		if err == storage.ErrNotFound {
 			return tokens.Authorization{}, false, &oauth2.Error{Type: oauth2.InvalidGrant, Description: "Invalid or expired code parameter.", Status: http.StatusBadRequest}
@@ -108,6 +121,8 @@ func ExchangeAuthCode(ctx context.Context, s storage.Storage, conns *connectors.
 		// means — where the token came from. Whether that token is good for
 		// anything is the session check in introspection and refresh.
 		SessionID: authCode.SessionID,
+
+		ClientSource: authCode.ClientSource,
 	}
 
 	// A refresh token is only issued when the connector supports it, the grant
@@ -118,5 +133,7 @@ func ExchangeAuthCode(ctx context.Context, s storage.Storage, conns *connectors.
 		return tokens.Authorization{}, false, &oauth2.Error{Type: oauth2.ServerError, Status: http.StatusInternalServerError}
 	}
 
-	return auth, shouldIssueRefreshToken(conn, authCode.Scopes), nil
+	// A metadata client gets a refresh token only if it may use one.
+	withRefresh := shouldIssueRefreshToken(conn, authCode.Scopes) && restrictions.AllowsGrant(oauth2.GrantTypeRefreshToken)
+	return auth, withRefresh, nil
 }

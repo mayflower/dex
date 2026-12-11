@@ -96,6 +96,8 @@ func (AuthRequest) Fields() []ent.Field {
 		field.Text("prompt").SchemaType(textSchema).Default(""),
 		field.Int("max_age").Default(-1),
 		field.Time("auth_time").SchemaType(timeSchema).Optional(),
+		// Where the client was resolved from; empty for registered clients.
+		field.Text("client_source").SchemaType(textSchema).Default(""),
 	}
 }
 

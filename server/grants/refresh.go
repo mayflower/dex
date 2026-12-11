@@ -63,6 +63,12 @@ func (g *refresh) ConnectorID(ctx context.Context, req *Request, client storage.
 	if err != nil {
 		return "", refreshLookupError(err)
 	}
+	// Only a client of the source the token was issued to (registered or a
+	// metadata document) redeems it.
+	if refreshToken.ClientSource != req.ClientAuth.Binding() {
+		g.logger.InfoContext(ctx, "refresh token issued to a client of another source", "client_id", client.ID)
+		return "", &oauth2.Error{Type: oauth2.InvalidGrant, Description: "Refresh token is invalid or has already been claimed by another client.", Status: http.StatusBadRequest}
+	}
 
 	req.refresh, req.refreshID = refreshToken, token
 	return refreshToken.ConnectorID, nil

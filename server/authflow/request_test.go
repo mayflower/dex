@@ -990,3 +990,30 @@ func TestParseAuthorizationRequest_IDTokenHint(t *testing.T) {
 		assert.Equal(t, "", hintSubject)
 	})
 }
+
+// TestLoopbackRedirectPort: a public client's loopback redirect URI
+// registered without a port matches any port (RFC 8252 §7.3), nothing else.
+func TestLoopbackRedirectPort(t *testing.T) {
+	public := storage.Client{Public: true, RedirectURIs: []string{"http://127.0.0.1/cb", "http://[::1]:8000/cb?x=1", "http://localhost/cb", "https://app.example.com/cb"}}
+	for uri, want := range map[string]bool{
+		"http://127.0.0.1:49152/cb":      true,
+		"http://127.0.0.1/cb":            true,
+		"http://[::1]:1234/cb?x=1":       true,
+		"http://localhost:5000/cb":       true,
+		"http://127.0.0.1:49152/cb/x":    false,
+		"http://127.0.0.1:49152/other":   false,
+		"http://localhost:5000/cb?x=1":   false,
+		"http://[::1]:1234/cb":           false,
+		"http://127.0.0.2:49152/cb":      false,
+		"http://localhost:5000/cb#frag":  false,
+		"http://user@127.0.0.1:1/cb":     false,
+		"https://127.0.0.1:49152/cb":     false,
+		"https://app.example.com:444/cb": false,
+	} {
+		require.Equal(t, want, validateRedirectURI(public, uri), uri)
+	}
+	confidential := public
+	confidential.Public = false
+	require.False(t, validateRedirectURI(confidential, "http://127.0.0.1:49152/cb"), "the exception is for public (native) clients")
+	require.True(t, validateRedirectURI(confidential, "http://127.0.0.1/cb"))
+}

@@ -33,6 +33,8 @@ type Handler struct {
 	PKCEMethods     []string
 	SessionsEnabled bool
 	IDJAGEnabled    bool
+	// ClientMetadataEnabled advertises Client ID Metadata Documents.
+	ClientMetadataEnabled bool
 
 	// Now is the clock, for tests. Defaults to time.Now.
 	Now func() time.Time
@@ -81,6 +83,9 @@ type Document struct {
 	// IdentityChainingTokenTypes advertises ID-JAG issuance
 	// (draft-ietf-oauth-identity-assertion-authz-grant §7.1).
 	IdentityChainingTokenTypes []string `json:"identity_chaining_requested_token_types_supported,omitempty"`
+	// ClientIDMetadataDocument advertises Client ID Metadata Documents
+	// (draft-ietf-oauth-client-id-metadata-document-03 §5).
+	ClientIDMetadataDocument bool `json:"client_id_metadata_document_supported,omitempty"`
 }
 
 // Keys serves the JSON Web Key Set.
@@ -262,6 +267,7 @@ func (h *Handler) construct(ctx context.Context) (Document, error) {
 	if h.IDJAGEnabled {
 		d.IdentityChainingTokenTypes = []string{oauth2.TokenTypeIDJAG}
 	}
+	d.ClientIDMetadataDocument = h.ClientMetadataEnabled
 
 	return d, err
 }

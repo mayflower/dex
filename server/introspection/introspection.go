@@ -10,6 +10,7 @@ import (
 
 	"github.com/coreos/go-oidc/v3/oidc"
 
+	"github.com/dexidp/dex/server/clientlookup"
 	"github.com/dexidp/dex/server/internal"
 	"github.com/dexidp/dex/server/oauth2"
 	"github.com/dexidp/dex/server/router"
@@ -174,6 +175,11 @@ type Handler struct {
 	// still alive. Nil when sessions are disabled, in which case no token carries
 	// a sid and there is nothing to check.
 	Sessions *session.Manager
+
+	// Clients resolves the clients tokens were issued to: registered
+	// clients and metadata-document clients, which have no stored record.
+	// Nil resolves registered clients only.
+	Clients *clientlookup.Lookup
 }
 
 // Mount registers the introspection route.
@@ -254,6 +260,9 @@ func (h *Handler) introspectRefreshToken(ctx context.Context, token string) (*In
 		h.Logger.ErrorContext(ctx, "failed to get refresh token", "err", err)
 		return nil, newIntrospectInternalServerError()
 	}
+	if refresh.ClientSource != "" && !h.metadataRefreshUsable(ctx, refresh) {
+		return nil, newIntrospectInactiveTokenError()
+	}
 
 	subjectString, sErr := tokens.GenSubject(refresh.Claims.UserID, refresh.ConnectorID)
 	if sErr != nil {
@@ -331,7 +340,7 @@ func (h *Handler) introspectAccessToken(ctx context.Context, token string) (*Int
 		return nil, newIntrospectInternalServerError()
 	}
 
-	client, err := h.Storage.GetClient(ctx, clientID)
+	client, err := h.client(ctx, clientID)
 	if err != nil {
 		// A token whose client has been deleted no longer resolves on this
 		// server, so RFC 7662 §2.2 wants it reported as inactive rather than as
@@ -424,4 +433,45 @@ func introspectInactiveErr(w http.ResponseWriter) {
 	json.NewEncoder(w).Encode(struct {
 		Active bool `json:"active"`
 	}{Active: false})
+}
+
+func (h *Handler) clients() *clientlookup.Lookup {
+	if h.Clients != nil {
+		return h.Clients
+	}
+	return &clientlookup.Lookup{Storage: h.Storage}
+}
+
+// client resolves the client a token was issued to. A registered client that
+// was deleted, or a metadata document that is now invalid, is ErrNotFound: its
+// tokens are inactive. A document that is only temporarily unavailable keeps
+// the token active (CIMD draft-03 §6.1: an outage revokes nothing); the
+// client then carries no configuration beyond its ID.
+func (h *Handler) client(ctx context.Context, clientID string) (storage.Client, error) {
+	c, err := h.clients().Get(ctx, clientID)
+	var lerr *clientlookup.Error
+	switch {
+	case err == nil:
+		return c.Client, nil
+	case errors.As(err, &lerr) && lerr.Kind == clientlookup.Transient:
+		h.Logger.WarnContext(ctx, "introspection: client metadata unavailable, token stays active", "client_id", clientID)
+		return storage.Client{ID: clientID}, nil
+	case errors.As(err, &lerr):
+		return storage.Client{}, storage.ErrNotFound
+	default:
+		return storage.Client{}, err
+	}
+}
+
+// metadataRefreshUsable reports whether the metadata client a refresh token
+// was issued to could still redeem it: its document resolves to a client of
+// the same binding that may use the refresh grant. A document that is only
+// temporarily unavailable keeps the token active.
+func (h *Handler) metadataRefreshUsable(ctx context.Context, refresh *storage.RefreshToken) bool {
+	c, err := h.clients().Get(ctx, refresh.ClientID)
+	if err != nil {
+		return clientlookup.IsTransient(err)
+	}
+	return clientlookup.Binding(c.Provenance, c.Public) == refresh.ClientSource &&
+		c.Restrictions.AllowsGrant(oauth2.GrantTypeRefreshToken)
 }

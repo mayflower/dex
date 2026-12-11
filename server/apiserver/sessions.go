@@ -7,6 +7,7 @@ import (
 
 	"github.com/dexidp/dex/api/v2"
 	"github.com/dexidp/dex/pkg/featureflags"
+	"github.com/dexidp/dex/server/consent"
 	"github.com/dexidp/dex/storage"
 )
 
@@ -212,10 +213,18 @@ func (d dexAPI) RevokeConsent(ctx context.Context, req *api.RevokeConsentReq) (*
 	}
 
 	if err := d.s.UpdateUserIdentity(ctx, req.UserId, req.ConnectorId, func(old storage.UserIdentity) (storage.UserIdentity, error) {
-		if _, ok := old.Consents[req.ClientId]; !ok {
+		// Revoking a client's consent covers a metadata-document client's
+		// consent under every document version.
+		found := false
+		for key := range old.Consents {
+			if consent.KeyBelongsTo(key, req.ClientId) {
+				delete(old.Consents, key)
+				found = true
+			}
+		}
+		if !found {
 			return old, errIdentityUnchanged
 		}
-		delete(old.Consents, req.ClientId)
 		return old, nil
 	}); err != nil {
 		if errors.Is(err, errIdentityUnchanged) || errors.Is(err, storage.ErrNotFound) {

@@ -174,6 +174,11 @@ func AuthTime(v time.Time) predicate.AuthRequest {
 	return predicate.AuthRequest(sql.FieldEQ(FieldAuthTime, v))
 }
 
+// ClientSource applies equality check predicate on the "client_source" field. It's identical to ClientSourceEQ.
+func ClientSource(v string) predicate.AuthRequest {
+	return predicate.AuthRequest(sql.FieldEQ(FieldClientSource, v))
+}
+
 // ClientIDEQ applies the EQ predicate on the "client_id" field.
 func ClientIDEQ(v string) predicate.AuthRequest {
 	return predicate.AuthRequest(sql.FieldEQ(FieldClientID, v))
@@ -1292,6 +1297,71 @@ func AuthTimeIsNil() predicate.AuthRequest {
 // AuthTimeNotNil applies the NotNil predicate on the "auth_time" field.
 func AuthTimeNotNil() predicate.AuthRequest {
 	return predicate.AuthRequest(sql.FieldNotNull(FieldAuthTime))
+}
+
+// ClientSourceEQ applies the EQ predicate on the "client_source" field.
+func ClientSourceEQ(v string) predicate.AuthRequest {
+	return predicate.AuthRequest(sql.FieldEQ(FieldClientSource, v))
+}
+
+// ClientSourceNEQ applies the NEQ predicate on the "client_source" field.
+func ClientSourceNEQ(v string) predicate.AuthRequest {
+	return predicate.AuthRequest(sql.FieldNEQ(FieldClientSource, v))
+}
+
+// ClientSourceIn applies the In predicate on the "client_source" field.
+func ClientSourceIn(vs ...string) predicate.AuthRequest {
+	return predicate.AuthRequest(sql.FieldIn(FieldClientSource, vs...))
+}
+
+// ClientSourceNotIn applies the NotIn predicate on the "client_source" field.
+func ClientSourceNotIn(vs ...string) predicate.AuthRequest {
+	return predicate.AuthRequest(sql.FieldNotIn(FieldClientSource, vs...))
+}
+
+// ClientSourceGT applies the GT predicate on the "client_source" field.
+func ClientSourceGT(v string) predicate.AuthRequest {
+	return predicate.AuthRequest(sql.FieldGT(FieldClientSource, v))
+}
+
+// ClientSourceGTE applies the GTE predicate on the "client_source" field.
+func ClientSourceGTE(v string) predicate.AuthRequest {
+	return predicate.AuthRequest(sql.FieldGTE(FieldClientSource, v))
+}
+
+// ClientSourceLT applies the LT predicate on the "client_source" field.
+func ClientSourceLT(v string) predicate.AuthRequest {
+	return predicate.AuthRequest(sql.FieldLT(FieldClientSource, v))
+}
+
+// ClientSourceLTE applies the LTE predicate on the "client_source" field.
+func ClientSourceLTE(v string) predicate.AuthRequest {
+	return predicate.AuthRequest(sql.FieldLTE(FieldClientSource, v))
+}
+
+// ClientSourceContains applies the Contains predicate on the "client_source" field.
+func ClientSourceContains(v string) predicate.AuthRequest {
+	return predicate.AuthRequest(sql.FieldContains(FieldClientSource, v))
+}
+
+// ClientSourceHasPrefix applies the HasPrefix predicate on the "client_source" field.
+func ClientSourceHasPrefix(v string) predicate.AuthRequest {
+	return predicate.AuthRequest(sql.FieldHasPrefix(FieldClientSource, v))
+}
+
+// ClientSourceHasSuffix applies the HasSuffix predicate on the "client_source" field.
+func ClientSourceHasSuffix(v string) predicate.AuthRequest {
+	return predicate.AuthRequest(sql.FieldHasSuffix(FieldClientSource, v))
+}
+
+// ClientSourceEqualFold applies the EqualFold predicate on the "client_source" field.
+func ClientSourceEqualFold(v string) predicate.AuthRequest {
+	return predicate.AuthRequest(sql.FieldEqualFold(FieldClientSource, v))
+}
+
+// ClientSourceContainsFold applies the ContainsFold predicate on the "client_source" field.
+func ClientSourceContainsFold(v string) predicate.AuthRequest {
+	return predicate.AuthRequest(sql.FieldContainsFold(FieldClientSource, v))
 }
 
 // And groups predicates with the AND operator between them.

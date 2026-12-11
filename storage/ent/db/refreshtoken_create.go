@@ -150,6 +150,20 @@ func (_c *RefreshTokenCreate) SetNillableLastUsed(v *time.Time) *RefreshTokenCre
 	return _c
 }
 
+// SetClientSource sets the "client_source" field.
+func (_c *RefreshTokenCreate) SetClientSource(v string) *RefreshTokenCreate {
+	_c.mutation.SetClientSource(v)
+	return _c
+}
+
+// SetNillableClientSource sets the "client_source" field if the given value is not nil.
+func (_c *RefreshTokenCreate) SetNillableClientSource(v *string) *RefreshTokenCreate {
+	if v != nil {
+		_c.SetClientSource(*v)
+	}
+	return _c
+}
+
 // SetID sets the "id" field.
 func (_c *RefreshTokenCreate) SetID(v string) *RefreshTokenCreate {
 	_c.mutation.SetID(v)
@@ -211,6 +225,10 @@ func (_c *RefreshTokenCreate) defaults() {
 		v := refreshtoken.DefaultLastUsed()
 		_c.mutation.SetLastUsed(v)
 	}
+	if _, ok := _c.mutation.ClientSource(); !ok {
+		v := refreshtoken.DefaultClientSource
+		_c.mutation.SetClientSource(v)
+	}
 }
 
 // check runs all checks and user-defined validators on the builder.
@@ -265,6 +283,9 @@ func (_c *RefreshTokenCreate) check() error {
 	}
 	if _, ok := _c.mutation.LastUsed(); !ok {
 		return &ValidationError{Name: "last_used", err: errors.New(`db: missing required field "RefreshToken.last_used"`)}
+	}
+	if _, ok := _c.mutation.ClientSource(); !ok {
+		return &ValidationError{Name: "client_source", err: errors.New(`db: missing required field "RefreshToken.client_source"`)}
 	}
 	if v, ok := _c.mutation.ID(); ok {
 		if err := refreshtoken.IDValidator(v); err != nil {
@@ -365,6 +386,10 @@ func (_c *RefreshTokenCreate) createSpec() (*RefreshToken, *sqlgraph.CreateSpec)
 	if value, ok := _c.mutation.LastUsed(); ok {
 		_spec.SetField(refreshtoken.FieldLastUsed, field.TypeTime, value)
 		_node.LastUsed = value
+	}
+	if value, ok := _c.mutation.ClientSource(); ok {
+		_spec.SetField(refreshtoken.FieldClientSource, field.TypeString, value)
+		_node.ClientSource = value
 	}
 	return _node, _spec
 }

@@ -198,12 +198,12 @@ func signatureAlgorithms(algs []string) []jose.SignatureAlgorithm {
 // authenticateAssertion verifies a private_key_jwt assertion for client
 // (RFC 7523 §3 as updated by RFC 10070 §4) and prepares, but does not
 // consume, its replay state.
-func (a *Authenticator) authenticateAssertion(ctx context.Context, client storage.Client, raw string) (Result, *oauth2.Error) {
+func (a *Authenticator) authenticateAssertion(ctx context.Context, client storage.Client, keys *KeyResolver, raw string) (Result, *oauth2.Error) {
 	fail := func(reason string) (Result, *oauth2.Error) {
 		a.Logger.InfoContext(ctx, "client assertion rejected", "client_id", client.ID, "reason", reason)
 		return Result{}, invalidClient()
 	}
-	if a.Issuer == "" || a.Keys == nil || a.Replay == nil {
+	if a.Issuer == "" || keys == nil || a.Replay == nil {
 		a.Logger.ErrorContext(ctx, "private_key_jwt is not configured on this endpoint")
 		return fail(reasonUnavailable)
 	}
@@ -234,7 +234,7 @@ func (a *Authenticator) authenticateAssertion(ctx context.Context, client storag
 
 	// Keys come only from the client's registration. Key-discovery headers
 	// in the assertion (jku, x5u, jwk, x5c) are never followed.
-	payload, err := a.Keys.Verify(ctx, client.Authentication, jws)
+	payload, err := keys.Verify(ctx, client.Authentication, jws)
 	if err != nil {
 		if errors.Is(err, errKeysUnavailable) {
 			a.Logger.WarnContext(ctx, "client keys unavailable", "client_id", client.ID, "err", err)

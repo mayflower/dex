@@ -11,6 +11,7 @@ import (
 	"context"
 	"net/http"
 
+	"github.com/dexidp/dex/server/clientlookup"
 	"github.com/dexidp/dex/server/consent"
 	"github.com/dexidp/dex/server/internal"
 	"github.com/dexidp/dex/server/oauth2"
@@ -83,7 +84,7 @@ func (h *Handler) dispatch(w http.ResponseWriter, r *http.Request, authReq stora
 
 	// Consent: the "approved" verifier resolves it for this request; otherwise ask
 	// whether it can be skipped from persisted state.
-	if !consentApproved && !consent.Satisfied(ctx, h.Storage, h.SkipApproval, &authReq) {
+	if !consentApproved && !h.consentSatisfied(ctx, &authReq) {
 		if prompt.None() {
 			h.redirectWithError(w, r, &authReq, oauth2.InteractionRequired, "User interaction required")
 			return
@@ -101,13 +102,30 @@ func (h *Handler) dispatch(w http.ResponseWriter, r *http.Request, authReq stora
 // gate; the MFA entry does the precise, provider-aware resolution and, when
 // nothing applies, records MFA as satisfied so control does not return here.
 func (h *Handler) mfaRequired(ctx context.Context, clientID string) (bool, error) {
-	client, err := h.Storage.GetClient(ctx, clientID)
+	c, err := h.clients().Get(ctx, clientID)
 	if err != nil {
 		return false, err
 	}
-	chain := client.MFAChain
+	chain := c.MFAChain
 	if chain == nil {
 		chain = h.DefaultMFAChain
 	}
 	return len(chain) > 0, nil
+}
+
+// consentSatisfied resolves the client (registered or metadata document) and
+// asks consent.Satisfied. A client that cannot be resolved, or that now
+// resolves from another source than the request was made with, needs
+// consent.
+func (h *Handler) consentSatisfied(ctx context.Context, authReq *storage.AuthRequest) bool {
+	if authReq.ClientSource == "" {
+		// A registered client: consent is keyed by its ID; no lookup needed.
+		return consent.Satisfied(ctx, h.Storage, h.SkipApproval, authReq, clientlookup.Client{Client: storage.Client{ID: authReq.ClientID}})
+	}
+	client, err := h.clients().Get(ctx, authReq.ClientID)
+	if err != nil || clientlookup.Binding(client.Provenance, client.Public) != authReq.ClientSource {
+		h.Logger.WarnContext(ctx, "failed to resolve client for consent", "client_id", authReq.ClientID, "err", err)
+		return false
+	}
+	return consent.Satisfied(ctx, h.Storage, h.SkipApproval, authReq, client)
 }

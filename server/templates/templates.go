@@ -442,7 +442,31 @@ func (t *Templates) Password(r *http.Request, w http.ResponseWriter, postURL, la
 	return renderTemplate(w, t.passwordTmpl, data)
 }
 
-func (t *Templates) Approval(r *http.Request, w http.ResponseWriter, authReqID, username, clientName string, scopes []string) error {
+// ApprovalClient describes a client that is not registered with Dex but
+// identified by a Client ID Metadata Document: the user decides on its
+// identifier's host and where the result is sent, not on the name the
+// document declares.
+type ApprovalClient struct {
+	// Host is the host of the client identifier URL.
+	Host string
+	// RedirectHost is the host the authorization response is sent to.
+	RedirectHost string
+	// RedirectScheme is the redirect URI's scheme when it is not https.
+	RedirectScheme string
+	// Loopback marks a redirect to this device (localhost or a loopback
+	// address), which any local program may be listening on.
+	Loopback bool
+	// DeclaredName is the document's client_name: display data only.
+	DeclaredName string
+	// Version identifies the document version the page shows. The approval
+	// form posts it as client_version, so consent is recorded only for that
+	// version.
+	Version string
+}
+
+// Approval renders the consent screen. metadataClient, when set, describes a
+// metadata client, which the page names by its identifier's host.
+func (t *Templates) Approval(r *http.Request, w http.ResponseWriter, authReqID, username, clientName string, scopes []string, metadataClient *ApprovalClient) error {
 	accesses := []string{}
 	for _, scope := range scopes {
 		access, ok := scopeDescriptions[scope]
@@ -451,13 +475,18 @@ func (t *Templates) Approval(r *http.Request, w http.ResponseWriter, authReqID, 
 		}
 	}
 	sort.Strings(accesses)
+	if metadataClient != nil {
+		// The page names the client by its identifier's host.
+		clientName = metadataClient.Host
+	}
 	data := struct {
-		User      string
-		Client    string
-		AuthReqID string
-		Scopes    []string
-		ReqPath   string
-	}{username, clientName, authReqID, accesses, r.URL.Path}
+		User           string
+		Client         string
+		AuthReqID      string
+		Scopes         []string
+		MetadataClient *ApprovalClient
+		ReqPath        string
+	}{username, clientName, authReqID, accesses, metadataClient, r.URL.Path}
 	return renderTemplate(w, t.approvalTmpl, data)
 }
 

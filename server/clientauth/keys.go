@@ -43,8 +43,8 @@ var ErrKeysUnavailable = errKeysUnavailable
 // conditions. Fetched key sets are cached per URI. An assertion signed with
 // an unknown key triggers at most one refetch per URI and MinRefresh, so key
 // rotation works without letting assertions drive traffic to the client's
-// key endpoint. Only configuration names a URI; key discovery headers of an
-// assertion are never followed.
+// key endpoint. Only registered or validated metadata names a URI; key
+// discovery headers of an assertion are never followed.
 type KeyResolver struct {
 	// HTTPClient fetches jwks_uri. Nil uses http.DefaultTransport. Requests
 	// never follow redirects and time out after five seconds, whichever

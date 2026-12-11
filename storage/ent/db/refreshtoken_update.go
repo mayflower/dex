@@ -245,6 +245,20 @@ func (_u *RefreshTokenUpdate) SetNillableLastUsed(v *time.Time) *RefreshTokenUpd
 	return _u
 }
 
+// SetClientSource sets the "client_source" field.
+func (_u *RefreshTokenUpdate) SetClientSource(v string) *RefreshTokenUpdate {
+	_u.mutation.SetClientSource(v)
+	return _u
+}
+
+// SetNillableClientSource sets the "client_source" field if the given value is not nil.
+func (_u *RefreshTokenUpdate) SetNillableClientSource(v *string) *RefreshTokenUpdate {
+	if v != nil {
+		_u.SetClientSource(*v)
+	}
+	return _u
+}
+
 // Mutation returns the RefreshTokenMutation object of the builder.
 func (_u *RefreshTokenUpdate) Mutation() *RefreshTokenMutation {
 	return _u.mutation
@@ -372,6 +386,9 @@ func (_u *RefreshTokenUpdate) sqlSave(ctx context.Context) (_node int, err error
 	}
 	if value, ok := _u.mutation.LastUsed(); ok {
 		_spec.SetField(refreshtoken.FieldLastUsed, field.TypeTime, value)
+	}
+	if value, ok := _u.mutation.ClientSource(); ok {
+		_spec.SetField(refreshtoken.FieldClientSource, field.TypeString, value)
 	}
 	if _node, err = sqlgraph.UpdateNodes(ctx, _u.driver, _spec); err != nil {
 		if _, ok := err.(*sqlgraph.NotFoundError); ok {
@@ -609,6 +626,20 @@ func (_u *RefreshTokenUpdateOne) SetNillableLastUsed(v *time.Time) *RefreshToken
 	return _u
 }
 
+// SetClientSource sets the "client_source" field.
+func (_u *RefreshTokenUpdateOne) SetClientSource(v string) *RefreshTokenUpdateOne {
+	_u.mutation.SetClientSource(v)
+	return _u
+}
+
+// SetNillableClientSource sets the "client_source" field if the given value is not nil.
+func (_u *RefreshTokenUpdateOne) SetNillableClientSource(v *string) *RefreshTokenUpdateOne {
+	if v != nil {
+		_u.SetClientSource(*v)
+	}
+	return _u
+}
+
 // Mutation returns the RefreshTokenMutation object of the builder.
 func (_u *RefreshTokenUpdateOne) Mutation() *RefreshTokenMutation {
 	return _u.mutation
@@ -766,6 +797,9 @@ func (_u *RefreshTokenUpdateOne) sqlSave(ctx context.Context) (_node *RefreshTok
 	}
 	if value, ok := _u.mutation.LastUsed(); ok {
 		_spec.SetField(refreshtoken.FieldLastUsed, field.TypeTime, value)
+	}
+	if value, ok := _u.mutation.ClientSource(); ok {
+		_spec.SetField(refreshtoken.FieldClientSource, field.TypeString, value)
 	}
 	_node = &RefreshToken{config: _u.config}
 	_spec.Assign = _node.assignValues

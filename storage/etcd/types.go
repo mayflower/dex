@@ -27,6 +27,8 @@ type AuthCode struct {
 
 	AuthTime  time.Time `json:"auth_time"`
 	SessionID string    `json:"session_id,omitempty"`
+
+	ClientSource string `json:"client_source,omitempty"`
 }
 
 func toStorageAuthCode(a AuthCode) storage.AuthCode {
@@ -44,8 +46,9 @@ func toStorageAuthCode(a AuthCode) storage.AuthCode {
 			CodeChallenge:       a.CodeChallenge,
 			CodeChallengeMethod: a.CodeChallengeMethod,
 		},
-		AuthTime:  a.AuthTime,
-		SessionID: a.SessionID,
+		AuthTime:     a.AuthTime,
+		SessionID:    a.SessionID,
+		ClientSource: a.ClientSource,
 	}
 }
 
@@ -64,6 +67,7 @@ func fromStorageAuthCode(a storage.AuthCode) AuthCode {
 		CodeChallengeMethod: a.PKCE.CodeChallengeMethod,
 		AuthTime:            a.AuthTime,
 		SessionID:           a.SessionID,
+		ClientSource:        a.ClientSource,
 	}
 }
 
@@ -101,6 +105,8 @@ type AuthRequest struct {
 	Prompt   string    `json:"prompt,omitempty"`
 	MaxAge   int       `json:"max_age"`
 	AuthTime time.Time `json:"auth_time"`
+
+	ClientSource string `json:"client_source,omitempty"`
 }
 
 func fromStorageAuthRequest(a storage.AuthRequest) AuthRequest {
@@ -126,6 +132,7 @@ func fromStorageAuthRequest(a storage.AuthRequest) AuthRequest {
 		Prompt:              a.Prompt,
 		MaxAge:              a.MaxAge,
 		AuthTime:            a.AuthTime,
+		ClientSource:        a.ClientSource,
 	}
 }
 
@@ -154,6 +161,7 @@ func toStorageAuthRequest(a AuthRequest) storage.AuthRequest {
 		Prompt:              a.Prompt,
 		MaxAge:              a.MaxAge,
 		AuthTime:            a.AuthTime,
+		ClientSource:        a.ClientSource,
 	}
 }
 
@@ -167,7 +175,8 @@ type RefreshToken struct {
 	CreatedAt time.Time `json:"created_at"`
 	LastUsed  time.Time `json:"last_used"`
 
-	ClientID string `json:"client_id"`
+	ClientID     string `json:"client_id"`
+	ClientSource string `json:"client_source,omitempty"`
 
 	ConnectorID   string `json:"connector_id"`
 	ConnectorData []byte `json:"connector_data"`
@@ -186,6 +195,7 @@ func toStorageRefreshToken(r RefreshToken) storage.RefreshToken {
 		CreatedAt:     r.CreatedAt,
 		LastUsed:      r.LastUsed,
 		ClientID:      r.ClientID,
+		ClientSource:  r.ClientSource,
 		ConnectorID:   r.ConnectorID,
 		ConnectorData: r.ConnectorData,
 		Scopes:        r.Scopes,
@@ -202,6 +212,7 @@ func fromStorageRefreshToken(r storage.RefreshToken) RefreshToken {
 		CreatedAt:     r.CreatedAt,
 		LastUsed:      r.LastUsed,
 		ClientID:      r.ClientID,
+		ClientSource:  r.ClientSource,
 		ConnectorID:   r.ConnectorID,
 		ConnectorData: r.ConnectorData,
 		Scopes:        r.Scopes,

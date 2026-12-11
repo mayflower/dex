@@ -85,6 +85,10 @@ func (AuthCode) Fields() []ent.Field {
 			SchemaType(textSchema).
 			Default("").
 			Optional(),
+		// Where the client was resolved from; empty for registered clients.
+		field.Text("client_source").
+			SchemaType(textSchema).
+			Default(""),
 	}
 }
 

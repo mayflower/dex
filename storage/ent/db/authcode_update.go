@@ -285,6 +285,20 @@ func (_u *AuthCodeUpdate) ClearSessionID() *AuthCodeUpdate {
 	return _u
 }
 
+// SetClientSource sets the "client_source" field.
+func (_u *AuthCodeUpdate) SetClientSource(v string) *AuthCodeUpdate {
+	_u.mutation.SetClientSource(v)
+	return _u
+}
+
+// SetNillableClientSource sets the "client_source" field if the given value is not nil.
+func (_u *AuthCodeUpdate) SetNillableClientSource(v *string) *AuthCodeUpdate {
+	if v != nil {
+		_u.SetClientSource(*v)
+	}
+	return _u
+}
+
 // Mutation returns the AuthCodeMutation object of the builder.
 func (_u *AuthCodeUpdate) Mutation() *AuthCodeMutation {
 	return _u.mutation
@@ -429,6 +443,9 @@ func (_u *AuthCodeUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if _u.mutation.SessionIDCleared() {
 		_spec.ClearField(authcode.FieldSessionID, field.TypeString)
+	}
+	if value, ok := _u.mutation.ClientSource(); ok {
+		_spec.SetField(authcode.FieldClientSource, field.TypeString, value)
 	}
 	if _node, err = sqlgraph.UpdateNodes(ctx, _u.driver, _spec); err != nil {
 		if _, ok := err.(*sqlgraph.NotFoundError); ok {
@@ -706,6 +723,20 @@ func (_u *AuthCodeUpdateOne) ClearSessionID() *AuthCodeUpdateOne {
 	return _u
 }
 
+// SetClientSource sets the "client_source" field.
+func (_u *AuthCodeUpdateOne) SetClientSource(v string) *AuthCodeUpdateOne {
+	_u.mutation.SetClientSource(v)
+	return _u
+}
+
+// SetNillableClientSource sets the "client_source" field if the given value is not nil.
+func (_u *AuthCodeUpdateOne) SetNillableClientSource(v *string) *AuthCodeUpdateOne {
+	if v != nil {
+		_u.SetClientSource(*v)
+	}
+	return _u
+}
+
 // Mutation returns the AuthCodeMutation object of the builder.
 func (_u *AuthCodeUpdateOne) Mutation() *AuthCodeMutation {
 	return _u.mutation
@@ -880,6 +911,9 @@ func (_u *AuthCodeUpdateOne) sqlSave(ctx context.Context) (_node *AuthCode, err 
 	}
 	if _u.mutation.SessionIDCleared() {
 		_spec.ClearField(authcode.FieldSessionID, field.TypeString)
+	}
+	if value, ok := _u.mutation.ClientSource(); ok {
+		_spec.SetField(authcode.FieldClientSource, field.TypeString, value)
 	}
 	_node = &AuthCode{config: _u.config}
 	_spec.Assign = _node.assignValues

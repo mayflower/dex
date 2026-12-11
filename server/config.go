@@ -17,6 +17,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/dexidp/dex/server/authflow"
+	"github.com/dexidp/dex/server/cimd"
 	"github.com/dexidp/dex/server/grants"
 	"github.com/dexidp/dex/server/mfa"
 	"github.com/dexidp/dex/server/oauth2"
@@ -114,6 +115,14 @@ type Config struct {
 	// Nil uses http.DefaultTransport. Whichever client is used, key fetches
 	// time out after five seconds and never follow redirects.
 	ClientKeysHTTPClient *http.Client
+
+	// ClientMetadata resolves client identifiers that are Client ID Metadata
+	// Document URLs (CIMD draft-03) at every endpoint: the authorization
+	// flow, consent, the token endpoint, introspection and logout. Nil, the
+	// default, disables it; when set, discovery advertises
+	// client_id_metadata_document_supported. Its HTTP client also fetches
+	// the key URLs of such clients.
+	ClientMetadata *cimd.Resolver
 }
 
 // WebConfig holds the server's frontend templates and asset configuration.
@@ -202,6 +211,9 @@ func normalizeConfig(c *Config) (resolvedConfig, error) {
 		if m != oauth2.PKCEMethodS256 && m != oauth2.PKCEMethodPlain {
 			return resolvedConfig{}, fmt.Errorf("unsupported PKCE challenge method %q", m)
 		}
+	}
+	if c.ClientMetadata != nil && !slices.Contains(c.PKCE.CodeChallengeMethodsSupported, oauth2.PKCEMethodS256) {
+		return resolvedConfig{}, errors.New("server: client metadata documents require the S256 PKCE method")
 	}
 
 	responseTypes, grantTypes, err := supportedTypes(c)

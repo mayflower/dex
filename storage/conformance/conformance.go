@@ -65,6 +65,7 @@ func RunTests(t *testing.T, newStorage func(t *testing.T) storage.Storage) {
 		{"UnsetBlockedUntil", testUnsetBlockedUntil},
 		{"ReplayEntry", testReplayEntry},
 		{"ClientAuthentication", testClientAuthentication},
+		{"ClientSource", testClientSource},
 	})
 }
 
@@ -1854,4 +1855,82 @@ func testClientAuthentication(t *testing.T, s storage.Storage) {
 	require.Nil(t, got.Authentication)
 	require.Equal(t, []string{storage.AuthMethodClientSecretBasic, storage.AuthMethodClientSecretPost}, got.AuthMethods())
 	require.NoError(t, s.DeleteClient(ctx, id))
+}
+
+// testClientSource checks that the source of the client an auth request,
+// code or refresh token was issued to survives creation and every update
+// (login, rotation), and that objects without one read back empty.
+func testClientSource(t *testing.T, s storage.Storage) {
+	ctx := t.Context()
+	const clientID = "https://app.example.com/oauth/client.json"
+	const source = "metadata_document:confidential"
+
+	req := storage.AuthRequest{
+		ID: storage.NewID(), ClientID: clientID, ResponseTypes: []string{"code"},
+		Scopes: []string{"openid"}, RedirectURI: "https://app.example.com/cb", Expiry: neverExpire,
+		PKCE: storage.PKCE{CodeChallenge: "c", CodeChallengeMethod: "S256"}, HMACKey: []byte("k"),
+		ClientSource: source,
+	}
+	require.NoError(t, s.CreateAuthRequest(ctx, req))
+	got, err := s.GetAuthRequest(ctx, req.ID)
+	require.NoError(t, err)
+	require.Equal(t, source, got.ClientSource)
+	require.NoError(t, s.UpdateAuthRequest(ctx, req.ID, func(a storage.AuthRequest) (storage.AuthRequest, error) {
+		a.LoggedIn = true
+		a.Claims = storage.Claims{UserID: "u1"}
+		return a, nil
+	}))
+	got, err = s.GetAuthRequest(ctx, req.ID)
+	require.NoError(t, err)
+	require.Equal(t, source, got.ClientSource, "login does not drop the client source")
+	require.NoError(t, s.DeleteAuthRequest(ctx, req.ID))
+
+	code := storage.AuthCode{
+		ID: storage.NewID(), ClientID: clientID, RedirectURI: "https://app.example.com/cb",
+		Scopes: []string{"openid"}, Expiry: neverExpire, ConnectorID: "ldap",
+		ConnectorData: []byte(`{}`), Claims: storage.Claims{UserID: "u1"},
+		PKCE: storage.PKCE{CodeChallenge: "c", CodeChallengeMethod: "S256"}, ClientSource: source,
+	}
+	require.NoError(t, s.CreateAuthCode(ctx, code))
+	gotCode, err := s.GetAuthCode(ctx, code.ID)
+	require.NoError(t, err)
+	require.Equal(t, source, gotCode.ClientSource)
+	require.NoError(t, s.DeleteAuthCode(ctx, code.ID))
+
+	now := time.Now().UTC().Round(time.Millisecond)
+	refresh := storage.RefreshToken{
+		ID: storage.NewID(), Token: "t1", ClientID: clientID, ConnectorID: "conn1",
+		Scopes: []string{"openid", "offline_access"}, Claims: storage.Claims{UserID: "u1"},
+		ConnectorData: []byte(`{}`), CreatedAt: now, LastUsed: now, ClientSource: source,
+	}
+	legacy := storage.RefreshToken{
+		ID: storage.NewID(), Token: "t2", ClientID: "client2", ConnectorID: "conn1",
+		Scopes: []string{"openid", "offline_access"}, Claims: storage.Claims{UserID: "u1"},
+		ConnectorData: []byte(`{}`), CreatedAt: now, LastUsed: now,
+	}
+	for _, r := range []storage.RefreshToken{refresh, legacy} {
+		require.NoError(t, s.CreateRefresh(ctx, r))
+	}
+	require.NoError(t, s.UpdateRefreshToken(ctx, refresh.ID, func(r storage.RefreshToken) (storage.RefreshToken, error) {
+		r.ObsoleteToken, r.Token = r.Token, "t3"
+		return r, nil
+	}))
+	gotRefresh, err := s.GetRefresh(ctx, refresh.ID)
+	require.NoError(t, err)
+	require.Equal(t, source, gotRefresh.ClientSource, "rotation keeps the client source")
+	gotLegacy, err := s.GetRefresh(ctx, legacy.ID)
+	require.NoError(t, err)
+	require.Empty(t, gotLegacy.ClientSource)
+	// Kubernetes storage does not implement listing refresh tokens.
+	if tokens, err := s.ListRefreshTokens(ctx); err == nil || err.Error() != "not implemented" {
+		require.NoError(t, err)
+		for _, tok := range tokens {
+			if tok.ID == refresh.ID {
+				require.Equal(t, source, tok.ClientSource, "listing keeps the client source")
+			}
+		}
+	}
+	for _, r := range []storage.RefreshToken{refresh, legacy} {
+		require.NoError(t, s.DeleteRefresh(ctx, r.ID))
+	}
 }

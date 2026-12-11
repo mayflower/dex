@@ -5,6 +5,22 @@
 
   <hr class="dex-separator">
   <div>
+    {{ with .MetadataClient }}
+    <div class="dex-subtle-text" data-metadata-client>
+      This application is not registered with this server. It is identified by
+      <strong data-client-host>{{ .Host }}</strong>{{ if .DeclaredName }}, and calls itself
+      &ldquo;<span data-declared-name>{{ .DeclaredName }}</span>&rdquo; (not verified){{ end }}.
+      The result is sent to <strong data-redirect-host>{{ .RedirectHost }}</strong>{{ if .RedirectScheme }}
+      over <strong data-redirect-scheme>{{ .RedirectScheme }}</strong>, not https{{ end }}.
+    </div>
+    {{ if .Loopback }}
+    <div class="dex-subtle-text" data-loopback-warning>
+      Warning: the result is sent to a program on this device, not to a website.
+      Any program running on this device can receive it. Only continue if you
+      started this application yourself.
+    </div>
+    {{ end }}
+    {{ end }}
     {{ if .Scopes }}
     <div class="dex-subtle-text">{{ .Client }} would like to:</div>
     <ul class="dex-list">
@@ -22,6 +38,7 @@
     <div class="theme-form-row">
       <form method="post">
         <input type="hidden" name="req" value="{{ .AuthReqID }}"/>
+        {{ with .MetadataClient }}<input type="hidden" name="client_version" value="{{ .Version }}"/>{{ end }}
         <input type="hidden" name="approval" value="approve">
         <button type="submit" class="dex-btn theme-btn--success">
             <span class="dex-btn-text">Grant Access</span>

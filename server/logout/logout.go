@@ -16,6 +16,7 @@ import (
 
 	"github.com/dexidp/dex/connector"
 	"github.com/dexidp/dex/server/backchannel"
+	"github.com/dexidp/dex/server/clientlookup"
 	"github.com/dexidp/dex/server/connectors"
 	"github.com/dexidp/dex/server/internal"
 	"github.com/dexidp/dex/server/oauth2"
@@ -31,7 +32,11 @@ import (
 // (sessions, storage, connectors, the token issuer), so it carries no login-flow
 // code.
 type Handler struct {
-	Storage    storage.Storage
+	Storage storage.Storage
+	// Clients is the shared client lookup, so the post-logout redirect URIs
+	// of a client resolved from a Client ID Metadata Document are honored
+	// too. Nil resolves registered clients only.
+	Clients    *clientlookup.Lookup
 	Templates  *templates.Templates
 	Logger     *slog.Logger
 	Sessions   *session.Manager
@@ -147,7 +152,7 @@ func (h *Handler) handleLogout(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		client, err := h.Storage.GetClient(ctx, clientID)
+		client, err := h.clients().Get(ctx, clientID)
 		if err != nil {
 			h.Logger.ErrorContext(ctx, "logout: failed to get client", "client_id", clientID, "err", err)
 			h.renderError(r, w, http.StatusBadRequest, "Invalid client.")
@@ -193,6 +198,13 @@ func (h *Handler) handleLogout(w http.ResponseWriter, r *http.Request) {
 	loggedOut := h.deleteAuthSession(ctx, authSession)
 	h.Sessions.ClearCookie(w)
 	h.finishLogout(w, r, postLogoutRedirectURI, state, loggedOut)
+}
+
+func (h *Handler) clients() *clientlookup.Lookup {
+	if h.Clients != nil {
+		return h.Clients
+	}
+	return &clientlookup.Lookup{Storage: h.Storage}
 }
 
 // revokeSessionBoundTokens deletes the refresh tokens of the clients that declared

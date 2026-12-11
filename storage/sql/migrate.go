@@ -527,4 +527,14 @@ var migrations = []migration{
 			`alter table client add column client_authentication bytea;`,
 		},
 	},
+	{
+		// Where the client of a request, code or refresh token was resolved
+		// from: empty for a registered client, otherwise a Client ID Metadata
+		// Document. Redemption requires the same source.
+		stmts: []string{
+			`alter table auth_request add column client_source text not null default '';`,
+			`alter table auth_code add column client_source text not null default '';`,
+			`alter table refresh_token add column client_source text not null default '';`,
+		},
+	},
 }

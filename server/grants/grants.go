@@ -256,6 +256,13 @@ func (h *Handler) dispatch(w http.ResponseWriter, r *http.Request, grantType str
 		if !ok {
 			return true
 		}
+		// A metadata-resolved client may use only the grant types its
+		// document declares and Dex supports for such clients (CIMD
+		// draft-03 §6).
+		if !req.ClientAuth.Restrictions.AllowsGrant(grant.GrantType()) {
+			h.writeError(ctx, w, &oauth2.Error{Type: oauth2.UnauthorizedClient, Description: "The client is not allowed to use this grant type.", Status: http.StatusBadRequest})
+			return true
+		}
 	}
 
 	// 2. Validate the requested scopes.

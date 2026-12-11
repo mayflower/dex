@@ -3,8 +3,8 @@ package authflow
 import (
 	"context"
 	"crypto"
+	"errors"
 	"fmt"
-	"net"
 	"net/http"
 	"net/url"
 	"slices"
@@ -13,6 +13,7 @@ import (
 
 	"github.com/coreos/go-oidc/v3/oidc"
 
+	"github.com/dexidp/dex/server/clientlookup"
 	conns "github.com/dexidp/dex/server/connectors"
 	"github.com/dexidp/dex/server/oauth2"
 	"github.com/dexidp/dex/server/signer"
@@ -89,44 +90,7 @@ func (h *Handler) redirectWithError(w http.ResponseWriter, r *http.Request, auth
 }
 
 func validateRedirectURI(client storage.Client, redirectURI string) bool {
-	// Allow named RedirectURIs for both public and non-public clients.
-	// This is required to make PKCE-enabled web apps work when configured as public clients.
-	for _, uri := range client.RedirectURIs {
-		if redirectURI == uri {
-			return true
-		}
-	}
-	// For non-public clients or when RedirectURIs is set, we allow only explicitly named RedirectURIs.
-	if !client.Public || len(client.RedirectURIs) > 0 {
-		return false
-	}
-
-	if redirectURI == oauth2.RedirectURIOOB || redirectURI == oauth2.DeviceCallbackURI {
-		return true
-	}
-
-	// Verify the host is a loopback form ("http://localhost:(port)(path)" etc).
-	u, err := url.Parse(redirectURI)
-	if err != nil {
-		return false
-	}
-	if u.Scheme != "http" {
-		return false
-	}
-	return isHostLocal(u.Host)
-}
-
-func isHostLocal(host string) bool {
-	if host == "localhost" || net.ParseIP(host).IsLoopback() {
-		return true
-	}
-
-	host, _, err := net.SplitHostPort(host)
-	if err != nil {
-		return false
-	}
-
-	return host == "localhost" || net.ParseIP(host).IsLoopback()
+	return oauth2.ValidRedirectURI(client.RedirectURIs, client.Public, redirectURI)
 }
 
 func validateConnectorID(connectors []storage.Connector, connectorID string) bool {
@@ -203,14 +167,27 @@ func (h *Handler) parseAuthorizationRequest(r *http.Request) (*storage.AuthReque
 		codeChallengeMethod = oauth2.PKCEMethodPlain
 	}
 
-	client, err := h.Storage.GetClient(ctx, clientID)
-	if err != nil {
-		if err == storage.ErrNotFound {
-			h.Logger.ErrorContext(ctx, "invalid client_id provided", "client_id", clientID)
-			return nil, "", newDisplayedErr(http.StatusNotFound, "Invalid client_id.")
-		}
-		h.Logger.ErrorContext(ctx, "failed to get client", "err", err)
-		return nil, "", newDisplayedErr(http.StatusInternalServerError, "Database error.")
+	// The shared lookup: a registered client, or one resolved from its
+	// Client ID Metadata Document. Lookup failures are displayed, never
+	// redirected: an unverified client's redirect_uri is untrusted.
+	resolved, derr := h.lookupClient(ctx, clientID, http.StatusNotFound, "Invalid client_id.")
+	if derr != nil {
+		return nil, "", derr
+	}
+	client := resolved.Client
+	metadataClient := resolved.Provenance.StoredSource() != ""
+	if metadataClient && len(client.RedirectURIs) == 0 {
+		// Without redirect_uris the public-client fallbacks (any loopback
+		// URL) would apply: a metadata client has registered callbacks only.
+		h.Logger.ErrorContext(ctx, "metadata client without redirect_uris", "client_id", clientID)
+		return nil, "", newDisplayedErr(http.StatusBadRequest, "Unregistered redirect_uri.")
+	}
+	// A metadata client's response goes to one of its own redirect_uris:
+	// never to a page Dex renders (out-of-band) or to its device callback.
+	if metadataClient && (redirectURI == oauth2.RedirectURIOOB || redirectURI == oauth2.DeviceCallbackURI ||
+		redirectURI == h.IssuerURL.AbsPath(oauth2.DeviceCallbackURI)) {
+		h.Logger.ErrorContext(ctx, "redirect_uri not available to metadata clients", "redirect_uri", redirectURI, "client_id", clientID)
+		return nil, "", newDisplayedErr(http.StatusBadRequest, "Unregistered redirect_uri.")
 	}
 
 	validRedirect := validateRedirectURI(client, redirectURI)
@@ -249,6 +226,24 @@ func (h *Handler) parseAuthorizationRequest(r *http.Request) (*storage.AuthReque
 	// https://openid.net/specs/openid-connect-core-1_0.html#6.1
 	if q.Get("request") != "" {
 		return nil, "", newredirectedAuthErr(oauth2.RequestNotSupported, "Server does not support request parameter.")
+	}
+
+	// A metadata client is held to its resolved grant and response types
+	// and to the MCP profile: the code flow with S256 PKCE. (The device
+	// flow is not offered to metadata clients: its callback is never among
+	// their redirect_uris.)
+	if metadataClient {
+		if !resolved.Restrictions.AllowsGrant(oauth2.GrantTypeAuthorizationCode) {
+			return nil, "", newredirectedAuthErr(oauth2.UnauthorizedClient, "The client is not allowed to use this grant.")
+		}
+		for _, rt := range responseTypes {
+			if !resolved.Restrictions.AllowsResponseType(rt) {
+				return nil, "", newredirectedAuthErr(oauth2.UnsupportedResponseType, "The client may not use response type %q.", rt)
+			}
+		}
+		if codeChallenge == "" || codeChallengeMethod != oauth2.PKCEMethodS256 {
+			return nil, "", newredirectedAuthErr(oauth2.InvalidRequest, "PKCE with code_challenge_method S256 is required.")
+		}
 	}
 
 	if codeChallenge != "" && !slices.Contains(h.PKCE.CodeChallengeMethodsSupported, codeChallengeMethod) {
@@ -382,6 +377,7 @@ func (h *Handler) parseAuthorizationRequest(r *http.Request) (*storage.AuthReque
 		Scopes:              scopes,
 		RedirectURI:         redirectURI,
 		ResponseTypes:       responseTypes,
+		ClientSource:        clientlookup.Binding(resolved.Provenance, resolved.Public),
 		ConnectorID:         connectorID,
 		PKCE: storage.PKCE{
 			CodeChallenge:       codeChallenge,
@@ -389,4 +385,38 @@ func (h *Handler) parseAuthorizationRequest(r *http.Request) (*storage.AuthReque
 		},
 		HMACKey: storage.NewHMACKey(crypto.SHA256),
 	}, idTokenHintSubject, nil
+}
+
+// clients is the shared client lookup; without one, registered clients only.
+func (h *Handler) clients() *clientlookup.Lookup {
+	if h.Clients != nil {
+		return h.Clients
+	}
+	return &clientlookup.Lookup{Storage: h.Storage}
+}
+
+// lookupClient resolves clientID through the shared lookup. Failures are
+// displayed errors: unknown or invalid clients with notFoundStatus and
+// notFoundMsg, an unavailable metadata document with 503, storage errors
+// with 500.
+func (h *Handler) lookupClient(ctx context.Context, clientID string, notFoundStatus int, notFoundMsg string) (clientlookup.Client, *displayedAuthErr) {
+	c, err := h.clients().Get(ctx, clientID)
+	if err == nil {
+		return c, nil
+	}
+	var lerr *clientlookup.Error
+	switch {
+	case errors.Is(err, storage.ErrNotFound):
+		h.Logger.ErrorContext(ctx, "invalid client_id provided", "client_id", clientID)
+		return c, newDisplayedErr(notFoundStatus, "%s", notFoundMsg)
+	case errors.As(err, &lerr) && lerr.Kind == clientlookup.Transient:
+		h.Logger.WarnContext(ctx, "client metadata unavailable", "client_id", clientID, "reason", lerr.Reason, "err", lerr.Err)
+		return c, newDisplayedErr(http.StatusServiceUnavailable, "Client metadata is temporarily unavailable.")
+	case errors.As(err, &lerr):
+		h.Logger.ErrorContext(ctx, "client metadata rejected", "client_id", clientID, "reason", lerr.Reason, "err", lerr.Err)
+		return c, newDisplayedErr(notFoundStatus, "%s", notFoundMsg)
+	default:
+		h.Logger.ErrorContext(ctx, "failed to get client", "client_id", clientID, "err", err)
+		return c, newDisplayedErr(http.StatusInternalServerError, "Database error.")
+	}
 }

@@ -226,6 +226,20 @@ func (_c *AuthRequestCreate) SetNillableAuthTime(v *time.Time) *AuthRequestCreat
 	return _c
 }
 
+// SetClientSource sets the "client_source" field.
+func (_c *AuthRequestCreate) SetClientSource(v string) *AuthRequestCreate {
+	_c.mutation.SetClientSource(v)
+	return _c
+}
+
+// SetNillableClientSource sets the "client_source" field if the given value is not nil.
+func (_c *AuthRequestCreate) SetNillableClientSource(v *string) *AuthRequestCreate {
+	if v != nil {
+		_c.SetClientSource(*v)
+	}
+	return _c
+}
+
 // SetID sets the "id" field.
 func (_c *AuthRequestCreate) SetID(v string) *AuthRequestCreate {
 	_c.mutation.SetID(v)
@@ -291,6 +305,10 @@ func (_c *AuthRequestCreate) defaults() {
 		v := authrequest.DefaultMaxAge
 		_c.mutation.SetMaxAge(v)
 	}
+	if _, ok := _c.mutation.ClientSource(); !ok {
+		v := authrequest.DefaultClientSource
+		_c.mutation.SetClientSource(v)
+	}
 }
 
 // check runs all checks and user-defined validators on the builder.
@@ -351,6 +369,9 @@ func (_c *AuthRequestCreate) check() error {
 	}
 	if _, ok := _c.mutation.MaxAge(); !ok {
 		return &ValidationError{Name: "max_age", err: errors.New(`db: missing required field "AuthRequest.max_age"`)}
+	}
+	if _, ok := _c.mutation.ClientSource(); !ok {
+		return &ValidationError{Name: "client_source", err: errors.New(`db: missing required field "AuthRequest.client_source"`)}
 	}
 	if v, ok := _c.mutation.ID(); ok {
 		if err := authrequest.IDValidator(v); err != nil {
@@ -491,6 +512,10 @@ func (_c *AuthRequestCreate) createSpec() (*AuthRequest, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.AuthTime(); ok {
 		_spec.SetField(authrequest.FieldAuthTime, field.TypeTime, value)
 		_node.AuthTime = value
+	}
+	if value, ok := _c.mutation.ClientSource(); ok {
+		_spec.SetField(authrequest.FieldClientSource, field.TypeString, value)
+		_node.ClientSource = value
 	}
 	return _node, _spec
 }

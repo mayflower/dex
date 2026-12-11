@@ -255,6 +255,11 @@ func (h *Handler) handleDeviceCode(w http.ResponseWriter, r *http.Request) {
 	// assertion is consumed here; the device callback later re-checks the
 	// client without it (AuthenticateStored).
 	res, oerr := h.clientAuthenticator().Authenticate(r.Context(), req.credentials, clientauth.PublicAllowed)
+	if oerr == nil && !res.Restrictions.AllowsGrant(oauth2.GrantTypeDeviceCode) {
+		// A metadata-resolved client may use only the grant types its
+		// document declares and Dex supports for such clients.
+		oerr = &oauth2.Error{Type: oauth2.UnauthorizedClient, Description: "The client is not allowed to use the device flow.", Status: http.StatusBadRequest}
+	}
 	if oerr == nil {
 		oerr = res.Finalize(r.Context())
 	}
@@ -437,7 +442,7 @@ func (h *Handler) completeDeviceAuthorization(w http.ResponseWriter, r *http.Req
 
 	// ExchangeAuthCode consumes the code (its atomic single-use gate) and returns
 	// what to issue; the tokens are minted here.
-	auth, withRefresh, err := grants.ExchangeAuthCode(ctx, h.Storage, h.Connectors, h.Logger, authCode, client)
+	auth, withRefresh, err := grants.ExchangeAuthCode(ctx, h.Storage, h.Connectors, h.Logger, authCode, client, res.Binding(), res.Restrictions)
 	if err != nil {
 		h.Logger.ErrorContext(ctx, "could not exchange auth code for client", "client_id", deviceReq.ClientID, "err", err)
 		return "", &deviceFlowError{status: http.StatusInternalServerError, message: "Failed to exchange auth code."}

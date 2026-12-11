@@ -51,7 +51,9 @@ type AuthCode struct {
 	// AuthTime holds the value of the "auth_time" field.
 	AuthTime time.Time `json:"auth_time,omitempty"`
 	// SessionID holds the value of the "session_id" field.
-	SessionID    string `json:"session_id,omitempty"`
+	SessionID string `json:"session_id,omitempty"`
+	// ClientSource holds the value of the "client_source" field.
+	ClientSource string `json:"client_source,omitempty"`
 	selectValues sql.SelectValues
 }
 
@@ -64,7 +66,7 @@ func (*AuthCode) scanValues(columns []string) ([]any, error) {
 			values[i] = new([]byte)
 		case authcode.FieldClaimsEmailVerified:
 			values[i] = new(sql.NullBool)
-		case authcode.FieldID, authcode.FieldClientID, authcode.FieldNonce, authcode.FieldRedirectURI, authcode.FieldClaimsUserID, authcode.FieldClaimsUsername, authcode.FieldClaimsEmail, authcode.FieldClaimsPreferredUsername, authcode.FieldConnectorID, authcode.FieldCodeChallenge, authcode.FieldCodeChallengeMethod, authcode.FieldSessionID:
+		case authcode.FieldID, authcode.FieldClientID, authcode.FieldNonce, authcode.FieldRedirectURI, authcode.FieldClaimsUserID, authcode.FieldClaimsUsername, authcode.FieldClaimsEmail, authcode.FieldClaimsPreferredUsername, authcode.FieldConnectorID, authcode.FieldCodeChallenge, authcode.FieldCodeChallengeMethod, authcode.FieldSessionID, authcode.FieldClientSource:
 			values[i] = new(sql.NullString)
 		case authcode.FieldExpiry, authcode.FieldAuthTime:
 			values[i] = new(sql.NullTime)
@@ -195,6 +197,12 @@ func (_m *AuthCode) assignValues(columns []string, values []any) error {
 			} else if value.Valid {
 				_m.SessionID = value.String
 			}
+		case authcode.FieldClientSource:
+			if value, ok := values[i].(*sql.NullString); !ok {
+				return fmt.Errorf("unexpected type %T for field client_source", values[i])
+			} else if value.Valid {
+				_m.ClientSource = value.String
+			}
 		default:
 			_m.selectValues.Set(columns[i], values[i])
 		}
@@ -283,6 +291,9 @@ func (_m *AuthCode) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("session_id=")
 	builder.WriteString(_m.SessionID)
+	builder.WriteString(", ")
+	builder.WriteString("client_source=")
+	builder.WriteString(_m.ClientSource)
 	builder.WriteByte(')')
 	return builder.String()
 }

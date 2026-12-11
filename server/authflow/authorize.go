@@ -173,14 +173,9 @@ func (h *Handler) handleAuthorization(w http.ResponseWriter, r *http.Request) {
 // Invalid client_id is not treated as a redirect error per RFC 6749 §4.1.2.1.
 // https://datatracker.ietf.org/doc/html/rfc6749#section-4.1.2.1
 func (h *Handler) getClientWithAuthError(ctx context.Context, clientID string) (storage.Client, *displayedAuthErr) {
-	client, err := h.Storage.GetClient(ctx, clientID)
-	if err != nil {
-		if err == storage.ErrNotFound {
-			h.Logger.ErrorContext(ctx, "invalid client_id provided", "client_id", clientID)
-			return storage.Client{}, newDisplayedErr(http.StatusBadRequest, "Invalid client_id provided.")
-		}
-		h.Logger.ErrorContext(ctx, "failed to get client", "client_id", clientID, "err", err)
-		return storage.Client{}, newDisplayedErr(http.StatusInternalServerError, "Database error.")
+	c, derr := h.lookupClient(ctx, clientID, http.StatusBadRequest, "Invalid client_id provided.")
+	if derr != nil {
+		return storage.Client{}, derr
 	}
-	return client, nil
+	return c.Client, nil
 }

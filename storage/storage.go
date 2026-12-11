@@ -315,6 +315,14 @@ type AuthRequest struct {
 	Nonce         string
 	State         string
 
+	// ClientSource is where the client was resolved from when this was
+	// issued: empty for a registered client, clientlookup's
+	// "metadata_document" for a Client ID Metadata Document (with
+	// ":confidential" for one that authenticates). Redemption requires the
+	// same source, so a client registered later under a metadata client's URL
+	// (or the reverse) inherits nothing.
+	ClientSource string
+
 	// The client has indicated that the end user must be shown an approval prompt
 	// on all requests. The server cannot cache their initial action for subsequent
 	// attempts.
@@ -391,6 +399,14 @@ type AuthCode struct {
 	// Scopes authorized by the end user for the client.
 	Scopes []string
 
+	// ClientSource is where the client was resolved from when this was
+	// issued: empty for a registered client, clientlookup's
+	// "metadata_document" for a Client ID Metadata Document (with
+	// ":confidential" for one that authenticates). Redemption requires the
+	// same source, so a client registered later under a metadata client's URL
+	// (or the reverse) inherits nothing.
+	ClientSource string
+
 	// Authentication data provided by an upstream source.
 	ConnectorID   string
 	ConnectorData []byte
@@ -427,6 +443,14 @@ type RefreshToken struct {
 
 	// Client this refresh token is valid for.
 	ClientID string
+
+	// ClientSource is where the client was resolved from when this was
+	// issued: empty for a registered client, clientlookup's
+	// "metadata_document" for a Client ID Metadata Document (with
+	// ":confidential" for one that authenticates). Redemption requires the
+	// same source, so a client registered later under a metadata client's URL
+	// (or the reverse) inherits nothing.
+	ClientSource string
 
 	// Authentication data provided by an upstream source.
 	ConnectorID   string

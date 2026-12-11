@@ -600,3 +600,40 @@ func TestKeyResolverVerifyURI(t *testing.T) {
 	_, err = r.VerifyURI(t.Context(), "http://keys.example/jwks", parse(sign(t, k, "c", nil)))
 	require.ErrorIs(t, err, ErrKeysUnavailable, "http only for loopback")
 }
+
+func TestAuthenticationFromMetadata(t *testing.T) {
+	jwks := json.RawMessage(`{"keys":[{"kty":"EC","crv":"P-256","x":"f83OJ3D2xF1Bg8vub9tLe1gHMzV76e8Tus9uPHvRVEU","y":"x_FEzRu9m36HLN_tue659LNpXW6pCyStikYjKIWI5a0"}]}`)
+	for name, tc := range map[string]struct {
+		md         Metadata
+		supported  []string
+		wantMethod string
+		wantPublic bool
+		wantErr    bool
+	}{
+		"nothing declared is none":     {md: Metadata{}, wantMethod: "none", wantPublic: true},
+		"plural with private_key_jwt":  {md: Metadata{TokenEndpointAuthMethodsSupported: []string{"none", "private_key_jwt"}, JWKS: jwks}, wantMethod: "private_key_jwt"},
+		"singular without plural":      {md: Metadata{TokenEndpointAuthMethod: "private_key_jwt", JWKSURI: "https://app.example/jwks"}, wantMethod: "private_key_jwt"},
+		"singular within plural":       {md: Metadata{TokenEndpointAuthMethod: "none", TokenEndpointAuthMethodsSupported: []string{"none", "private_key_jwt"}, JWKS: jwks}, wantMethod: "private_key_jwt"},
+		"singular outside plural":      {md: Metadata{TokenEndpointAuthMethod: "private_key_jwt", TokenEndpointAuthMethodsSupported: []string{"none"}}, wantErr: true},
+		"shared secret":                {md: Metadata{TokenEndpointAuthMethodsSupported: []string{"client_secret_basic", "none"}}, wantErr: true},
+		"shared secret singular":       {md: Metadata{TokenEndpointAuthMethod: "client_secret_post"}, wantErr: true},
+		"private_key_jwt without keys": {md: Metadata{TokenEndpointAuthMethodsSupported: []string{"private_key_jwt"}}, wantErr: true},
+		"both jwks and jwks_uri":       {md: Metadata{TokenEndpointAuthMethodsSupported: []string{"private_key_jwt"}, JWKS: jwks, JWKSURI: "https://app.example/jwks"}, wantErr: true},
+		"nothing supported":            {md: Metadata{TokenEndpointAuthMethodsSupported: []string{"tls_client_auth"}}, wantErr: true},
+		"empty plural":                 {md: Metadata{TokenEndpointAuthMethodsSupported: []string{}}, wantErr: true},
+		"AS supports only none":        {md: Metadata{TokenEndpointAuthMethodsSupported: []string{"private_key_jwt", "none"}, JWKS: jwks}, supported: []string{"none"}, wantMethod: "none", wantPublic: true},
+		"symmetric signing alg":        {md: Metadata{TokenEndpointAuthMethodsSupported: []string{"private_key_jwt"}, JWKS: jwks, TokenEndpointAuthSigningAlg: "HS256"}, wantErr: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			auth, public, err := AuthenticationFromMetadata(tc.md, tc.supported)
+			if tc.wantErr {
+				require.ErrorIs(t, err, ErrMetadataAuthentication)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, []string{tc.wantMethod}, auth.Methods)
+			require.Equal(t, tc.wantPublic, public)
+			require.NoError(t, (storage.Client{ID: "https://app.example", Public: public, Authentication: auth}).ValidateAuthentication())
+		})
+	}
+}

@@ -61,6 +61,8 @@ const (
 	FieldMaxAge = "max_age"
 	// FieldAuthTime holds the string denoting the auth_time field in the database.
 	FieldAuthTime = "auth_time"
+	// FieldClientSource holds the string denoting the client_source field in the database.
+	FieldClientSource = "client_source"
 	// Table holds the table name of the authrequest in the database.
 	Table = "auth_requests"
 )
@@ -93,6 +95,7 @@ var Columns = []string{
 	FieldPrompt,
 	FieldMaxAge,
 	FieldAuthTime,
+	FieldClientSource,
 }
 
 // ValidColumn reports if the column name is valid (part of the table columns).
@@ -118,6 +121,8 @@ var (
 	DefaultPrompt string
 	// DefaultMaxAge holds the default value on creation for the "max_age" field.
 	DefaultMaxAge int
+	// DefaultClientSource holds the default value on creation for the "client_source" field.
+	DefaultClientSource string
 	// IDValidator is a validator for the "id" field. It is called by the builders before save.
 	IDValidator func(string) error
 )
@@ -223,4 +228,9 @@ func ByMaxAge(opts ...sql.OrderTermOption) OrderOption {
 // ByAuthTime orders the results by the auth_time field.
 func ByAuthTime(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldAuthTime, opts...).ToFunc()
+}
+
+// ByClientSource orders the results by the client_source field.
+func ByClientSource(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldClientSource, opts...).ToFunc()
 }

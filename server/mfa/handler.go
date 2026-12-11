@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"time"
 
+	"github.com/dexidp/dex/server/clientlookup"
 	"github.com/dexidp/dex/server/connectors"
 	"github.com/dexidp/dex/server/internal"
 	"github.com/dexidp/dex/server/oauth2"
@@ -44,6 +45,9 @@ type Handler struct {
 	DefaultMFAChain []string
 	Now             func() time.Time
 	Connectors      *connectors.Cache
+	// Clients is the shared client lookup; nil resolves registered clients
+	// only. A metadata-document client has no MFA chain of its own.
+	Clients *clientlookup.Lookup
 }
 
 // renderError renders a user-facing HTML error page.
@@ -104,7 +108,11 @@ func (h *Handler) chainForClient(ctx context.Context, clientID, connectorID stri
 		return nil, nil
 	}
 
-	client, err := h.Storage.GetClient(ctx, clientID)
+	l := h.Clients
+	if l == nil {
+		l = &clientlookup.Lookup{Storage: h.Storage}
+	}
+	client, err := l.Get(ctx, clientID)
 	if err != nil {
 		return nil, err
 	}

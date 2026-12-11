@@ -59,6 +59,10 @@ func init() {
 	authcodeDescSessionID := authcodeFields[17].Descriptor()
 	// authcode.DefaultSessionID holds the default value on creation for the session_id field.
 	authcode.DefaultSessionID = authcodeDescSessionID.Default.(string)
+	// authcodeDescClientSource is the schema descriptor for client_source field.
+	authcodeDescClientSource := authcodeFields[18].Descriptor()
+	// authcode.DefaultClientSource holds the default value on creation for the client_source field.
+	authcode.DefaultClientSource = authcodeDescClientSource.Default.(string)
 	// authcodeDescID is the schema descriptor for id field.
 	authcodeDescID := authcodeFields[0].Descriptor()
 	// authcode.IDValidator is a validator for the "id" field. It is called by the builders before save.
@@ -89,6 +93,10 @@ func init() {
 	authrequestDescMaxAge := authrequestFields[24].Descriptor()
 	// authrequest.DefaultMaxAge holds the default value on creation for the max_age field.
 	authrequest.DefaultMaxAge = authrequestDescMaxAge.Default.(int)
+	// authrequestDescClientSource is the schema descriptor for client_source field.
+	authrequestDescClientSource := authrequestFields[26].Descriptor()
+	// authrequest.DefaultClientSource holds the default value on creation for the client_source field.
+	authrequest.DefaultClientSource = authrequestDescClientSource.Default.(string)
 	// authrequestDescID is the schema descriptor for id field.
 	authrequestDescID := authrequestFields[0].Descriptor()
 	// authrequest.IDValidator is a validator for the "id" field. It is called by the builders before save.
@@ -283,6 +291,10 @@ func init() {
 	refreshtokenDescLastUsed := refreshtokenFields[15].Descriptor()
 	// refreshtoken.DefaultLastUsed holds the default value on creation for the last_used field.
 	refreshtoken.DefaultLastUsed = refreshtokenDescLastUsed.Default.(func() time.Time)
+	// refreshtokenDescClientSource is the schema descriptor for client_source field.
+	refreshtokenDescClientSource := refreshtokenFields[16].Descriptor()
+	// refreshtoken.DefaultClientSource holds the default value on creation for the client_source field.
+	refreshtoken.DefaultClientSource = refreshtokenDescClientSource.Default.(string)
 	// refreshtokenDescID is the schema descriptor for id field.
 	refreshtokenDescID := refreshtokenFields[0].Descriptor()
 	// refreshtoken.IDValidator is a validator for the "id" field. It is called by the builders before save.
