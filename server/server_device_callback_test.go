@@ -289,9 +289,11 @@ func TestDeviceCallback(t *testing.T) {
 				t.Fatalf("failed to create device token: %v", err)
 			}
 
+			// A client without a secret must be registered as public: a
+			// confidential client cannot complete the flow without proof.
 			client := storage.Client{
 				ID:           "testclient",
-				Secret:       "",
+				Public:       true,
 				RedirectURIs: []string{oauth2.DeviceCallbackURI},
 			}
 			if err := s.storage.CreateClient(ctx, client); err != nil {

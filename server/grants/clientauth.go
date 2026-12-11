@@ -57,7 +57,10 @@ func Challenge(w http.ResponseWriter, r *http.Request, typ string, status int) {
 }
 
 // AuthenticateClient looks the client up and checks its secret in constant time.
-// A client with an empty secret authenticates without one.
+// A public client registered without a secret is identified by its client_id
+// alone. A confidential client must present its secret (RFC 6749 §2.3.1,
+// §3.2.1), so one registered without a secret cannot authenticate at all: an
+// empty secret never matches.
 func AuthenticateClient(ctx context.Context, s storage.Storage, logger *slog.Logger, id, secret string) (storage.Client, *oauth2.Error) {
 	client, err := s.GetClient(ctx, id)
 	if err != nil {
@@ -65,6 +68,11 @@ func AuthenticateClient(ctx context.Context, s storage.Storage, logger *slog.Log
 			logger.ErrorContext(ctx, "failed to get client", "err", err)
 			return storage.Client{}, &oauth2.Error{Type: oauth2.ServerError, Status: http.StatusInternalServerError}
 		}
+		return storage.Client{}, &oauth2.Error{Type: oauth2.InvalidClient, Description: "Invalid client credentials.", Status: http.StatusUnauthorized}
+	}
+
+	if !client.Public && client.Secret == "" {
+		logger.InfoContext(ctx, "confidential client has no client_secret registered", "client_id", client.ID)
 		return storage.Client{}, &oauth2.Error{Type: oauth2.InvalidClient, Description: "Invalid client credentials.", Status: http.StatusUnauthorized}
 	}
 
