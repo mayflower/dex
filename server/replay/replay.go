@@ -68,8 +68,8 @@ var (
 	// ProfileClientAssertion is the documented local profile for RFC 7523
 	// client assertions: each jti is accepted once per issuer and client.
 	ProfileClientAssertion = Profile{Namespace: NamespaceClientAssertion, SingleUse: true, MaxRetention: time.Hour, ClockSkew: time.Minute}
-	// ProfileWAG follows the Anthropic WAG acceptance rules: a previously
-	// accepted jti is rejected.
+	// ProfileWAG accepts each workload authorization grant once: a
+	// previously accepted jti is rejected.
 	ProfileWAG = Profile{Namespace: NamespaceWAG, SingleUse: true, MaxRetention: time.Hour, ClockSkew: time.Minute}
 	// ProfileDPoP follows RFC 9449 §11.1: a proof is accepted once within its
 	// validity window, keyed by the validated proof key.
