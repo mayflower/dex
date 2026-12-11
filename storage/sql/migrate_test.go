@@ -6,6 +6,8 @@ package sql
 import (
 	"database/sql"
 	"log/slog"
+	"slices"
+	"strings"
 	"testing"
 
 	sqlite3 "github.com/mattn/go-sqlite3"
@@ -60,7 +62,14 @@ func TestMigrateDropsDeviceRequestSecrets(t *testing.T) {
 	t.Cleanup(func() { migrations = all })
 
 	c := &conn{db, &flavorSQLite3, slog.New(slog.DiscardHandler), func(error) bool { return false }}
-	migrations = all[:len(all)-1]
+	// Migrate up to, not including, the migration that drops the secrets.
+	binding := slices.IndexFunc(all, func(m migration) bool {
+		return slices.ContainsFunc(m.stmts, func(s string) bool { return strings.Contains(s, "device_request set client_secret") })
+	})
+	if binding < 0 {
+		t.Fatal("device binding migration not found")
+	}
+	migrations = all[:binding]
 	if _, err := c.migrate(); err != nil {
 		t.Fatal(err)
 	}

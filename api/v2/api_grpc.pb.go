@@ -50,6 +50,11 @@ const (
 	Dex_DeleteWebAuthnCredential_FullMethodName     = "/api.Dex/DeleteWebAuthnCredential"
 	Dex_DeleteMFASecret_FullMethodName              = "/api.Dex/DeleteMFASecret"
 	Dex_RevokeConsent_FullMethodName                = "/api.Dex/RevokeConsent"
+	Dex_CreateResource_FullMethodName               = "/api.Dex/CreateResource"
+	Dex_GetResource_FullMethodName                  = "/api.Dex/GetResource"
+	Dex_UpdateResource_FullMethodName               = "/api.Dex/UpdateResource"
+	Dex_DeleteResource_FullMethodName               = "/api.Dex/DeleteResource"
+	Dex_ListResources_FullMethodName                = "/api.Dex/ListResources"
 )
 
 // DexClient is the client API for Dex service.
@@ -123,6 +128,16 @@ type DexClient interface {
 	DeleteMFASecret(ctx context.Context, in *DeleteMFASecretReq, opts ...grpc.CallOption) (*DeleteMFASecretResp, error)
 	// RevokeConsent revokes consent for a specific client.
 	RevokeConsent(ctx context.Context, in *RevokeConsentReq, opts ...grpc.CallOption) (*RevokeConsentResp, error)
+	// CreateResource registers a protected resource.
+	CreateResource(ctx context.Context, in *CreateResourceReq, opts ...grpc.CallOption) (*CreateResourceResp, error)
+	// GetResource returns a protected resource.
+	GetResource(ctx context.Context, in *GetResourceReq, opts ...grpc.CallOption) (*GetResourceResp, error)
+	// UpdateResource replaces a protected resource, including its grants.
+	UpdateResource(ctx context.Context, in *UpdateResourceReq, opts ...grpc.CallOption) (*UpdateResourceResp, error)
+	// DeleteResource deletes a protected resource.
+	DeleteResource(ctx context.Context, in *DeleteResourceReq, opts ...grpc.CallOption) (*DeleteResourceResp, error)
+	// ListResources lists all protected resources.
+	ListResources(ctx context.Context, in *ListResourceReq, opts ...grpc.CallOption) (*ListResourceResp, error)
 }
 
 type dexClient struct {
@@ -443,6 +458,56 @@ func (c *dexClient) RevokeConsent(ctx context.Context, in *RevokeConsentReq, opt
 	return out, nil
 }
 
+func (c *dexClient) CreateResource(ctx context.Context, in *CreateResourceReq, opts ...grpc.CallOption) (*CreateResourceResp, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(CreateResourceResp)
+	err := c.cc.Invoke(ctx, Dex_CreateResource_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *dexClient) GetResource(ctx context.Context, in *GetResourceReq, opts ...grpc.CallOption) (*GetResourceResp, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetResourceResp)
+	err := c.cc.Invoke(ctx, Dex_GetResource_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *dexClient) UpdateResource(ctx context.Context, in *UpdateResourceReq, opts ...grpc.CallOption) (*UpdateResourceResp, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(UpdateResourceResp)
+	err := c.cc.Invoke(ctx, Dex_UpdateResource_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *dexClient) DeleteResource(ctx context.Context, in *DeleteResourceReq, opts ...grpc.CallOption) (*DeleteResourceResp, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(DeleteResourceResp)
+	err := c.cc.Invoke(ctx, Dex_DeleteResource_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *dexClient) ListResources(ctx context.Context, in *ListResourceReq, opts ...grpc.CallOption) (*ListResourceResp, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ListResourceResp)
+	err := c.cc.Invoke(ctx, Dex_ListResources_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // DexServer is the server API for Dex service.
 // All implementations must embed UnimplementedDexServer
 // for forward compatibility.
@@ -514,6 +579,16 @@ type DexServer interface {
 	DeleteMFASecret(context.Context, *DeleteMFASecretReq) (*DeleteMFASecretResp, error)
 	// RevokeConsent revokes consent for a specific client.
 	RevokeConsent(context.Context, *RevokeConsentReq) (*RevokeConsentResp, error)
+	// CreateResource registers a protected resource.
+	CreateResource(context.Context, *CreateResourceReq) (*CreateResourceResp, error)
+	// GetResource returns a protected resource.
+	GetResource(context.Context, *GetResourceReq) (*GetResourceResp, error)
+	// UpdateResource replaces a protected resource, including its grants.
+	UpdateResource(context.Context, *UpdateResourceReq) (*UpdateResourceResp, error)
+	// DeleteResource deletes a protected resource.
+	DeleteResource(context.Context, *DeleteResourceReq) (*DeleteResourceResp, error)
+	// ListResources lists all protected resources.
+	ListResources(context.Context, *ListResourceReq) (*ListResourceResp, error)
 	mustEmbedUnimplementedDexServer()
 }
 
@@ -616,6 +691,21 @@ func (UnimplementedDexServer) DeleteMFASecret(context.Context, *DeleteMFASecretR
 }
 func (UnimplementedDexServer) RevokeConsent(context.Context, *RevokeConsentReq) (*RevokeConsentResp, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method RevokeConsent not implemented")
+}
+func (UnimplementedDexServer) CreateResource(context.Context, *CreateResourceReq) (*CreateResourceResp, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method CreateResource not implemented")
+}
+func (UnimplementedDexServer) GetResource(context.Context, *GetResourceReq) (*GetResourceResp, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method GetResource not implemented")
+}
+func (UnimplementedDexServer) UpdateResource(context.Context, *UpdateResourceReq) (*UpdateResourceResp, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method UpdateResource not implemented")
+}
+func (UnimplementedDexServer) DeleteResource(context.Context, *DeleteResourceReq) (*DeleteResourceResp, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method DeleteResource not implemented")
+}
+func (UnimplementedDexServer) ListResources(context.Context, *ListResourceReq) (*ListResourceResp, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method ListResources not implemented")
 }
 func (UnimplementedDexServer) mustEmbedUnimplementedDexServer() {}
 func (UnimplementedDexServer) testEmbeddedByValue()             {}
@@ -1196,6 +1286,96 @@ func _Dex_RevokeConsent_Handler(srv interface{}, ctx context.Context, dec func(i
 	return interceptor(ctx, in, info, handler)
 }
 
+func _Dex_CreateResource_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CreateResourceReq)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DexServer).CreateResource(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Dex_CreateResource_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DexServer).CreateResource(ctx, req.(*CreateResourceReq))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Dex_GetResource_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetResourceReq)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DexServer).GetResource(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Dex_GetResource_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DexServer).GetResource(ctx, req.(*GetResourceReq))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Dex_UpdateResource_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(UpdateResourceReq)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DexServer).UpdateResource(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Dex_UpdateResource_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DexServer).UpdateResource(ctx, req.(*UpdateResourceReq))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Dex_DeleteResource_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DeleteResourceReq)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DexServer).DeleteResource(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Dex_DeleteResource_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DexServer).DeleteResource(ctx, req.(*DeleteResourceReq))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _Dex_ListResources_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListResourceReq)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DexServer).ListResources(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: Dex_ListResources_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DexServer).ListResources(ctx, req.(*ListResourceReq))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // Dex_ServiceDesc is the grpc.ServiceDesc for Dex service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -1326,6 +1506,26 @@ var Dex_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "RevokeConsent",
 			Handler:    _Dex_RevokeConsent_Handler,
+		},
+		{
+			MethodName: "CreateResource",
+			Handler:    _Dex_CreateResource_Handler,
+		},
+		{
+			MethodName: "GetResource",
+			Handler:    _Dex_GetResource_Handler,
+		},
+		{
+			MethodName: "UpdateResource",
+			Handler:    _Dex_UpdateResource_Handler,
+		},
+		{
+			MethodName: "DeleteResource",
+			Handler:    _Dex_DeleteResource_Handler,
+		},
+		{
+			MethodName: "ListResources",
+			Handler:    _Dex_ListResources_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

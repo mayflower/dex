@@ -22,6 +22,7 @@ import (
 	"github.com/dexidp/dex/storage/ent/db/devicetoken"
 	"github.com/dexidp/dex/storage/ent/db/keys"
 	"github.com/dexidp/dex/storage/ent/db/oauth2client"
+	"github.com/dexidp/dex/storage/ent/db/oauthresource"
 	"github.com/dexidp/dex/storage/ent/db/offlinesession"
 	"github.com/dexidp/dex/storage/ent/db/password"
 	"github.com/dexidp/dex/storage/ent/db/refreshtoken"
@@ -50,6 +51,8 @@ type Client struct {
 	Keys *KeysClient
 	// OAuth2Client is the client for interacting with the OAuth2Client builders.
 	OAuth2Client *OAuth2ClientClient
+	// OAuthResource is the client for interacting with the OAuthResource builders.
+	OAuthResource *OAuthResourceClient
 	// OfflineSession is the client for interacting with the OfflineSession builders.
 	OfflineSession *OfflineSessionClient
 	// Password is the client for interacting with the Password builders.
@@ -79,6 +82,7 @@ func (c *Client) init() {
 	c.DeviceToken = NewDeviceTokenClient(c.config)
 	c.Keys = NewKeysClient(c.config)
 	c.OAuth2Client = NewOAuth2ClientClient(c.config)
+	c.OAuthResource = NewOAuthResourceClient(c.config)
 	c.OfflineSession = NewOfflineSessionClient(c.config)
 	c.Password = NewPasswordClient(c.config)
 	c.RefreshToken = NewRefreshTokenClient(c.config)
@@ -184,6 +188,7 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 		DeviceToken:    NewDeviceTokenClient(cfg),
 		Keys:           NewKeysClient(cfg),
 		OAuth2Client:   NewOAuth2ClientClient(cfg),
+		OAuthResource:  NewOAuthResourceClient(cfg),
 		OfflineSession: NewOfflineSessionClient(cfg),
 		Password:       NewPasswordClient(cfg),
 		RefreshToken:   NewRefreshTokenClient(cfg),
@@ -216,6 +221,7 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 		DeviceToken:    NewDeviceTokenClient(cfg),
 		Keys:           NewKeysClient(cfg),
 		OAuth2Client:   NewOAuth2ClientClient(cfg),
+		OAuthResource:  NewOAuthResourceClient(cfg),
 		OfflineSession: NewOfflineSessionClient(cfg),
 		Password:       NewPasswordClient(cfg),
 		RefreshToken:   NewRefreshTokenClient(cfg),
@@ -251,8 +257,8 @@ func (c *Client) Close() error {
 func (c *Client) Use(hooks ...Hook) {
 	for _, n := range []interface{ Use(...Hook) }{
 		c.AuthCode, c.AuthRequest, c.AuthSession, c.Connector, c.DeviceRequest,
-		c.DeviceToken, c.Keys, c.OAuth2Client, c.OfflineSession, c.Password,
-		c.RefreshToken, c.ReplayEntry, c.UserIdentity,
+		c.DeviceToken, c.Keys, c.OAuth2Client, c.OAuthResource, c.OfflineSession,
+		c.Password, c.RefreshToken, c.ReplayEntry, c.UserIdentity,
 	} {
 		n.Use(hooks...)
 	}
@@ -263,8 +269,8 @@ func (c *Client) Use(hooks ...Hook) {
 func (c *Client) Intercept(interceptors ...Interceptor) {
 	for _, n := range []interface{ Intercept(...Interceptor) }{
 		c.AuthCode, c.AuthRequest, c.AuthSession, c.Connector, c.DeviceRequest,
-		c.DeviceToken, c.Keys, c.OAuth2Client, c.OfflineSession, c.Password,
-		c.RefreshToken, c.ReplayEntry, c.UserIdentity,
+		c.DeviceToken, c.Keys, c.OAuth2Client, c.OAuthResource, c.OfflineSession,
+		c.Password, c.RefreshToken, c.ReplayEntry, c.UserIdentity,
 	} {
 		n.Intercept(interceptors...)
 	}
@@ -289,6 +295,8 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.Keys.mutate(ctx, m)
 	case *OAuth2ClientMutation:
 		return c.OAuth2Client.mutate(ctx, m)
+	case *OAuthResourceMutation:
+		return c.OAuthResource.mutate(ctx, m)
 	case *OfflineSessionMutation:
 		return c.OfflineSession.mutate(ctx, m)
 	case *PasswordMutation:
@@ -1368,6 +1376,139 @@ func (c *OAuth2ClientClient) mutate(ctx context.Context, m *OAuth2ClientMutation
 	}
 }
 
+// OAuthResourceClient is a client for the OAuthResource schema.
+type OAuthResourceClient struct {
+	config
+}
+
+// NewOAuthResourceClient returns a client for the OAuthResource from the given config.
+func NewOAuthResourceClient(c config) *OAuthResourceClient {
+	return &OAuthResourceClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `oauthresource.Hooks(f(g(h())))`.
+func (c *OAuthResourceClient) Use(hooks ...Hook) {
+	c.hooks.OAuthResource = append(c.hooks.OAuthResource, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `oauthresource.Intercept(f(g(h())))`.
+func (c *OAuthResourceClient) Intercept(interceptors ...Interceptor) {
+	c.inters.OAuthResource = append(c.inters.OAuthResource, interceptors...)
+}
+
+// Create returns a builder for creating a OAuthResource entity.
+func (c *OAuthResourceClient) Create() *OAuthResourceCreate {
+	mutation := newOAuthResourceMutation(c.config, OpCreate)
+	return &OAuthResourceCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of OAuthResource entities.
+func (c *OAuthResourceClient) CreateBulk(builders ...*OAuthResourceCreate) *OAuthResourceCreateBulk {
+	return &OAuthResourceCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *OAuthResourceClient) MapCreateBulk(slice any, setFunc func(*OAuthResourceCreate, int)) *OAuthResourceCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &OAuthResourceCreateBulk{err: fmt.Errorf("calling to OAuthResourceClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*OAuthResourceCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &OAuthResourceCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for OAuthResource.
+func (c *OAuthResourceClient) Update() *OAuthResourceUpdate {
+	mutation := newOAuthResourceMutation(c.config, OpUpdate)
+	return &OAuthResourceUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *OAuthResourceClient) UpdateOne(_m *OAuthResource) *OAuthResourceUpdateOne {
+	mutation := newOAuthResourceMutation(c.config, OpUpdateOne, withOAuthResource(_m))
+	return &OAuthResourceUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *OAuthResourceClient) UpdateOneID(id string) *OAuthResourceUpdateOne {
+	mutation := newOAuthResourceMutation(c.config, OpUpdateOne, withOAuthResourceID(id))
+	return &OAuthResourceUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for OAuthResource.
+func (c *OAuthResourceClient) Delete() *OAuthResourceDelete {
+	mutation := newOAuthResourceMutation(c.config, OpDelete)
+	return &OAuthResourceDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *OAuthResourceClient) DeleteOne(_m *OAuthResource) *OAuthResourceDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *OAuthResourceClient) DeleteOneID(id string) *OAuthResourceDeleteOne {
+	builder := c.Delete().Where(oauthresource.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &OAuthResourceDeleteOne{builder}
+}
+
+// Query returns a query builder for OAuthResource.
+func (c *OAuthResourceClient) Query() *OAuthResourceQuery {
+	return &OAuthResourceQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeOAuthResource},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a OAuthResource entity by its id.
+func (c *OAuthResourceClient) Get(ctx context.Context, id string) (*OAuthResource, error) {
+	return c.Query().Where(oauthresource.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *OAuthResourceClient) GetX(ctx context.Context, id string) *OAuthResource {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// Hooks returns the client hooks.
+func (c *OAuthResourceClient) Hooks() []Hook {
+	return c.hooks.OAuthResource
+}
+
+// Interceptors returns the client interceptors.
+func (c *OAuthResourceClient) Interceptors() []Interceptor {
+	return c.inters.OAuthResource
+}
+
+func (c *OAuthResourceClient) mutate(ctx context.Context, m *OAuthResourceMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&OAuthResourceCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&OAuthResourceUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&OAuthResourceUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&OAuthResourceDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("db: unknown OAuthResource mutation op: %q", m.Op())
+	}
+}
+
 // OfflineSessionClient is a client for the OfflineSession schema.
 type OfflineSessionClient struct {
 	config
@@ -2037,12 +2178,12 @@ func (c *UserIdentityClient) mutate(ctx context.Context, m *UserIdentityMutation
 type (
 	hooks struct {
 		AuthCode, AuthRequest, AuthSession, Connector, DeviceRequest, DeviceToken, Keys,
-		OAuth2Client, OfflineSession, Password, RefreshToken, ReplayEntry,
-		UserIdentity []ent.Hook
+		OAuth2Client, OAuthResource, OfflineSession, Password, RefreshToken,
+		ReplayEntry, UserIdentity []ent.Hook
 	}
 	inters struct {
 		AuthCode, AuthRequest, AuthSession, Connector, DeviceRequest, DeviceToken, Keys,
-		OAuth2Client, OfflineSession, Password, RefreshToken, ReplayEntry,
-		UserIdentity []ent.Interceptor
+		OAuth2Client, OAuthResource, OfflineSession, Password, RefreshToken,
+		ReplayEntry, UserIdentity []ent.Interceptor
 	}
 )

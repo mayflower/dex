@@ -277,6 +277,23 @@ func customResourceDefinitions(apiVersion string) []k8sapi.CustomResourceDefinit
 				},
 			},
 		},
+		{
+			ObjectMeta: k8sapi.ObjectMeta{
+				Name: "oauthresources.dex.coreos.com",
+			},
+			TypeMeta: crdMeta,
+			Spec: k8sapi.CustomResourceDefinitionSpec{
+				Group:    apiGroup,
+				Version:  version,
+				Versions: versions,
+				Scope:    scope,
+				Names: k8sapi.CustomResourceDefinitionNames{
+					Plural:   "oauthresources",
+					Singular: "oauthresource",
+					Kind:     "OAuthResource",
+				},
+			},
+		},
 	}
 }
 
@@ -1145,5 +1162,54 @@ func (cli *client) fromStorageReplayEntry(e storage.ReplayEntry) ReplayEntry {
 			Namespace: cli.namespace,
 		},
 		Expiry: e.Expiry,
+	}
+}
+
+// OAuthResource is a mirrored struct from storage with JSON struct tags and
+// Kubernetes type metadata. Its name is a hash of the resource ID, which is a
+// URI and not a valid object name.
+type OAuthResource struct {
+	k8sapi.TypeMeta   `json:",inline"`
+	k8sapi.ObjectMeta `json:"metadata,omitempty"`
+
+	ID                  string                  `json:"id,omitempty"`
+	DisplayName         string                  `json:"displayName,omitempty"`
+	Scopes              []string                `json:"scopes,omitempty"`
+	AccessTokenLifetime int64                   `json:"accessTokenLifetime,omitempty"`
+	Grants              []storage.ResourceGrant `json:"grants,omitempty"`
+}
+
+// OAuthResourceList is a list of OAuthResources.
+type OAuthResourceList struct {
+	k8sapi.TypeMeta `json:",inline"`
+	k8sapi.ListMeta `json:"metadata,omitempty"`
+	Resources       []OAuthResource `json:"items"`
+}
+
+func (cli *client) fromStorageResource(r storage.Resource) OAuthResource {
+	return OAuthResource{
+		TypeMeta: k8sapi.TypeMeta{
+			Kind:       kindOAuthResource,
+			APIVersion: cli.apiVersion,
+		},
+		ObjectMeta: k8sapi.ObjectMeta{
+			Name:      cli.idToName(r.ID),
+			Namespace: cli.namespace,
+		},
+		ID:                  r.ID,
+		DisplayName:         r.Name,
+		Scopes:              r.Scopes,
+		AccessTokenLifetime: int64(r.AccessTokenLifetime),
+		Grants:              r.Grants,
+	}
+}
+
+func toStorageResource(r OAuthResource) storage.Resource {
+	return storage.Resource{
+		ID:                  r.ID,
+		Name:                r.DisplayName,
+		Scopes:              r.Scopes,
+		AccessTokenLifetime: time.Duration(r.AccessTokenLifetime),
+		Grants:              r.Grants,
 	}
 }

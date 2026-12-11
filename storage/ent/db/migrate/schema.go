@@ -181,6 +181,20 @@ var (
 		Columns:    Oauth2clientsColumns,
 		PrimaryKey: []*schema.Column{Oauth2clientsColumns[0]},
 	}
+	// OauthResourcesColumns holds the columns for the "oauth_resources" table.
+	OauthResourcesColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeString, Unique: true, Size: 2147483647, SchemaType: map[string]string{"mysql": "varchar(384)", "postgres": "text", "sqlite3": "text"}},
+		{Name: "name", Type: field.TypeString, Size: 2147483647, Default: "", SchemaType: map[string]string{"mysql": "varchar(384)", "postgres": "text", "sqlite3": "text"}},
+		{Name: "scopes", Type: field.TypeJSON, Nullable: true},
+		{Name: "access_token_lifetime", Type: field.TypeInt64, Default: 0},
+		{Name: "grants", Type: field.TypeBytes, Nullable: true},
+	}
+	// OauthResourcesTable holds the schema information for the "oauth_resources" table.
+	OauthResourcesTable = &schema.Table{
+		Name:       "oauth_resources",
+		Columns:    OauthResourcesColumns,
+		PrimaryKey: []*schema.Column{OauthResourcesColumns[0]},
+	}
 	// OfflineSessionsColumns holds the columns for the "offline_sessions" table.
 	OfflineSessionsColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeString, Unique: true, Size: 2147483647, SchemaType: map[string]string{"mysql": "varchar(384)", "postgres": "text", "sqlite3": "text"}},
@@ -290,6 +304,7 @@ var (
 		DeviceTokensTable,
 		KeysTable,
 		Oauth2clientsTable,
+		OauthResourcesTable,
 		OfflineSessionsTable,
 		PasswordsTable,
 		RefreshTokensTable,

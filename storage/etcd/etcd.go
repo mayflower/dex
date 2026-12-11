@@ -28,6 +28,7 @@ const (
 	userIdentityPrefix   = "user_identity/"
 	authSessionPrefix    = "auth_session/"
 	replayEntryPrefix    = "replay_entry/"
+	resourcePrefix       = "resource/"
 
 	// defaultStorageTimeout will be applied to all storage's operations.
 	defaultStorageTimeout = 5 * time.Second

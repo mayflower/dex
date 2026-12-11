@@ -1,0 +1,49 @@
+package schema
+
+import (
+	"entgo.io/ent"
+	"entgo.io/ent/schema/field"
+)
+
+/* Original SQL table:
+create table oauth_resource
+(
+    id                    text   not null primary key,
+    name                  text   not null,
+    scopes                bytea  not null,
+    access_token_lifetime bigint not null,
+    grants                bytea  not null
+);
+*/
+
+// OAuthResource holds the schema definition for a protected resource (an API)
+// that Dex issues resource-bound access tokens for.
+type OAuthResource struct {
+	ent.Schema
+}
+
+// Fields of the OAuthResource.
+func (OAuthResource) Fields() []ent.Field {
+	return []ent.Field{
+		field.Text("id").
+			SchemaType(textSchema).
+			NotEmpty().
+			Unique(),
+		field.Text("name").
+			SchemaType(textSchema).
+			Default(""),
+		field.JSON("scopes", []string{}).
+			Optional(),
+		// Nanoseconds; zero uses the server default.
+		field.Int64("access_token_lifetime").
+			Default(0),
+		// JSON-encoded []storage.ResourceGrant.
+		field.Bytes("grants").
+			Optional(),
+	}
+}
+
+// Edges of the OAuthResource.
+func (OAuthResource) Edges() []ent.Edge {
+	return []ent.Edge{}
+}

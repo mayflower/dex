@@ -28,6 +28,7 @@ const (
 	kindUserIdentity    = "UserIdentity"
 	kindAuthSession     = "AuthSession"
 	kindReplayEntry     = "ReplayEntry"
+	kindOAuthResource   = "OAuthResource"
 )
 
 const (
@@ -44,6 +45,7 @@ const (
 	resourceUserIdentity    = "useridentities"
 	resourceAuthSession     = "authsessions"
 	resourceReplayEntry     = "replayentries"
+	resourceOAuthResource   = "oauthresources"
 )
 
 const (

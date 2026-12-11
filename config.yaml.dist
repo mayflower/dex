@@ -160,6 +160,19 @@ web:
 #     # permission (403). Defaults to true.
 #     allowAnonymous: false
 
+# Protected resources (APIs) Dex issues resource-bound access tokens for
+# (RFC 8707 resource indicators, RFC 9068 tokens). Only the listed grants give
+# access; registering a resource grants nothing by itself.
+# resources:
+#   - id: https://orders.example.com/api   # absolute URI, no fragment; compared byte for byte
+#     name: Orders API
+#     scopes: [orders.read, orders.write]
+#     accessTokenLifetime: 5m               # 1m to 24h; default 10m
+#     grants:
+#       - clientID: billing-service         # exactly one client, no wildcards
+#         grantTypes: [client_credentials]
+#         scopes: [orders.read]
+
 # Static clients registered in Dex by default.
 #
 # Alternatively, clients may be added through the gRPC API.

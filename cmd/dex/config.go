@@ -12,6 +12,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"time"
 
 	"golang.org/x/crypto/bcrypt"
 
@@ -60,6 +61,11 @@ type Config struct {
 	// StaticClients cause the server to use this list of clients rather than
 	// querying the storage. Write operations, like creating a client, will fail.
 	StaticClients []staticClient `json:"staticClients"`
+
+	// Resources are the protected resources (APIs) Dex issues resource-bound
+	// access tokens for. They are read-only; resources created through the
+	// gRPC API live in storage.
+	Resources []staticResource `json:"resources"`
 
 	// If enabled, the server will maintain a list of passwords which can be used
 	// to identify a user.
@@ -171,6 +177,10 @@ func (c Config) Validate() error {
 		}
 	}
 
+	if _, err := c.storageResources(); err != nil {
+		return err
+	}
+
 	for _, t := range c.OAuth2.TokenExchange.TokenTypes {
 		switch t {
 		case oauth2.TokenTypeID, oauth2.TokenTypeAccess, oauth2.TokenTypeIDJAG:
@@ -224,6 +234,44 @@ func (c Config) validateMFA() error {
 	}
 
 	return nil
+}
+
+// staticResource is a storage.Resource as written in the config file, with a
+// human-readable access-token lifetime.
+type staticResource struct {
+	ID                  string                  `json:"id"`
+	Name                string                  `json:"name"`
+	Scopes              []string                `json:"scopes"`
+	AccessTokenLifetime string                  `json:"accessTokenLifetime"`
+	Grants              []storage.ResourceGrant `json:"grants"`
+}
+
+// storageResources converts and validates the configured resources.
+func (c Config) storageResources() ([]storage.Resource, error) {
+	resources := make([]storage.Resource, 0, len(c.Resources))
+	seen := map[string]bool{}
+	for _, sr := range c.Resources {
+		r := storage.Resource{ID: sr.ID, Name: sr.Name, Scopes: sr.Scopes, Grants: sr.Grants}
+		if sr.AccessTokenLifetime != "" {
+			d, err := time.ParseDuration(sr.AccessTokenLifetime)
+			if err != nil {
+				return nil, fmt.Errorf("resources: resource %q: invalid accessTokenLifetime: %v", sr.ID, err)
+			}
+			if d <= 0 {
+				return nil, fmt.Errorf("resources: resource %q: accessTokenLifetime must be positive", sr.ID)
+			}
+			r.AccessTokenLifetime = d
+		}
+		if err := r.Validate(); err != nil {
+			return nil, fmt.Errorf("resources: %w", err)
+		}
+		if seen[r.ID] {
+			return nil, fmt.Errorf("resources: duplicate resource %q", r.ID)
+		}
+		seen[r.ID] = true
+		resources = append(resources, r)
+	}
+	return resources, nil
 }
 
 // staticClient is a storage.Client with config-only settings.

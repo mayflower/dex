@@ -98,6 +98,7 @@ type Storage interface {
 	// ErrAlreadyExists when an entry with the same ID exists, whether or not it
 	// has expired, so concurrent callers on any replica see exactly one success.
 	CreateReplayEntry(ctx context.Context, e ReplayEntry) error
+	CreateResource(ctx context.Context, r Resource) error
 
 	// TODO(ericchiang): return (T, bool, error) so we can indicate not found
 	// requests that way instead of using ErrNotFound.
@@ -113,6 +114,7 @@ type Storage interface {
 	GetConnector(ctx context.Context, id string) (Connector, error)
 	GetDeviceRequest(ctx context.Context, userCode string) (DeviceRequest, error)
 	GetDeviceToken(ctx context.Context, deviceCode string) (DeviceToken, error)
+	GetResource(ctx context.Context, id string) (Resource, error)
 
 	ListClients(ctx context.Context) ([]Client, error)
 	ListRefreshTokens(ctx context.Context) ([]RefreshToken, error)
@@ -120,6 +122,7 @@ type Storage interface {
 	ListConnectors(ctx context.Context) ([]Connector, error)
 	ListUserIdentities(ctx context.Context) ([]UserIdentity, error)
 	ListAuthSessions(ctx context.Context) ([]AuthSession, error)
+	ListResources(ctx context.Context) ([]Resource, error)
 
 	// Delete methods MUST be atomic.
 	DeleteAuthRequest(ctx context.Context, id string) error
@@ -131,6 +134,7 @@ type Storage interface {
 	DeleteUserIdentity(ctx context.Context, userID, connectorID string) error
 	DeleteAuthSession(ctx context.Context, id string) error
 	DeleteConnector(ctx context.Context, id string) error
+	DeleteResource(ctx context.Context, id string) error
 
 	// Update methods take a function for updating an object then performs that update within
 	// a transaction. "updater" functions may be called multiple times by a single update call.
@@ -156,6 +160,7 @@ type Storage interface {
 	UpdateAuthSession(ctx context.Context, id string, updater func(s AuthSession) (AuthSession, error)) error
 	UpdateConnector(ctx context.Context, id string, updater func(c Connector) (Connector, error)) error
 	UpdateDeviceToken(ctx context.Context, deviceCode string, updater func(t DeviceToken) (DeviceToken, error)) error
+	UpdateResource(ctx context.Context, id string, updater func(r Resource) (Resource, error)) error
 
 	// GarbageCollect deletes all expired AuthCodes,
 	// AuthRequests, DeviceRequests, DeviceTokens, AuthSessions and ReplayEntries.
