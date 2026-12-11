@@ -231,6 +231,20 @@ func (_u *RefreshTokenUpdate) SetNillableResource(v *string) *RefreshTokenUpdate
 	return _u
 }
 
+// SetResourceGrantType sets the "resource_grant_type" field.
+func (_u *RefreshTokenUpdate) SetResourceGrantType(v string) *RefreshTokenUpdate {
+	_u.mutation.SetResourceGrantType(v)
+	return _u
+}
+
+// SetNillableResourceGrantType sets the "resource_grant_type" field if the given value is not nil.
+func (_u *RefreshTokenUpdate) SetNillableResourceGrantType(v *string) *RefreshTokenUpdate {
+	if v != nil {
+		_u.SetResourceGrantType(*v)
+	}
+	return _u
+}
+
 // SetCreatedAt sets the "created_at" field.
 func (_u *RefreshTokenUpdate) SetCreatedAt(v time.Time) *RefreshTokenUpdate {
 	_u.mutation.SetCreatedAt(v)
@@ -383,6 +397,9 @@ func (_u *RefreshTokenUpdate) sqlSave(ctx context.Context) (_node int, err error
 	}
 	if value, ok := _u.mutation.Resource(); ok {
 		_spec.SetField(refreshtoken.FieldResource, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.ResourceGrantType(); ok {
+		_spec.SetField(refreshtoken.FieldResourceGrantType, field.TypeString, value)
 	}
 	if value, ok := _u.mutation.CreatedAt(); ok {
 		_spec.SetField(refreshtoken.FieldCreatedAt, field.TypeTime, value)
@@ -612,6 +629,20 @@ func (_u *RefreshTokenUpdateOne) SetNillableResource(v *string) *RefreshTokenUpd
 	return _u
 }
 
+// SetResourceGrantType sets the "resource_grant_type" field.
+func (_u *RefreshTokenUpdateOne) SetResourceGrantType(v string) *RefreshTokenUpdateOne {
+	_u.mutation.SetResourceGrantType(v)
+	return _u
+}
+
+// SetNillableResourceGrantType sets the "resource_grant_type" field if the given value is not nil.
+func (_u *RefreshTokenUpdateOne) SetNillableResourceGrantType(v *string) *RefreshTokenUpdateOne {
+	if v != nil {
+		_u.SetResourceGrantType(*v)
+	}
+	return _u
+}
+
 // SetCreatedAt sets the "created_at" field.
 func (_u *RefreshTokenUpdateOne) SetCreatedAt(v time.Time) *RefreshTokenUpdateOne {
 	_u.mutation.SetCreatedAt(v)
@@ -794,6 +825,9 @@ func (_u *RefreshTokenUpdateOne) sqlSave(ctx context.Context) (_node *RefreshTok
 	}
 	if value, ok := _u.mutation.Resource(); ok {
 		_spec.SetField(refreshtoken.FieldResource, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.ResourceGrantType(); ok {
+		_spec.SetField(refreshtoken.FieldResourceGrantType, field.TypeString, value)
 	}
 	if value, ok := _u.mutation.CreatedAt(); ok {
 		_spec.SetField(refreshtoken.FieldCreatedAt, field.TypeTime, value)

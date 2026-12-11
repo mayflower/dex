@@ -42,6 +42,9 @@ func (DeviceRequest) Fields() []ent.Field {
 			Default(""),
 		field.JSON("scopes", []string{}).
 			Optional(),
+		field.Text("resource").
+			SchemaType(textSchema).
+			Default(""),
 		field.Time("expiry").
 			SchemaType(timeSchema),
 	}

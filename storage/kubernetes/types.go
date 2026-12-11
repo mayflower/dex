@@ -708,6 +708,8 @@ type RefreshToken struct {
 	ConnectorData []byte `json:"connectorData,omitempty"`
 
 	Resource string `json:"resource,omitempty"`
+
+	ResourceGrantType string `json:"resourceGrantType,omitempty"`
 }
 
 // RefreshList is a list of refresh tokens.
@@ -730,7 +732,9 @@ func toStorageRefreshToken(r RefreshToken) storage.RefreshToken {
 		Scopes:        r.Scopes,
 		Nonce:         r.Nonce,
 		Resource:      r.Resource,
-		Claims:        toStorageClaims(r.Claims),
+
+		ResourceGrantType: r.ResourceGrantType,
+		Claims:            toStorageClaims(r.Claims),
 	}
 }
 
@@ -754,7 +758,9 @@ func (cli *client) fromStorageRefreshToken(r storage.RefreshToken) RefreshToken 
 		Scopes:        r.Scopes,
 		Nonce:         r.Nonce,
 		Resource:      r.Resource,
-		Claims:        fromStorageClaims(r.Claims),
+
+		ResourceGrantType: r.ResourceGrantType,
+		Claims:            fromStorageClaims(r.Claims),
 	}
 }
 
@@ -906,6 +912,7 @@ type DeviceRequest struct {
 	DeviceCode string    `json:"device_code,omitempty"`
 	ClientID   string    `json:"client_id,omitempty"`
 	Scopes     []string  `json:"scopes,omitempty"`
+	Resource   string    `json:"resource,omitempty"`
 	Expiry     time.Time `json:"expiry"`
 }
 
@@ -929,6 +936,7 @@ func (cli *client) fromStorageDeviceRequest(a storage.DeviceRequest) DeviceReque
 		DeviceCode: a.DeviceCode,
 		ClientID:   a.ClientID,
 		Scopes:     a.Scopes,
+		Resource:   a.Resource,
 		Expiry:     a.Expiry,
 	}
 	return req
@@ -940,6 +948,7 @@ func toStorageDeviceRequest(req DeviceRequest) storage.DeviceRequest {
 		DeviceCode: req.DeviceCode,
 		ClientID:   req.ClientID,
 		Scopes:     req.Scopes,
+		Resource:   req.Resource,
 		Expiry:     req.Expiry,
 	}
 }

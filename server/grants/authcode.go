@@ -76,15 +76,11 @@ func (g *authorizationCode) Authorize(ctx context.Context, req *Request, client 
 		return nil, &oauth2.Error{Type: oauth2.InvalidRequest, Description: "redirect_uri did not match URI from initial request.", Status: http.StatusBadRequest}
 	}
 
-	if authCode.Resource != "" || len(req.Resource) > 0 {
-		return g.redeemResource(ctx, req, client, authCode)
-	}
+	return redeemCode(ctx, g.deps(), g.GrantType(), req, client, authCode)
+}
 
-	auth, withRefresh, err := ExchangeAuthCode(ctx, g.storage, g.connectors, g.logger, authCode, client)
-	if err != nil {
-		return nil, err
-	}
-	return issueTokens(ctx, g.logger, g.issuer, auth, authCode.ID, withRefresh)
+func (g *authorizationCode) deps() codeDeps {
+	return codeDeps{issuer: g.issuer, storage: g.storage, connectors: g.connectors, logger: g.logger}
 }
 
 // ResourceMode lets a token request name the resource its code was
@@ -93,13 +89,36 @@ func (g *authorizationCode) ResourceMode(*Request) ResourceMode {
 	return ResourceSelected
 }
 
+// codeDeps are what redeeming an authorization code needs.
+type codeDeps struct {
+	issuer     *tokens.Issuer
+	storage    storage.Storage
+	connectors *connectors.Cache
+	logger     *slog.Logger
+}
+
+// redeemCode redeems a validated authorization code for client and issues
+// its tokens. It is shared by the authorization_code grant and the device
+// flow, which redeems the code the user's approval produced when the device
+// polls; grantType is the grant the resource policy is checked for.
+func redeemCode(ctx context.Context, d codeDeps, grantType string, req *Request, client storage.Client, authCode storage.AuthCode) (Responder, error) {
+	if authCode.Resource != "" || len(req.Resource) > 0 {
+		return redeemResource(ctx, d, grantType, req, client, authCode)
+	}
+	auth, withRefresh, err := ExchangeAuthCode(ctx, d.storage, d.connectors, d.logger, authCode, client)
+	if err != nil {
+		return nil, err
+	}
+	return issueTokens(ctx, d.logger, d.issuer, auth, authCode.ID, withRefresh)
+}
+
 // redeemResource redeems a code authorized for a resource. The token request
 // may only select the approved resource and never broadens the approved
 // scopes; the current resource policy is checked again before the code is
 // consumed. It issues an RFC 9068 access token for the resource, an ID token
 // for the client when openid was approved, and a resource-bound refresh token
 // when offline_access was approved.
-func (g *authorizationCode) redeemResource(ctx context.Context, req *Request, client storage.Client, authCode storage.AuthCode) (Responder, error) {
+func redeemResource(ctx context.Context, d codeDeps, grantType string, req *Request, client storage.Client, authCode storage.AuthCode) (Responder, error) {
 	if authCode.Resource == "" {
 		return nil, resources.InvalidTarget("The code was not authorized for a resource.")
 	}
@@ -108,16 +127,16 @@ func (g *authorizationCode) redeemResource(ctx context.Context, req *Request, cl
 	}
 
 	identity, resourceScopes := resources.SplitScopes(authCode.Scopes)
-	target, oerr := resources.Authorize(ctx, g.storage, g.logger, authCode.Resource, client.ID, g.GrantType(), resourceScopes)
+	target, oerr := resources.Authorize(ctx, d.storage, d.logger, authCode.Resource, client.ID, grantType, resourceScopes)
 	if oerr != nil {
 		if oerr.Type == oauth2.ServerError {
 			return nil, oerr
 		}
-		g.logger.InfoContext(ctx, "resource authorization no longer permitted at redemption", "resource", authCode.Resource, "client_id", client.ID, "reason", oerr.Type)
+		d.logger.InfoContext(ctx, "resource authorization no longer permitted at redemption", "resource", authCode.Resource, "client_id", client.ID, "reason", oerr.Type)
 		return nil, &oauth2.Error{Type: oauth2.InvalidGrant, Description: "The authorization is no longer permitted.", Status: http.StatusBadRequest}
 	}
 
-	auth, withRefresh, err := ExchangeAuthCode(ctx, g.storage, g.connectors, g.logger, authCode, client)
+	auth, withRefresh, err := ExchangeAuthCode(ctx, d.storage, d.connectors, d.logger, authCode, client)
 	if err != nil {
 		return nil, err
 	}
@@ -127,20 +146,22 @@ func (g *authorizationCode) redeemResource(ctx context.Context, req *Request, cl
 		// ceiling of every later refresh.
 		refreshAuth := auth
 		refreshAuth.Resource = target.Resource.ID
-		if refreshToken, err = g.issuer.Refresh.Create(ctx, refreshAuth); err != nil {
-			g.logger.ErrorContext(ctx, "failed to create refresh token", "err", err)
+		if grantType != oauth2.GrantTypeAuthorizationCode {
+			refreshAuth.ResourceGrantType = grantType
+		}
+		if refreshToken, err = d.issuer.Refresh.Create(ctx, refreshAuth); err != nil {
+			d.logger.ErrorContext(ctx, "failed to create refresh token", "err", err)
 			return nil, &oauth2.Error{Type: oauth2.ServerError, Status: http.StatusInternalServerError}
 		}
 	}
 	auth.Scopes = identity
-	return issueResourceTokens(ctx, g.logger, g.issuer, auth, target, authCode.ID, refreshToken)
+	return issueResourceTokens(ctx, d.logger, d.issuer, auth, target, authCode.ID, refreshToken)
 }
 
 // ExchangeAuthCode consumes a validated authorization code and returns the
 // authorization to issue tokens for and whether a refresh token is warranted. The
 // caller then mints the tokens, binding authCode.ID into c_hash. It is shared by
-// the authorization_code grant and the device flow, which both redeem an auth
-// code for tokens.
+// the authorization_code grant and the device flow (see redeemCode).
 //
 // DeleteAuthCode is the atomic single-use gate: it serializes concurrent
 // redemptions of the same code, so a second request finds the code already gone

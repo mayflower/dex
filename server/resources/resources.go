@@ -173,8 +173,11 @@ func unique(scopes []string) []string {
 
 // RefreshGrantType is the grant type whose resource grant governs a
 // resource-bound refresh token: the flow that approved it, the authorization
-// code flow.
-func RefreshGrantType(*storage.RefreshToken) string {
+// code flow unless the token records another (the device flow).
+func RefreshGrantType(refreshToken *storage.RefreshToken) string {
+	if refreshToken.ResourceGrantType != "" {
+		return refreshToken.ResourceGrantType
+	}
 	return oauth2.GrantTypeAuthorizationCode
 }
 

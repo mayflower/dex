@@ -21,6 +21,8 @@ const (
 	FieldClientSecret = "client_secret"
 	// FieldScopes holds the string denoting the scopes field in the database.
 	FieldScopes = "scopes"
+	// FieldResource holds the string denoting the resource field in the database.
+	FieldResource = "resource"
 	// FieldExpiry holds the string denoting the expiry field in the database.
 	FieldExpiry = "expiry"
 	// Table holds the table name of the devicerequest in the database.
@@ -35,6 +37,7 @@ var Columns = []string{
 	FieldClientID,
 	FieldClientSecret,
 	FieldScopes,
+	FieldResource,
 	FieldExpiry,
 }
 
@@ -57,6 +60,8 @@ var (
 	ClientIDValidator func(string) error
 	// DefaultClientSecret holds the default value on creation for the "client_secret" field.
 	DefaultClientSecret string
+	// DefaultResource holds the default value on creation for the "resource" field.
+	DefaultResource string
 )
 
 // OrderOption defines the ordering options for the DeviceRequest queries.
@@ -85,6 +90,11 @@ func ByClientID(opts ...sql.OrderTermOption) OrderOption {
 // ByClientSecret orders the results by the client_secret field.
 func ByClientSecret(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldClientSecret, opts...).ToFunc()
+}
+
+// ByResource orders the results by the resource field.
+func ByResource(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldResource, opts...).ToFunc()
 }
 
 // ByExpiry orders the results by the expiry field.

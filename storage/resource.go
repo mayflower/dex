@@ -48,7 +48,7 @@ type ResourceGrant struct {
 
 // ResourceGrantTypes are the grant types that can issue resource-bound access
 // tokens.
-var ResourceGrantTypes = []string{"client_credentials", "authorization_code"}
+var ResourceGrantTypes = []string{"client_credentials", "authorization_code", "urn:ietf:params:oauth:grant-type:device_code"}
 
 // Resource limits.
 const (

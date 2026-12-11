@@ -58,6 +58,20 @@ func (_c *DeviceRequestCreate) SetScopes(v []string) *DeviceRequestCreate {
 	return _c
 }
 
+// SetResource sets the "resource" field.
+func (_c *DeviceRequestCreate) SetResource(v string) *DeviceRequestCreate {
+	_c.mutation.SetResource(v)
+	return _c
+}
+
+// SetNillableResource sets the "resource" field if the given value is not nil.
+func (_c *DeviceRequestCreate) SetNillableResource(v *string) *DeviceRequestCreate {
+	if v != nil {
+		_c.SetResource(*v)
+	}
+	return _c
+}
+
 // SetExpiry sets the "expiry" field.
 func (_c *DeviceRequestCreate) SetExpiry(v time.Time) *DeviceRequestCreate {
 	_c.mutation.SetExpiry(v)
@@ -103,6 +117,10 @@ func (_c *DeviceRequestCreate) defaults() {
 		v := devicerequest.DefaultClientSecret
 		_c.mutation.SetClientSecret(v)
 	}
+	if _, ok := _c.mutation.Resource(); !ok {
+		v := devicerequest.DefaultResource
+		_c.mutation.SetResource(v)
+	}
 }
 
 // check runs all checks and user-defined validators on the builder.
@@ -133,6 +151,9 @@ func (_c *DeviceRequestCreate) check() error {
 	}
 	if _, ok := _c.mutation.ClientSecret(); !ok {
 		return &ValidationError{Name: "client_secret", err: errors.New(`db: missing required field "DeviceRequest.client_secret"`)}
+	}
+	if _, ok := _c.mutation.Resource(); !ok {
+		return &ValidationError{Name: "resource", err: errors.New(`db: missing required field "DeviceRequest.resource"`)}
 	}
 	if _, ok := _c.mutation.Expiry(); !ok {
 		return &ValidationError{Name: "expiry", err: errors.New(`db: missing required field "DeviceRequest.expiry"`)}
@@ -182,6 +203,10 @@ func (_c *DeviceRequestCreate) createSpec() (*DeviceRequest, *sqlgraph.CreateSpe
 	if value, ok := _c.mutation.Scopes(); ok {
 		_spec.SetField(devicerequest.FieldScopes, field.TypeJSON, value)
 		_node.Scopes = value
+	}
+	if value, ok := _c.mutation.Resource(); ok {
+		_spec.SetField(devicerequest.FieldResource, field.TypeString, value)
+		_node.Resource = value
 	}
 	if value, ok := _c.mutation.Expiry(); ok {
 		_spec.SetField(devicerequest.FieldExpiry, field.TypeTime, value)

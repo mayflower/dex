@@ -32,6 +32,10 @@ type Authorization struct {
 	// authorization is bound to, or empty. Scopes then include the approved
 	// resource scopes, which become the refresh token's ceiling.
 	Resource string
+
+	// ResourceGrantType is the grant type that approved Resource (empty:
+	// authorization_code); its resource grant governs later refreshes.
+	ResourceGrantType string
 }
 
 // TokenSet is what the /token endpoint returns for an Authorization.

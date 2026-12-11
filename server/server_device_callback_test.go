@@ -245,6 +245,14 @@ func TestDeviceCallback(t *testing.T) {
 			expectedResponseCode: http.StatusBadRequest,
 		},
 		{
+			testName:             "Auth code for a resource the device did not request",
+			values:               baseFormValues,
+			testAuthCode:         withCode(func(c *storage.AuthCode) { c.Resource = "https://api.example.com" }),
+			testDeviceRequest:    baseDeviceRequest,
+			testDeviceToken:      baseDeviceToken,
+			expectedResponseCode: http.StatusBadRequest,
+		},
+		{
 			testName:             "Auth code of another client",
 			values:               baseFormValues,
 			testAuthCode:         withCode(func(c *storage.AuthCode) { c.ClientID = "otherclient" }),

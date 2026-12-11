@@ -1307,6 +1307,7 @@ func testDeviceRequestCRUD(t *testing.T, s storage.Storage) {
 		DeviceCode: storage.NewID(),
 		ClientID:   "client1",
 		Scopes:     []string{"openid", "email"},
+		Resource:   "https://api.example.com",
 		Expiry:     neverExpire.Round(time.Second),
 	}
 
@@ -1401,6 +1402,7 @@ func testDeviceTokenCRUD(t *testing.T, s storage.Storage) {
 	}
 	binding := &storage.DeviceBinding{
 		ClientID:         "client-" + strings.Repeat("c", 200),
+		Resource:         "https://api.example.com/" + strings.Repeat("r", 300),
 		Scopes:           scopes,
 		ApprovalVerifier: strings.Repeat("v", 43),
 	}
@@ -2086,6 +2088,7 @@ func testResourceAuthorizationContext(t *testing.T, s storage.Storage) {
 		ID: storage.NewID(), Token: "t1", ClientID: "client1", ConnectorID: "conn1",
 		Scopes: []string{"openid", "offline_access", "crm.read"}, Claims: storage.Claims{UserID: userID},
 		ConnectorData: []byte(`{}`), CreatedAt: now, LastUsed: now, Resource: resource,
+		ResourceGrantType: "urn:ietf:params:oauth:grant-type:device_code",
 	}
 	legacy := storage.RefreshToken{
 		ID: storage.NewID(), Token: "t2", ClientID: "client2", ConnectorID: "conn1",
@@ -2102,6 +2105,7 @@ func testResourceAuthorizationContext(t *testing.T, s storage.Storage) {
 	gotRefresh, err := s.GetRefresh(ctx, refresh.ID)
 	require.NoError(t, err)
 	require.Equal(t, resource, gotRefresh.Resource, "rotation keeps the resource")
+	require.Equal(t, refresh.ResourceGrantType, gotRefresh.ResourceGrantType, "rotation keeps the approving grant")
 	require.Equal(t, refresh.Scopes, gotRefresh.Scopes)
 	gotLegacy, err := s.GetRefresh(ctx, legacy.ID)
 	require.NoError(t, err)

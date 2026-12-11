@@ -349,9 +349,10 @@ func (c *conn) CreateRefresh(ctx context.Context, r storage.RefreshToken) error 
 			claims_user_id, claims_username, claims_preferred_username,
 			claims_email, claims_email_verified, claims_groups,
 			connector_id, connector_data,
-			token, obsolete_token, created_at, last_used, resource
+			token, obsolete_token, created_at, last_used, resource,
+			resource_grant_type
 		)
-		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17);
+		values ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18);
 	`,
 		r.ID, r.ClientID, encoder(r.Scopes), r.Nonce,
 		r.Claims.UserID, r.Claims.Username, r.Claims.PreferredUsername,
@@ -359,6 +360,7 @@ func (c *conn) CreateRefresh(ctx context.Context, r storage.RefreshToken) error 
 		encoder(r.Claims.Groups),
 		r.ConnectorID, r.ConnectorData,
 		r.Token, r.ObsoleteToken, r.CreatedAt, r.LastUsed, r.Resource,
+		r.ResourceGrantType,
 	)
 	if err != nil {
 		if c.alreadyExistsCheck(err) {
@@ -396,16 +398,17 @@ func (c *conn) UpdateRefreshToken(ctx context.Context, id string, updater func(o
                 obsolete_token = $13,
 				created_at = $14,
 				last_used = $15,
-				resource = $16
+				resource = $16,
+				resource_grant_type = $17
 			where
-				id = $17
+				id = $18
 		`,
 			r.ClientID, encoder(r.Scopes), r.Nonce,
 			r.Claims.UserID, r.Claims.Username, r.Claims.PreferredUsername,
 			r.Claims.Email, r.Claims.EmailVerified,
 			encoder(r.Claims.Groups),
 			r.ConnectorID, r.ConnectorData,
-			r.Token, r.ObsoleteToken, r.CreatedAt, r.LastUsed, r.Resource, id,
+			r.Token, r.ObsoleteToken, r.CreatedAt, r.LastUsed, r.Resource, r.ResourceGrantType, id,
 		)
 		if err != nil {
 			return fmt.Errorf("update refresh token: %v", err)
@@ -426,7 +429,8 @@ func getRefresh(ctx context.Context, q querier, id string) (storage.RefreshToken
 			claims_email, claims_email_verified,
 			claims_groups,
 			connector_id, connector_data,
-			token, obsolete_token, created_at, last_used, resource
+			token, obsolete_token, created_at, last_used, resource,
+			resource_grant_type
 		from refresh_token where id = $1;
 	`, id))
 }
@@ -438,7 +442,8 @@ func (c *conn) ListRefreshTokens(ctx context.Context) ([]storage.RefreshToken, e
 			claims_user_id, claims_username, claims_preferred_username,
 			claims_email, claims_email_verified, claims_groups,
 			connector_id, connector_data,
-			token, obsolete_token, created_at, last_used, resource
+			token, obsolete_token, created_at, last_used, resource,
+			resource_grant_type
 		from refresh_token;
 	`)
 	if err != nil {
@@ -468,6 +473,7 @@ func scanRefresh(s scanner) (r storage.RefreshToken, err error) {
 		decoder(&r.Claims.Groups),
 		&r.ConnectorID, &r.ConnectorData,
 		&r.Token, &r.ObsoleteToken, &r.CreatedAt, &r.LastUsed, &r.Resource,
+		&r.ResourceGrantType,
 	)
 	if err != nil {
 		if err == sql.ErrNoRows {
@@ -1378,12 +1384,12 @@ func (c *conn) delete(table, field, id string) error {
 func (c *conn) CreateDeviceRequest(ctx context.Context, d storage.DeviceRequest) error {
 	_, err := c.Exec(`
 		insert into device_request (
-			user_code, device_code, client_id, client_secret, scopes, expiry
+			user_code, device_code, client_id, client_secret, scopes, expiry, resource
 		)
 		values (
-			$1, $2, $3, '', $4, $5
+			$1, $2, $3, '', $4, $5, $6
 		);`,
-		d.UserCode, d.DeviceCode, d.ClientID, encoder(d.Scopes), d.Expiry,
+		d.UserCode, d.DeviceCode, d.ClientID, encoder(d.Scopes), d.Expiry, d.Resource,
 	)
 	if err != nil {
 		if c.alreadyExistsCheck(err) {
@@ -1434,10 +1440,10 @@ func (c *conn) GetDeviceRequest(ctx context.Context, userCode string) (storage.D
 func getDeviceRequest(ctx context.Context, q querier, userCode string) (d storage.DeviceRequest, err error) {
 	err = q.QueryRow(`
 		select
-            device_code, client_id, scopes, expiry
+            device_code, client_id, scopes, expiry, resource
 		from device_request where user_code = $1;
 	`, userCode).Scan(
-		&d.DeviceCode, &d.ClientID, decoder(&d.Scopes), &d.Expiry,
+		&d.DeviceCode, &d.ClientID, decoder(&d.Scopes), &d.Expiry, &d.Resource,
 	)
 	if err != nil {
 		if err == sql.ErrNoRows {

@@ -152,6 +152,8 @@ func toStorageRefreshToken(r *db.RefreshToken) storage.RefreshToken {
 		Scopes:        r.Scopes,
 		Nonce:         r.Nonce,
 		Resource:      r.Resource,
+
+		ResourceGrantType: r.ResourceGrantType,
 		Claims: storage.Claims{
 			UserID:            r.ClaimsUserID,
 			Username:          r.ClaimsUsername,
@@ -182,6 +184,7 @@ func toStorageDeviceRequest(r *db.DeviceRequest) storage.DeviceRequest {
 		DeviceCode: r.DeviceCode,
 		ClientID:   r.ClientID,
 		Scopes:     r.Scopes,
+		Resource:   r.Resource,
 		Expiry:     r.Expiry,
 	}
 }

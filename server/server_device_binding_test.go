@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -350,4 +351,104 @@ func TestDevicePKCEConfigs(t *testing.T) {
 			require.NotEmpty(t, body["id_token"])
 		})
 	}
+}
+
+// TestDeviceResourceFlow: a device requests an API resource; the user
+// approves it (consent per resource) and the device's poll redeems the
+// approval under the resource's device-flow grant as it is at that moment.
+// The refresh token stays governed by that grant.
+func TestDeviceResourceFlow(t *testing.T) {
+	httpServer, s := newTestServer(t, func(c *Config) { c.Now = time.Now })
+	defer httpServer.Close()
+	ctx := t.Context()
+	issuer, hc := s.issuerURL.String(), httpServer.Client()
+	const api1 = "https://api.example.com/"
+	require.NoError(t, s.storage.CreateClient(ctx, storage.Client{ID: "pub", Name: "TV", Public: true, RedirectURIs: []string{dexoauth2.DeviceCallbackURI}}))
+	res := storage.Resource{
+		ID: api1, Name: "API", Scopes: []string{"api.read"},
+		Grants: []storage.ResourceGrant{{ClientID: "pub", GrantTypes: []string{dexoauth2.GrantTypeDeviceCode}, Scopes: []string{"api.read"}}},
+	}
+	require.NoError(t, res.Validate(), "a device-flow grant is a valid resource grant")
+	require.NoError(t, s.storage.CreateResource(ctx, res))
+	pub := url.Values{"client_id": {"pub"}}
+	setGrantTypes := func(t *testing.T, grantTypes ...string) {
+		require.NoError(t, s.storage.UpdateResource(ctx, api1, func(r storage.Resource) (storage.Resource, error) {
+			r.Grants[0].GrantTypes = grantTypes
+			return r, nil
+		}))
+		t.Cleanup(func() {
+			_ = s.storage.UpdateResource(context.Background(), api1, func(r storage.Resource) (storage.Resource, error) {
+				r.Grants[0].GrantTypes = []string{dexoauth2.GrantTypeDeviceCode}
+				return r, nil
+			})
+		})
+	}
+	approved := func(t *testing.T, scope string) device.DeviceCodeResponse {
+		code := startDevice(t, hc, issuer, url.Values{"client_id": {"pub"}, "scope": {scope}, "resource": {api1}})
+		c, page, body := approveDevice(t, hc.Transport, issuer, code.UserCode, "mock")
+		require.Contains(t, body, "api.read", "the approval page names the resource scope")
+		deviceSuccess(t, approveConsent(t, c, page))
+		return code
+	}
+
+	t.Run("API only, with refresh", func(t *testing.T) {
+		code := approved(t, "api.read offline_access")
+		status, body := pollDevice(t, hc, issuer, code.DeviceCode, pub)
+		require.Equal(t, http.StatusOK, status, body)
+		require.Nil(t, body["id_token"])
+		require.NotEmpty(t, body["access_token"])
+		refreshToken, _ := body["refresh_token"].(string)
+		require.NotEmpty(t, refreshToken)
+
+		refreshes, err := s.storage.ListRefreshTokens(ctx)
+		require.NoError(t, err)
+		require.Len(t, refreshes, 1)
+		require.Equal(t, api1, refreshes[0].Resource)
+		require.Equal(t, dexoauth2.GrantTypeDeviceCode, refreshes[0].ResourceGrantType)
+
+		refresh := func(token string) (int, map[string]any) {
+			return postJSONForm(t, hc, issuer+"/token", url.Values{"grant_type": {"refresh_token"}, "refresh_token": {token}, "client_id": {"pub"}})
+		}
+		status, body = refresh(refreshToken)
+		require.Equal(t, http.StatusOK, status, body)
+		require.NotEmpty(t, body["access_token"])
+		refreshToken, _ = body["refresh_token"].(string)
+
+		// The refresh follows the device-flow grant that approved it: a
+		// resource granting the client only the code flow refuses it.
+		setGrantTypes(t, dexoauth2.GrantTypeAuthorizationCode)
+		status, body = refresh(refreshToken)
+		require.Equal(t, http.StatusBadRequest, status, body)
+		require.Equal(t, "invalid_grant", body["error"])
+	})
+
+	t.Run("a poll cannot change the resource or the scope", func(t *testing.T) {
+		code := approved(t, "api.read")
+		status, body := pollDevice(t, hc, issuer, code.DeviceCode, url.Values{"client_id": {"pub"}, "resource": {"https://other.example.com/"}})
+		require.Equal(t, http.StatusBadRequest, status, body)
+		require.Equal(t, "invalid_target", body["error"])
+		status, body = pollDevice(t, hc, issuer, code.DeviceCode, url.Values{"client_id": {"pub"}, "scope": {"api.read openid"}})
+		require.Equal(t, http.StatusBadRequest, status, body)
+		require.Equal(t, "invalid_scope", body["error"])
+		// Repeating both is fine.
+		status, body = pollDevice(t, hc, issuer, code.DeviceCode, url.Values{"client_id": {"pub"}, "resource": {api1}, "scope": {"api.read"}})
+		require.Equal(t, http.StatusOK, status, body)
+		require.NotEmpty(t, body["access_token"])
+	})
+
+	t.Run("resource policy changed before the poll", func(t *testing.T) {
+		code := approved(t, "api.read")
+		setGrantTypes(t, dexoauth2.GrantTypeAuthorizationCode)
+		status, body := pollDevice(t, hc, issuer, code.DeviceCode, pub)
+		require.Equal(t, http.StatusBadRequest, status, body)
+		require.Equal(t, "invalid_grant", body["error"])
+	})
+
+	t.Run("client deleted before the poll", func(t *testing.T) {
+		code := approved(t, "api.read")
+		require.NoError(t, s.storage.DeleteClient(ctx, "pub"))
+		status, body := pollDevice(t, hc, issuer, code.DeviceCode, pub)
+		require.Equal(t, http.StatusUnauthorized, status, body)
+		require.Equal(t, "invalid_client", body["error"])
+	})
 }

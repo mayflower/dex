@@ -23,6 +23,7 @@ import (
 	"github.com/dexidp/dex/server/resources"
 	"github.com/dexidp/dex/server/router"
 	"github.com/dexidp/dex/server/templates"
+	"github.com/dexidp/dex/server/tokens"
 	"github.com/dexidp/dex/storage"
 )
 
@@ -130,6 +131,7 @@ func (h *Handler) handleDeviceExchange(w http.ResponseWriter, r *http.Request) {
 type deviceCodeRequest struct {
 	clientID string
 	scopes   []string
+	resource string
 	pkce     storage.PKCE
 
 	// credentials are the client credentials the request presented.
@@ -165,24 +167,16 @@ func (h *Handler) parseDeviceCodeRequest(r *http.Request) (deviceCodeRequest, *d
 		}
 	}
 
-	// Resource indicators (RFC 8707) are not supported for the device flow
-	// yet. Once a resource is registered, ignoring one would issue a token
-	// without the requested audience restriction; before, it is ignored as it
-	// always was.
+	// An RFC 8707 resource indicator requests an API authorization: the
+	// scopes are then the resource's (plus optional identity scopes). While
+	// no resource is registered it is ignored, as it always was.
 	resource, oerr := resources.Indicator(r.Context(), h.Storage, h.Logger, r.Form["resource"])
-	if oerr != nil && oerr.Type == oauth2.ServerError {
+	if oerr != nil {
 		return deviceCodeRequest{}, oauth2FlowError(oerr)
-	}
-	if oerr != nil || resource != "" {
-		return deviceCodeRequest{}, &deviceFlowError{
-			status:  http.StatusBadRequest,
-			code:    oauth2.InvalidTarget,
-			message: "Resource indicators are not supported for this flow.",
-		}
 	}
 
 	scopes := strings.Fields(r.Form.Get("scope"))
-	if len(scopes) == 0 {
+	if len(scopes) == 0 && resource == "" {
 		// per RFC 8628 §3.1 scope is optional, but dex requires at least 'openid'.
 		scopes = []string{"openid"}
 	}
@@ -196,6 +190,7 @@ func (h *Handler) parseDeviceCodeRequest(r *http.Request) (deviceCodeRequest, *d
 		clientID:    creds.ClientID,
 		credentials: creds,
 		scopes:      scopes,
+		resource:    resource,
 		pkce: storage.PKCE{
 			CodeChallenge:       r.Form.Get("code_challenge"),
 			CodeChallengeMethod: method,
@@ -206,7 +201,7 @@ func (h *Handler) parseDeviceCodeRequest(r *http.Request) (deviceCodeRequest, *d
 // createDeviceAuthorization mints and stores the device and user codes and builds
 // the authorization response the device polls against.
 func (h *Handler) createDeviceAuthorization(ctx context.Context, req deviceCodeRequest) (*DeviceCodeResponse, *deviceFlowError) {
-	h.Logger.InfoContext(ctx, "received device request", "client_id", req.clientID, "scoped", req.scopes)
+	h.Logger.InfoContext(ctx, "received device request", "client_id", req.clientID, "scoped", req.scopes, "resource", req.resource)
 
 	deviceCode := storage.NewDeviceCode()
 	userCode := storage.NewUserCode()
@@ -217,6 +212,7 @@ func (h *Handler) createDeviceAuthorization(ctx context.Context, req deviceCodeR
 		DeviceCode: deviceCode,
 		ClientID:   req.clientID,
 		Scopes:     req.scopes,
+		Resource:   req.resource,
 		Expiry:     expireTime,
 	}); err != nil {
 		h.Logger.ErrorContext(ctx, "failed to store device request", "err", err)
@@ -239,6 +235,7 @@ func (h *Handler) createDeviceAuthorization(ctx context.Context, req deviceCodeR
 		PKCE:                req.pkce,
 		Binding: &storage.DeviceBinding{
 			ClientID:         req.clientID,
+			Resource:         req.resource,
 			Scopes:           req.scopes,
 			ApprovalVerifier: approvalVerifier,
 		},
@@ -284,6 +281,9 @@ func (h *Handler) handleDeviceCode(w http.ResponseWriter, r *http.Request) {
 	// §3.1). The client authenticates again, with its own credentials, each
 	// time it polls.
 	res, oerr := h.clientAuthenticator().Authenticate(r.Context(), req.credentials, clientauth.PublicAllowed)
+	if oerr == nil && req.resource != "" {
+		oerr = h.authorizeResource(r.Context(), res.Client.ID, req.resource, req.scopes)
+	}
 	if oerr == nil {
 		oerr = res.Finalize(r.Context())
 	}
@@ -300,6 +300,20 @@ func (h *Handler) handleDeviceCode(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeDeviceCodeResponse(w, resp)
+}
+
+// authorizeResource applies the resource policy to a device authorization
+// request for an API resource, as the authorization endpoint does for the
+// code flow: the resource must grant the client the device flow and the
+// requested resource scopes; identity scopes require openid.
+func (h *Handler) authorizeResource(ctx context.Context, clientID, resource string, scopes []string) *oauth2.Error {
+	identity, resourceScopes := resources.SplitScopes(scopes)
+	identity = slices.DeleteFunc(identity, func(s string) bool { return s == tokens.ScopeOfflineAccess })
+	if len(identity) > 0 && !tokens.HasOpenID(identity) {
+		return &oauth2.Error{Type: oauth2.InvalidScope, Description: "Identity scopes require the openid scope.", Status: http.StatusBadRequest}
+	}
+	_, oerr := resources.Authorize(ctx, h.Storage, h.Logger, resource, clientID, oauth2.GrantTypeDeviceCode, resourceScopes)
+	return oerr
 }
 
 // newVerifier returns a PKCE code verifier (RFC 7636 §4.1): 32 random bytes,
@@ -396,6 +410,9 @@ func (h *Handler) verifyUserCode(w http.ResponseWriter, r *http.Request) {
 	q.Set("response_type", "code")
 	q.Set("redirect_uri", h.IssuerURL.AbsPath(oauth2.DeviceCallbackURI))
 	q.Set("scope", strings.Join(deviceRequest.Scopes, " "))
+	if deviceRequest.Resource != "" {
+		q.Set("resource", deviceRequest.Resource)
+	}
 	if verifier, method := deviceToken.Binding.ApprovalVerifier, h.approvalPKCEMethod(); verifier != "" && method != "" {
 		challenge, err := oauth2.CalculateCodeChallenge(verifier, method)
 		if err != nil {
@@ -486,19 +503,16 @@ func (h *Handler) completeDeviceAuthorization(r *http.Request) (string, *deviceF
 
 	// The code must be the approval of this device code: minted for the
 	// bound client, for the device callback, for exactly the requested
-	// scopes, and to the authorization request started for this device code
+	// scopes and resource, and to the authorization request started for this device code
 	// (its PKCE challenge derives from the device code's approval verifier).
 	// Otherwise a code minted for one client or request could be recorded
 	// against another client's device code. The redirect is matched on its
 	// parsed path suffix, mirroring how the auth flow recognizes the device
 	// callback: the issuer path prefix does not matter, and a
-	// "/device/callback" in the query string can not spoof it. A code
-	// authorized for a resource is never recorded: the device flow does not
-	// issue resource-bound tokens (the authorization endpoint refuses such a
-	// request already).
+	// "/device/callback" in the query string can not spoof it.
 	redirectURL, err := url.Parse(authCode.RedirectURI)
 	validRedirect := err == nil && strings.HasSuffix(redirectURL.Path, oauth2.DeviceCallbackURI)
-	if authCode.ClientID != binding.ClientID || !validRedirect || authCode.Resource != "" ||
+	if authCode.ClientID != binding.ClientID || !validRedirect || authCode.Resource != binding.Resource ||
 		!sameScopes(authCode.Scopes, binding.Scopes) || !h.isApprovalRequest(binding, authCode.PKCE) {
 		h.Logger.ErrorContext(ctx, "device callback: auth code does not match the device request",
 			"auth_code_client_id", authCode.ClientID, "device_client_id", binding.ClientID)

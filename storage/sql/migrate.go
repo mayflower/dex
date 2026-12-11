@@ -568,4 +568,11 @@ var migrations = []migration{
 			`alter table refresh_token add column resource text not null default '';`,
 		},
 	},
+	{
+		stmts: []string{
+			`alter table device_request add column resource text not null default '';`,
+			// Empty: approved through the authorization code flow.
+			`alter table refresh_token add column resource_grant_type text not null default '';`,
+		},
+	},
 }

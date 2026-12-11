@@ -174,6 +174,10 @@ func init() {
 	devicerequestDescClientSecret := devicerequestFields[3].Descriptor()
 	// devicerequest.DefaultClientSecret holds the default value on creation for the client_secret field.
 	devicerequest.DefaultClientSecret = devicerequestDescClientSecret.Default.(string)
+	// devicerequestDescResource is the schema descriptor for resource field.
+	devicerequestDescResource := devicerequestFields[5].Descriptor()
+	// devicerequest.DefaultResource holds the default value on creation for the resource field.
+	devicerequest.DefaultResource = devicerequestDescResource.Default.(string)
 	devicetokenFields := schema.DeviceToken{}.Fields()
 	_ = devicetokenFields
 	// devicetokenDescDeviceCode is the schema descriptor for device_code field.
@@ -306,12 +310,16 @@ func init() {
 	refreshtokenDescResource := refreshtokenFields[14].Descriptor()
 	// refreshtoken.DefaultResource holds the default value on creation for the resource field.
 	refreshtoken.DefaultResource = refreshtokenDescResource.Default.(string)
+	// refreshtokenDescResourceGrantType is the schema descriptor for resource_grant_type field.
+	refreshtokenDescResourceGrantType := refreshtokenFields[15].Descriptor()
+	// refreshtoken.DefaultResourceGrantType holds the default value on creation for the resource_grant_type field.
+	refreshtoken.DefaultResourceGrantType = refreshtokenDescResourceGrantType.Default.(string)
 	// refreshtokenDescCreatedAt is the schema descriptor for created_at field.
-	refreshtokenDescCreatedAt := refreshtokenFields[15].Descriptor()
+	refreshtokenDescCreatedAt := refreshtokenFields[16].Descriptor()
 	// refreshtoken.DefaultCreatedAt holds the default value on creation for the created_at field.
 	refreshtoken.DefaultCreatedAt = refreshtokenDescCreatedAt.Default.(func() time.Time)
 	// refreshtokenDescLastUsed is the schema descriptor for last_used field.
-	refreshtokenDescLastUsed := refreshtokenFields[16].Descriptor()
+	refreshtokenDescLastUsed := refreshtokenFields[17].Descriptor()
 	// refreshtoken.DefaultLastUsed holds the default value on creation for the last_used field.
 	refreshtoken.DefaultLastUsed = refreshtokenDescLastUsed.Default.(func() time.Time)
 	// refreshtokenDescID is the schema descriptor for id field.

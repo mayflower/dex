@@ -180,6 +180,12 @@ web:
 #       - clientID: example-app
 #         grantTypes: [authorization_code]
 #         scopes: [orders.read, orders.write]
+#       # The device flow: resource=<id> at /device/code. The device code is
+#       # bound to the requesting client; the user approves as above and the
+#       # tokens are released only to that client's authenticated poll.
+#       - clientID: tv-app
+#         grantTypes: [urn:ietf:params:oauth:grant-type:device_code]
+#         scopes: [orders.read]
 
 # Static clients registered in Dex by default.
 #
