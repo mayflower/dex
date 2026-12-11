@@ -96,6 +96,71 @@ func TestRefreshStoreRotate(t *testing.T) {
 	require.Error(t, err)
 }
 
+// TestRefreshStoreRotateBound binds an unbound refresh token on its first
+// DPoP rotation and refuses any other key from then on, also for a request
+// that read the row before the binding.
+func TestRefreshStoreRotateBound(t *testing.T) {
+	ctx := context.Background()
+	rt, store := newTestStore(t)
+	require.NoError(t, store.CreateRefresh(ctx, storage.RefreshToken{
+		ID: "r1", Token: "t1", ClientID: "client-1", ConnectorID: "mock",
+		Claims: storage.Claims{UserID: "u1"}, CreatedAt: time.Now(), LastUsed: time.Now(),
+	}))
+	require.NoError(t, store.CreateOfflineSessions(ctx, storage.OfflineSessions{
+		UserID: "u1", ConnID: "mock",
+		Refresh: map[string]*storage.RefreshTokenRef{"client-1": {ID: "r1", ClientID: "client-1"}},
+	}))
+	stale, err := store.GetRefresh(ctx, "r1")
+	require.NoError(t, err)
+	strategy := NewRefreshStrategy(true, 0, 0, 0, nil)
+	fresh := func(context.Context) (connector.Identity, error) { return connector.Identity{UserID: "u1"}, nil }
+
+	raw, _, err := rt.RotateBound(ctx, &stale, &internal.RefreshToken{RefreshId: "r1", Token: "t1"}, "key-a", strategy, fresh)
+	require.NoError(t, err)
+	var tok internal.RefreshToken
+	require.NoError(t, internal.Unmarshal(raw, &tok))
+	after, err := store.GetRefresh(ctx, "r1")
+	require.NoError(t, err)
+	require.Equal(t, "key-a", after.DPoPJKT)
+
+	for name, jkt := range map[string]string{"another key": "key-b", "no key": ""} {
+		_, _, err = rt.RotateBound(ctx, &stale, &internal.RefreshToken{RefreshId: "r1", Token: tok.Token}, jkt, strategy, fresh)
+		require.ErrorIs(t, err, ErrRefreshTokenBoundToOtherKey, name)
+	}
+	unchanged, err := store.GetRefresh(ctx, "r1")
+	require.NoError(t, err)
+	require.Equal(t, after.Token, unchanged.Token, "a refused rotation does not rotate")
+
+	_, _, err = rt.RotateBound(ctx, &after, &internal.RefreshToken{RefreshId: "r1", Token: tok.Token}, "key-a", strategy, fresh)
+	require.NoError(t, err)
+}
+
+// TestRefreshStoreRotateBoundUndo: a rotation that fails after its claim
+// also takes back the binding it added.
+func TestRefreshStoreRotateBoundUndo(t *testing.T) {
+	ctx := context.Background()
+	rt, store := newTestStore(t)
+	require.NoError(t, store.CreateRefresh(ctx, storage.RefreshToken{
+		ID: "r1", Token: "t1", ClientID: "client-1", ConnectorID: "mock",
+		Claims: storage.Claims{UserID: "u1"}, CreatedAt: time.Now(), LastUsed: time.Now(),
+	}))
+	require.NoError(t, store.CreateOfflineSessions(ctx, storage.OfflineSessions{
+		UserID: "u1", ConnID: "mock",
+		Refresh: map[string]*storage.RefreshTokenRef{"client-1": {ID: "r1", ClientID: "client-1"}},
+	}))
+	stored, err := store.GetRefresh(ctx, "r1")
+	require.NoError(t, err)
+	failing := func(context.Context) (connector.Identity, error) {
+		return connector.Identity{}, errors.New("upstream down")
+	}
+	_, _, err = rt.RotateBound(ctx, &stored, &internal.RefreshToken{RefreshId: "r1", Token: "t1"}, "key-a", NewRefreshStrategy(true, 0, 0, 0, nil), failing)
+	require.Error(t, err)
+	after, err := store.GetRefresh(ctx, "r1")
+	require.NoError(t, err)
+	require.Empty(t, after.DPoPJKT)
+	require.Equal(t, "t1", after.Token)
+}
+
 func TestRefreshStoreRevoke(t *testing.T) {
 	ctx := context.Background()
 	rt, store := newTestStore(t)

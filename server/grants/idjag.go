@@ -148,10 +148,17 @@ func (g *idJAG) Authorize(ctx context.Context, req *Request, client storage.Clie
 		EmailVerified bool   `json:"email_verified"`
 		SessionID     string `json:"sid"`
 		AuthTime      int64  `json:"auth_time"`
+
+		Confirmation *tokens.Confirmation `json:"cnf"`
 	}
 	if err := idToken.Claims(&subjectClaims); err != nil {
 		g.logger.ErrorContext(ctx, "failed to decode subject token claims", "err", err)
 		return nil, &oauth2.Error{Type: oauth2.ServerError, Status: http.StatusInternalServerError}
+	}
+	// An ID token issued with DPoP-bound tokens is bound to the same key
+	// (RFC 9449): it is never exchanged for an ID-JAG that would not be.
+	if subjectClaims.Confirmation != nil {
+		return nil, reject("dpop_bound_subject_token", &oauth2.Error{Type: oauth2.InvalidRequest, Description: "A DPoP-bound subject_token cannot be exchanged for an ID-JAG.", Status: http.StatusBadRequest})
 	}
 	// Same rule as introspection: ending the session revokes the tokens of a
 	// client bound to it.

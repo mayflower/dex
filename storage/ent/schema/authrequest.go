@@ -96,6 +96,8 @@ func (AuthRequest) Fields() []ent.Field {
 		field.Text("prompt").SchemaType(textSchema).Default(""),
 		field.Int("max_age").Default(-1),
 		field.Time("auth_time").SchemaType(timeSchema).Optional(),
+		// JWK SHA-256 thumbprint of the DPoP key from dpop_jkt (RFC 9449 §10).
+		field.Text("dpop_jkt").SchemaType(textSchema).Default("").Optional(),
 	}
 }
 

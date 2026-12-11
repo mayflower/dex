@@ -83,6 +83,7 @@ func TestHandleDiscovery(t *testing.T) {
 			"groups",
 			"federated_claims",
 		},
+		DPoPAlgorithms: []string{"ES256", "ES384", "ES512", "RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "EdDSA"},
 	}, res)
 }
 

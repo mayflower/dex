@@ -60,7 +60,7 @@ func (i *Issuer) Issue(ctx context.Context, auth Authorization, code string, wit
 		return TokenSet{}, fmt.Errorf("create access token: %w", err)
 	}
 
-	ts := TokenSet{AccessToken: accessToken, Expiry: expiry}
+	ts := TokenSet{AccessToken: accessToken, Expiry: expiry, DPoPJKT: auth.DPoPJKT}
 
 	if HasOpenID(auth.Scopes) {
 		ts.IDToken, ts.Expiry, err = i.SignIDToken(ctx, auth, accessToken, code)
@@ -91,24 +91,28 @@ func (i *Issuer) IssueResponse(ctx context.Context, auth Authorization, code str
 // SignAccessToken mints an opaque-looking JWT access token. Dex's access token
 // carries ID token claims bound to a random value, so each access token is
 // unique. For a client in TypedAccessTokenClients it is typed at+jwt, so it
-// is not accepted where an ID token is required.
+// is not accepted where an ID token is required. An access token for an
+// authorization bound to a DPoP key carries its thumbprint as cnf.jkt
+// (RFC 9449 §6.1).
 func (i *Issuer) SignAccessToken(ctx context.Context, auth Authorization) (string, time.Time, error) {
 	typ := ""
 	if i.TypedAccessTokenClients[auth.Client.ID] {
 		typ = signer.TypeAccessToken
 	}
-	return i.signToken(ctx, auth, storage.NewID(), "", typ)
+	return i.signToken(ctx, auth, storage.NewID(), "", typ, auth.DPoPJKT)
 }
 
 // SignIDToken mints an ID token. accessToken/code, when set, contribute
-// at_hash/c_hash.
+// at_hash/c_hash. An ID token issued with DPoP-bound tokens carries the same
+// cnf.jkt: it is never a bearer credential where Dex accepts ID tokens as
+// access tokens (introspection, UserInfo).
 func (i *Issuer) SignIDToken(ctx context.Context, auth Authorization, accessToken, code string) (string, time.Time, error) {
-	return i.signToken(ctx, auth, accessToken, code, "")
+	return i.signToken(ctx, auth, accessToken, code, "", auth.DPoPJKT)
 }
 
 // signToken mints a JWT with ID token claims and the given typ header, omitted
-// when typ is empty.
-func (i *Issuer) signToken(ctx context.Context, auth Authorization, accessToken, code, typ string) (string, time.Time, error) {
+// when typ is empty, bound to the DPoP key jkt when it is set.
+func (i *Issuer) signToken(ctx context.Context, auth Authorization, accessToken, code, typ, jkt string) (string, time.Time, error) {
 	issuedAt := i.now()
 	expiry := issuedAt.Add(i.idTokensValidFor)
 
@@ -126,6 +130,7 @@ func (i *Issuer) signToken(ctx context.Context, auth Authorization, accessToken,
 		IssuedAt: issuedAt.Unix(),
 		JWTID:    uuid.New().String(),
 	}
+	tok.Confirmation = ConfirmationFor(jkt)
 
 	if !auth.AuthTime.IsZero() {
 		tok.AuthTime = auth.AuthTime.Unix()

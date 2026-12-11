@@ -25,6 +25,23 @@ type tokenExchange struct {
 	idJAG  *idJAG // nil when ID-JAG issuance is disabled
 }
 
+// DPoPMode: an exchange for a Dex access or ID token binds it to a proof
+// when one is sent (RFC 9449 §5). An ID-JAG cannot be bound here: such a
+// request with a proof is refused rather than answered with an unbound
+// ID-JAG.
+func (g *tokenExchange) DPoPMode(req *Request) DPoPMode {
+	if g.idJAG != nil && req.RequestedTokenType == oauth2.TokenTypeIDJAG {
+		return DPoPRefused
+	}
+	return DPoPOptional
+}
+
+// DPoPBinding: the subject token is verified by the connector, not a
+// credential Dex bound.
+func (g *tokenExchange) DPoPBinding(context.Context, *Request, storage.Client) (string, *oauth2.Error) {
+	return "", nil
+}
+
 func (g *tokenExchange) GrantType() string {
 	return oauth2.GrantTypeTokenExchange
 }
@@ -96,6 +113,7 @@ func (g *tokenExchange) Authorize(ctx context.Context, req *Request, client stor
 		Claims:      tokens.ClaimsFromIdentity(identity),
 		Scopes:      req.Scopes,
 		ConnectorID: req.ConnectorID,
+		DPoPJKT:     proofJKT(req),
 	}
 
 	// RFC 8693 returns a single requested token plus issued_token_type, not the
@@ -115,10 +133,19 @@ func (g *tokenExchange) Authorize(ctx context.Context, req *Request, client stor
 		return nil, &oauth2.Error{Type: oauth2.ServerError, Status: http.StatusInternalServerError}
 	}
 
+	// A bound access token is a DPoP token. A bound ID token carries the key
+	// but is not usable as an access token: N_A (RFC 8693 §2.2.1).
+	tokenType := "bearer"
+	if auth.DPoPJKT != "" {
+		tokenType = tokens.TokenTypeFor(auth.DPoPJKT)
+		if reqType == oauth2.TokenTypeID {
+			tokenType = "N_A"
+		}
+	}
 	return tokens.Response{
 		AccessToken:     token,
 		IssuedTokenType: reqType,
-		TokenType:       "bearer",
+		TokenType:       tokenType,
 		ExpiresIn:       int(time.Until(expiry).Seconds()),
 	}, nil
 }

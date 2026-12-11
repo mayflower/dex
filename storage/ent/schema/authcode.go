@@ -85,6 +85,12 @@ func (AuthCode) Fields() []ent.Field {
 			SchemaType(textSchema).
 			Default("").
 			Optional(),
+		// JWK SHA-256 thumbprint of the bound DPoP key (RFC 9449); empty
+		// when unbound.
+		field.Text("dpop_jkt").
+			SchemaType(textSchema).
+			Default("").
+			Optional(),
 	}
 }
 

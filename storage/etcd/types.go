@@ -27,6 +27,8 @@ type AuthCode struct {
 
 	AuthTime  time.Time `json:"auth_time"`
 	SessionID string    `json:"session_id,omitempty"`
+
+	DPoPJKT string `json:"dpop_jkt,omitempty"`
 }
 
 func toStorageAuthCode(a AuthCode) storage.AuthCode {
@@ -46,6 +48,7 @@ func toStorageAuthCode(a AuthCode) storage.AuthCode {
 		},
 		AuthTime:  a.AuthTime,
 		SessionID: a.SessionID,
+		DPoPJKT:   a.DPoPJKT,
 	}
 }
 
@@ -64,6 +67,7 @@ func fromStorageAuthCode(a storage.AuthCode) AuthCode {
 		CodeChallengeMethod: a.PKCE.CodeChallengeMethod,
 		AuthTime:            a.AuthTime,
 		SessionID:           a.SessionID,
+		DPoPJKT:             a.DPoPJKT,
 	}
 }
 
@@ -101,6 +105,8 @@ type AuthRequest struct {
 	Prompt   string    `json:"prompt,omitempty"`
 	MaxAge   int       `json:"max_age"`
 	AuthTime time.Time `json:"auth_time"`
+
+	DPoPJKT string `json:"dpop_jkt,omitempty"`
 }
 
 func fromStorageAuthRequest(a storage.AuthRequest) AuthRequest {
@@ -126,6 +132,7 @@ func fromStorageAuthRequest(a storage.AuthRequest) AuthRequest {
 		Prompt:              a.Prompt,
 		MaxAge:              a.MaxAge,
 		AuthTime:            a.AuthTime,
+		DPoPJKT:             a.DPoPJKT,
 	}
 }
 
@@ -154,6 +161,7 @@ func toStorageAuthRequest(a AuthRequest) storage.AuthRequest {
 		Prompt:              a.Prompt,
 		MaxAge:              a.MaxAge,
 		AuthTime:            a.AuthTime,
+		DPoPJKT:             a.DPoPJKT,
 	}
 }
 
@@ -176,6 +184,8 @@ type RefreshToken struct {
 	Scopes []string `json:"scopes"`
 
 	Nonce string `json:"nonce"`
+
+	DPoPJKT string `json:"dpop_jkt,omitempty"`
 }
 
 func toStorageRefreshToken(r RefreshToken) storage.RefreshToken {
@@ -191,6 +201,7 @@ func toStorageRefreshToken(r RefreshToken) storage.RefreshToken {
 		Scopes:        r.Scopes,
 		Nonce:         r.Nonce,
 		Claims:        toStorageClaims(r.Claims),
+		DPoPJKT:       r.DPoPJKT,
 	}
 }
 
@@ -207,6 +218,7 @@ func fromStorageRefreshToken(r storage.RefreshToken) RefreshToken {
 		Scopes:        r.Scopes,
 		Nonce:         r.Nonce,
 		Claims:        fromStorageClaims(r.Claims),
+		DPoPJKT:       r.DPoPJKT,
 	}
 }
 

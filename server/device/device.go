@@ -410,8 +410,9 @@ func (h *Handler) completeDeviceAuthorization(w http.ResponseWriter, r *http.Req
 	}
 
 	// ExchangeAuthCode consumes the code (its atomic single-use gate) and returns
-	// what to issue; the tokens are minted here.
-	auth, withRefresh, err := grants.ExchangeAuthCode(ctx, h.Storage, h.Connectors, h.Logger, authCode, client)
+	// what to issue; the tokens are minted here, before the device polls, so
+	// they are never DPoP-bound.
+	auth, withRefresh, err := grants.ExchangeAuthCode(ctx, h.Storage, h.Connectors, h.Logger, authCode, client, "")
 	if err != nil {
 		h.Logger.ErrorContext(ctx, "could not exchange auth code for client", "client_id", deviceReq.ClientID, "err", err)
 		return "", &deviceFlowError{status: http.StatusInternalServerError, message: "Failed to exchange auth code."}

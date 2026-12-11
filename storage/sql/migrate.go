@@ -522,4 +522,13 @@ var migrations = []migration{
 			`create index replay_entry_expiry_idx on replay_entry (expiry);`,
 		},
 	},
+	{
+		stmts: []string{
+			// JWK SHA-256 thumbprint of the DPoP key (RFC 9449) the row is
+			// bound to; NULL when unbound.
+			`alter table auth_request add column dpop_jkt text;`,
+			`alter table auth_code add column dpop_jkt text;`,
+			`alter table refresh_token add column dpop_jkt text;`,
+		},
+	},
 }

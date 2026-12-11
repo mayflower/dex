@@ -245,6 +245,26 @@ func (_u *RefreshTokenUpdate) SetNillableLastUsed(v *time.Time) *RefreshTokenUpd
 	return _u
 }
 
+// SetDpopJkt sets the "dpop_jkt" field.
+func (_u *RefreshTokenUpdate) SetDpopJkt(v string) *RefreshTokenUpdate {
+	_u.mutation.SetDpopJkt(v)
+	return _u
+}
+
+// SetNillableDpopJkt sets the "dpop_jkt" field if the given value is not nil.
+func (_u *RefreshTokenUpdate) SetNillableDpopJkt(v *string) *RefreshTokenUpdate {
+	if v != nil {
+		_u.SetDpopJkt(*v)
+	}
+	return _u
+}
+
+// ClearDpopJkt clears the value of the "dpop_jkt" field.
+func (_u *RefreshTokenUpdate) ClearDpopJkt() *RefreshTokenUpdate {
+	_u.mutation.ClearDpopJkt()
+	return _u
+}
+
 // Mutation returns the RefreshTokenMutation object of the builder.
 func (_u *RefreshTokenUpdate) Mutation() *RefreshTokenMutation {
 	return _u.mutation
@@ -372,6 +392,12 @@ func (_u *RefreshTokenUpdate) sqlSave(ctx context.Context) (_node int, err error
 	}
 	if value, ok := _u.mutation.LastUsed(); ok {
 		_spec.SetField(refreshtoken.FieldLastUsed, field.TypeTime, value)
+	}
+	if value, ok := _u.mutation.DpopJkt(); ok {
+		_spec.SetField(refreshtoken.FieldDpopJkt, field.TypeString, value)
+	}
+	if _u.mutation.DpopJktCleared() {
+		_spec.ClearField(refreshtoken.FieldDpopJkt, field.TypeString)
 	}
 	if _node, err = sqlgraph.UpdateNodes(ctx, _u.driver, _spec); err != nil {
 		if _, ok := err.(*sqlgraph.NotFoundError); ok {
@@ -609,6 +635,26 @@ func (_u *RefreshTokenUpdateOne) SetNillableLastUsed(v *time.Time) *RefreshToken
 	return _u
 }
 
+// SetDpopJkt sets the "dpop_jkt" field.
+func (_u *RefreshTokenUpdateOne) SetDpopJkt(v string) *RefreshTokenUpdateOne {
+	_u.mutation.SetDpopJkt(v)
+	return _u
+}
+
+// SetNillableDpopJkt sets the "dpop_jkt" field if the given value is not nil.
+func (_u *RefreshTokenUpdateOne) SetNillableDpopJkt(v *string) *RefreshTokenUpdateOne {
+	if v != nil {
+		_u.SetDpopJkt(*v)
+	}
+	return _u
+}
+
+// ClearDpopJkt clears the value of the "dpop_jkt" field.
+func (_u *RefreshTokenUpdateOne) ClearDpopJkt() *RefreshTokenUpdateOne {
+	_u.mutation.ClearDpopJkt()
+	return _u
+}
+
 // Mutation returns the RefreshTokenMutation object of the builder.
 func (_u *RefreshTokenUpdateOne) Mutation() *RefreshTokenMutation {
 	return _u.mutation
@@ -766,6 +812,12 @@ func (_u *RefreshTokenUpdateOne) sqlSave(ctx context.Context) (_node *RefreshTok
 	}
 	if value, ok := _u.mutation.LastUsed(); ok {
 		_spec.SetField(refreshtoken.FieldLastUsed, field.TypeTime, value)
+	}
+	if value, ok := _u.mutation.DpopJkt(); ok {
+		_spec.SetField(refreshtoken.FieldDpopJkt, field.TypeString, value)
+	}
+	if _u.mutation.DpopJktCleared() {
+		_spec.ClearField(refreshtoken.FieldDpopJkt, field.TypeString)
 	}
 	_node = &RefreshToken{config: _u.config}
 	_spec.Assign = _node.assignValues

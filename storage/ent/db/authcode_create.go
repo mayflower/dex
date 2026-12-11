@@ -162,6 +162,20 @@ func (_c *AuthCodeCreate) SetNillableSessionID(v *string) *AuthCodeCreate {
 	return _c
 }
 
+// SetDpopJkt sets the "dpop_jkt" field.
+func (_c *AuthCodeCreate) SetDpopJkt(v string) *AuthCodeCreate {
+	_c.mutation.SetDpopJkt(v)
+	return _c
+}
+
+// SetNillableDpopJkt sets the "dpop_jkt" field if the given value is not nil.
+func (_c *AuthCodeCreate) SetNillableDpopJkt(v *string) *AuthCodeCreate {
+	if v != nil {
+		_c.SetDpopJkt(*v)
+	}
+	return _c
+}
+
 // SetID sets the "id" field.
 func (_c *AuthCodeCreate) SetID(v string) *AuthCodeCreate {
 	_c.mutation.SetID(v)
@@ -218,6 +232,10 @@ func (_c *AuthCodeCreate) defaults() {
 	if _, ok := _c.mutation.SessionID(); !ok {
 		v := authcode.DefaultSessionID
 		_c.mutation.SetSessionID(v)
+	}
+	if _, ok := _c.mutation.DpopJkt(); !ok {
+		v := authcode.DefaultDpopJkt
+		_c.mutation.SetDpopJkt(v)
 	}
 }
 
@@ -386,6 +404,10 @@ func (_c *AuthCodeCreate) createSpec() (*AuthCode, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.SessionID(); ok {
 		_spec.SetField(authcode.FieldSessionID, field.TypeString, value)
 		_node.SessionID = value
+	}
+	if value, ok := _c.mutation.DpopJkt(); ok {
+		_spec.SetField(authcode.FieldDpopJkt, field.TypeString, value)
+		_node.DpopJkt = value
 	}
 	return _node, _spec
 }

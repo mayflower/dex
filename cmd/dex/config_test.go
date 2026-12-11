@@ -6,6 +6,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ghodss/yaml"
 	"github.com/go-jose/go-jose/v4"
@@ -838,4 +839,50 @@ enablePasswordDB: true
 			}
 		})
 	}
+}
+
+func TestDPoPConfig(t *testing.T) {
+	for name, tc := range map[string]struct {
+		cfg     DPoP
+		want    server.DPoPConfig
+		wantErr string
+	}{
+		"default":  {DPoP{}, server.DPoPConfig{}, ""},
+		"disabled": {DPoP{Disabled: true}, server.DPoPConfig{Disabled: true}, ""},
+		"tuned": {
+			DPoP{Algorithms: []string{"ES256", "EdDSA"}, ProofLifetime: "1m", RequireNonce: true, NonceLifetime: "10m"},
+			server.DPoPConfig{Algorithms: []string{"ES256", "EdDSA"}, ProofLifetime: time.Minute, RequireNonce: true, NonceLifetime: 10 * time.Minute},
+			"",
+		},
+		"symmetric algorithm": {DPoP{Algorithms: []string{"HS256"}}, server.DPoPConfig{}, "not a supported asymmetric algorithm"},
+		"none algorithm":      {DPoP{Algorithms: []string{"none"}}, server.DPoPConfig{}, "not a supported asymmetric algorithm"},
+		"long proof lifetime": {DPoP{ProofLifetime: "10m"}, server.DPoPConfig{}, "at most"},
+		"long nonce lifetime": {DPoP{NonceLifetime: "1h"}, server.DPoPConfig{}, "at most"},
+		"bad duration":        {DPoP{ProofLifetime: "soon"}, server.DPoPConfig{}, "invalid duration"},
+		"negative duration":   {DPoP{NonceLifetime: "-1m"}, server.DPoPConfig{}, "invalid duration"},
+		"settings while off":  {DPoP{Disabled: true, RequireNonce: true}, server.DPoPConfig{}, "disabled is true"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got, err := tc.cfg.serverConfig()
+			if tc.wantErr != "" {
+				require.ErrorContains(t, err, tc.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, tc.want, got)
+		})
+	}
+
+	var c Config
+	require.NoError(t, configUnmarshaller([]byte(`{"oauth2":{"dpop":{"algorithms":["ES256"],"proofLifetime":"90s","requireNonce":true}}}`), &c))
+	require.Equal(t, DPoP{Algorithms: []string{"ES256"}, ProofLifetime: "90s", RequireNonce: true}, c.OAuth2.DPoP)
+
+	// An invalid DPoP setting fails the configuration check.
+	invalid := Config{
+		Issuer:  "http://127.0.0.1:5556/dex",
+		Storage: Storage{Type: "sqlite3", Config: &sql.SQLite3{File: "examples/dex.db"}},
+		Web:     Web{HTTP: "127.0.0.1:5556"},
+		OAuth2:  OAuth2{DPoP: DPoP{Algorithms: []string{"HS256"}}},
+	}
+	require.ErrorContains(t, invalid.Validate(), "oauth2.dpop")
 }

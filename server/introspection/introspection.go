@@ -85,6 +85,10 @@ type Introspection struct {
 
 	// Extra is arbitrary data set from the token claims.
 	Extra IntrospectionExtra `json:"ext,omitempty"`
+
+	// Confirmation is the DPoP key a sender-constrained token is bound to
+	// (RFC 9449 §6.2); TokenType is then DPoP.
+	Confirmation *tokens.Confirmation `json:"cnf,omitempty"`
 }
 
 type IntrospectionExtra struct {
@@ -288,8 +292,9 @@ func (h *Handler) introspectRefreshToken(ctx context.Context, token string) (*In
 			Name:              refresh.Claims.Username,
 			PreferredUsername: refresh.Claims.PreferredUsername,
 		},
-		TokenType: "Bearer",
-		TokenUse:  "refresh_token",
+		TokenType:    tokens.TokenTypeFor(refresh.DPoPJKT),
+		TokenUse:     "refresh_token",
+		Confirmation: tokens.ConfirmationFor(refresh.DPoPJKT),
 	}, nil
 }
 
@@ -320,9 +325,19 @@ func (h *Handler) introspectAccessToken(ctx context.Context, token string) (*Int
 	}
 
 	var claims IntrospectionExtra
+	var bound struct {
+		Confirmation *tokens.Confirmation `json:"cnf"`
+	}
 	if err := idToken.Claims(&claims); err != nil {
 		h.Logger.ErrorContext(ctx, "error while fetching token claims", "err", err.Error())
 		return nil, newIntrospectInternalServerError()
+	}
+	if err := idToken.Claims(&bound); err != nil || bound.Confirmation != nil && bound.Confirmation.JKT == "" {
+		return nil, newIntrospectInactiveTokenError()
+	}
+	jkt := ""
+	if bound.Confirmation != nil {
+		jkt = bound.Confirmation.JKT
 	}
 
 	clientID, err := tokens.GetClientID(idToken.Audience, claims.AuthorizingParty)
@@ -359,9 +374,10 @@ func (h *Handler) introspectAccessToken(ctx context.Context, token string) (*Int
 		Audience:  idToken.Audience,
 		Issuer:    h.Issuer,
 
-		Extra:     claims,
-		TokenType: "Bearer",
-		TokenUse:  "access_token",
+		Extra:        claims,
+		TokenType:    tokens.TokenTypeFor(jkt),
+		TokenUse:     "access_token",
+		Confirmation: bound.Confirmation,
 	}, nil
 }
 

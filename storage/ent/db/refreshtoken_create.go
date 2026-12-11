@@ -150,6 +150,20 @@ func (_c *RefreshTokenCreate) SetNillableLastUsed(v *time.Time) *RefreshTokenCre
 	return _c
 }
 
+// SetDpopJkt sets the "dpop_jkt" field.
+func (_c *RefreshTokenCreate) SetDpopJkt(v string) *RefreshTokenCreate {
+	_c.mutation.SetDpopJkt(v)
+	return _c
+}
+
+// SetNillableDpopJkt sets the "dpop_jkt" field if the given value is not nil.
+func (_c *RefreshTokenCreate) SetNillableDpopJkt(v *string) *RefreshTokenCreate {
+	if v != nil {
+		_c.SetDpopJkt(*v)
+	}
+	return _c
+}
+
 // SetID sets the "id" field.
 func (_c *RefreshTokenCreate) SetID(v string) *RefreshTokenCreate {
 	_c.mutation.SetID(v)
@@ -210,6 +224,10 @@ func (_c *RefreshTokenCreate) defaults() {
 	if _, ok := _c.mutation.LastUsed(); !ok {
 		v := refreshtoken.DefaultLastUsed()
 		_c.mutation.SetLastUsed(v)
+	}
+	if _, ok := _c.mutation.DpopJkt(); !ok {
+		v := refreshtoken.DefaultDpopJkt
+		_c.mutation.SetDpopJkt(v)
 	}
 }
 
@@ -365,6 +383,10 @@ func (_c *RefreshTokenCreate) createSpec() (*RefreshToken, *sqlgraph.CreateSpec)
 	if value, ok := _c.mutation.LastUsed(); ok {
 		_spec.SetField(refreshtoken.FieldLastUsed, field.TypeTime, value)
 		_node.LastUsed = value
+	}
+	if value, ok := _c.mutation.DpopJkt(); ok {
+		_spec.SetField(refreshtoken.FieldDpopJkt, field.TypeString, value)
+		_node.DpopJkt = value
 	}
 	return _node, _spec
 }

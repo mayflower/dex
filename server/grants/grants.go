@@ -12,6 +12,7 @@ import (
 
 	"github.com/dexidp/dex/connector"
 	"github.com/dexidp/dex/server/connectors"
+	"github.com/dexidp/dex/server/dpop"
 	"github.com/dexidp/dex/server/internal"
 	"github.com/dexidp/dex/server/oauth2"
 	"github.com/dexidp/dex/server/router"
@@ -51,6 +52,12 @@ type Request struct {
 	Audience           []string
 	Resource           []string
 
+	// dpopProofs are the request's DPoP header values.
+	dpopProofs []string
+	// DPoP is the request's verified DPoP proof (RFC 9449), set by the
+	// shared DPoP phase for grants that bind tokens to it (DPoPGrant).
+	DPoP *dpop.Proof
+
 	// refresh holds the refresh token the refresh grant looks up while resolving
 	// the connector, so it is fetched and decoded once and reused in Authorize.
 	refresh   *storage.RefreshToken
@@ -80,6 +87,7 @@ func parseRequest(r *http.Request) (*Request, *oauth2.Error) {
 		RequestedTokenType: r.PostFormValue("requested_token_type"),
 		Audience:           r.PostForm["audience"],
 		Resource:           r.PostForm["resource"],
+		dpopProofs:         r.Header.Values(dpop.HeaderName),
 	}
 
 	var oerr *oauth2.Error
@@ -158,6 +166,13 @@ type Handler struct {
 	SupportedGrantTypes []string
 	IDJAG               *IDJAGConfig
 	IDJAGMetrics        *IDJAGMetrics
+	// DPoP verifies DPoP proofs for the grants that bind tokens to them
+	// (DPoPGrant). Nil disables DPoP: every token is a bearer token.
+	DPoP *dpop.Verifier
+	// TokenURL is the token endpoint's URL as configured (issuer URL plus
+	// path), the target URI DPoP proofs must name. Request headers never
+	// set it.
+	TokenURL string
 
 	grants map[string]Grant
 }
@@ -224,6 +239,13 @@ func (h *Handler) dispatch(w http.ResponseWriter, r *http.Request, grantType str
 		return true
 	}
 
+	// 0. Verify a DPoP proof first: an invalid proof, or a nonce challenge,
+	// is answered before anything is examined, and nothing is consumed.
+	if oerr := h.verifyDPoP(ctx, grant, req); oerr != nil {
+		h.writeError(ctx, w, oerr)
+		return true
+	}
+
 	// 1. Authenticate the client.
 	client := storage.Client{}
 	if grant.RequiresClientAuth() {
@@ -252,6 +274,19 @@ func (h *Handler) dispatch(w http.ResponseWriter, r *http.Request, grantType str
 		return true
 	}
 
+	// A credential bound to a DPoP key is redeemed only with a proof of that
+	// key. Then the proof is recorded as used: both before the grant changes
+	// any state, so a refused or replayed proof never redeems a code or
+	// rotates a refresh token.
+	if oerr := h.checkDPoPBinding(ctx, grant, req, client); oerr != nil {
+		h.writeError(ctx, w, oerr)
+		return true
+	}
+	if oerr := h.consumeDPoP(ctx, req); oerr != nil {
+		h.writeError(ctx, w, oerr)
+		return true
+	}
+
 	// 4. Let the grant prove the identity and produce the response.
 	resp, err := grant.Authorize(ctx, req, client, conn)
 	if err != nil {
@@ -259,7 +294,13 @@ func (h *Handler) dispatch(w http.ResponseWriter, r *http.Request, grantType str
 		return true
 	}
 
-	// 5. Write the response.
+	// 5. Write the response. A client using nonces gets the current one with
+	// every bound response (RFC 9449 §8.2).
+	if req.DPoP != nil && h.DPoP.RequireNonce && h.DPoP.Nonces != nil {
+		if nonce, err := h.DPoP.Nonces.Current(ctx); err == nil {
+			w.Header().Set(dpop.NonceHeader, nonce)
+		}
+	}
 	if err := resp.Write(w); err != nil {
 		h.Logger.ErrorContext(ctx, "failed to write token response", "err", err)
 	}
@@ -358,6 +399,9 @@ func (h *Handler) writeError(ctx context.Context, w http.ResponseWriter, err err
 	}
 	if oerr.RetryAfter > 0 {
 		w.Header().Set("Retry-After", strconv.Itoa(int(oerr.RetryAfter.Seconds())))
+	}
+	if oerr.DPoPNonce != "" {
+		w.Header().Set(dpop.NonceHeader, oerr.DPoPNonce)
 	}
 	oauth2.WriteErrorResponse(h.Logger, w, oerr.Type, oerr.Description, oerr.Status)
 }

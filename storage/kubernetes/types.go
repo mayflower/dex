@@ -441,6 +441,8 @@ type AuthRequest struct {
 	Prompt   string    `json:"prompt,omitempty"`
 	MaxAge   int       `json:"maxAge"`
 	AuthTime time.Time `json:"authTime,omitempty"`
+
+	DPoPJKT string `json:"dpopJKT,omitempty"`
 }
 
 // AuthRequestList is a list of AuthRequests.
@@ -475,6 +477,7 @@ func toStorageAuthRequest(req AuthRequest) storage.AuthRequest {
 		Prompt:              req.Prompt,
 		MaxAge:              req.MaxAge,
 		AuthTime:            req.AuthTime,
+		DPoPJKT:             req.DPoPJKT,
 	}
 	return a
 }
@@ -509,6 +512,7 @@ func (cli *client) fromStorageAuthRequest(a storage.AuthRequest) AuthRequest {
 		Prompt:              a.Prompt,
 		MaxAge:              a.MaxAge,
 		AuthTime:            a.AuthTime,
+		DPoPJKT:             a.DPoPJKT,
 	}
 	return req
 }
@@ -601,6 +605,8 @@ type AuthCode struct {
 	AuthTime time.Time `json:"authTime,omitempty"`
 
 	SessionID string `json:"sessionID,omitempty"`
+
+	DPoPJKT string `json:"dpopJKT,omitempty"`
 }
 
 // AuthCodeList is a list of AuthCodes.
@@ -632,6 +638,7 @@ func (cli *client) fromStorageAuthCode(a storage.AuthCode) AuthCode {
 		CodeChallengeMethod: a.PKCE.CodeChallengeMethod,
 		AuthTime:            a.AuthTime,
 		SessionID:           a.SessionID,
+		DPoPJKT:             a.DPoPJKT,
 	}
 }
 
@@ -652,6 +659,7 @@ func toStorageAuthCode(a AuthCode) storage.AuthCode {
 		},
 		AuthTime:  a.AuthTime,
 		SessionID: a.SessionID,
+		DPoPJKT:   a.DPoPJKT,
 	}
 }
 
@@ -675,6 +683,8 @@ type RefreshToken struct {
 	Claims        Claims `json:"claims,omitempty"`
 	ConnectorID   string `json:"connectorID,omitempty"`
 	ConnectorData []byte `json:"connectorData,omitempty"`
+
+	DPoPJKT string `json:"dpopJKT,omitempty"`
 }
 
 // RefreshList is a list of refresh tokens.
@@ -697,6 +707,7 @@ func toStorageRefreshToken(r RefreshToken) storage.RefreshToken {
 		Scopes:        r.Scopes,
 		Nonce:         r.Nonce,
 		Claims:        toStorageClaims(r.Claims),
+		DPoPJKT:       r.DPoPJKT,
 	}
 }
 
@@ -720,6 +731,7 @@ func (cli *client) fromStorageRefreshToken(r storage.RefreshToken) RefreshToken 
 		Scopes:        r.Scopes,
 		Nonce:         r.Nonce,
 		Claims:        fromStorageClaims(r.Claims),
+		DPoPJKT:       r.DPoPJKT,
 	}
 }
 

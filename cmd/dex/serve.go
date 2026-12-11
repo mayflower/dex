@@ -425,6 +425,10 @@ func runServe(options serveOptions) error {
 		logger.Info("config device requests", "valid_for", deviceRequests)
 		serverConfig.DeviceRequestsValidFor = deviceRequests
 	}
+	if serverConfig.DPoP, err = c.OAuth2.DPoP.serverConfig(); err != nil {
+		return err
+	}
+	logger.Info("config DPoP", "enabled", !c.OAuth2.DPoP.Disabled, "require_nonce", c.OAuth2.DPoP.RequireNonce)
 	if c.OAuth2.TokenExchange.idJAGEnabled() {
 		serverConfig.IDJAG = &grants.IDJAGConfig{Policies: idJAGPolicies}
 		if c.Expiry.IDJAGTokens != "" {

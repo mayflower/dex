@@ -37,6 +37,7 @@ func (d *Database) CreateAuthRequest(ctx context.Context, authRequest storage.Au
 		SetPrompt(authRequest.Prompt).
 		SetMaxAge(authRequest.MaxAge).
 		SetNillableAuthTime(nonZeroTime(authRequest.AuthTime)).
+		SetDpopJkt(authRequest.DPoPJKT).
 		Save(ctx)
 	if err != nil {
 		return convertDBError("create auth request: %w", err)
@@ -106,6 +107,7 @@ func (d *Database) UpdateAuthRequest(ctx context.Context, id string, updater fun
 		SetPrompt(newAuthRequest.Prompt).
 		SetMaxAge(newAuthRequest.MaxAge).
 		SetNillableAuthTime(nonZeroTime(newAuthRequest.AuthTime)).
+		SetDpopJkt(newAuthRequest.DPoPJKT).
 		Save(context.TODO())
 	if err != nil {
 		return rollback(tx, "update auth request uploading: %w", err)
