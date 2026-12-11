@@ -40,11 +40,12 @@ mapping), or Dex's own MFA completed in the request. With it, `max_age` and
 `unmet_authentication_requirements`, and Dex re-prompts the second factor
 when that is what the request needs. The established context is stored
 with codes and refresh tokens and stated in ID tokens, access tokens,
-ID-JAGs and introspection. Independently of the configuration, Dex stops
-stating an `auth_time` it cannot vouch for, and `id_token_hint` binds every
-request to the hinted user.
+ID-JAGs and introspection, and tokens state an `auth_time` only when Dex can
+vouch for it. Without `authenticationContext` nothing changes.
 
-The proposal comes with an implementation in one pull request.
+The proposal comes with an implementation in one pull request. Four
+defects found along the way do not depend on step-up and are fixed in
+separate pull requests (see [Backward Compatibility](#backward-compatibility-and-upgrade)).
 
 [RFC 9470]: https://www.rfc-editor.org/rfc/rfc9470.html
 
@@ -54,9 +55,9 @@ The proposal comes with an implementation in one pull request.
   browser sessions, `prompt`, `max_age` and `id_token_hint`, and lists
   "Step-up authentication for sensitive operations" under its future
   MFA work. Its MFA follow-up (TOTP and WebAuthn in `server/mfa`) is
-  upstream. This DEP builds on both: it refines how `max_age` is checked
-  against a session, makes `id_token_hint` binding, and lets MFA establish
-  an `acr`.
+  upstream. This DEP builds on both: with `authenticationContext`
+  configured it checks `max_age` against the session's own authentication
+  instead of the user's last login, and lets MFA establish an `acr`.
 - [DEP #4600 ID-JAG](id-jag-2026-03-02%234600.md) lists step-up
   authentication as a non-goal and future improvement. This DEP adds the
   verified `acr` and `amr` to ID-JAGs.
@@ -99,9 +100,11 @@ Dex today behaves as follows (`upstream/master`):
   whether Dex checked credentials or merely received a callback. A refresh
   derives `auth_time` from the identity's last login
   (`server/grants/refresh.go`), so a refresh can make a token look fresher
-  than the authentication that granted it.
+  than the authentication that granted it (fixed separately, see
+  [Backward Compatibility](#backward-compatibility-and-upgrade)).
 - **`id_token_hint` is advisory** unless `prompt=none`: a different user can
-  log in and receive tokens for a request that named someone else.
+  log in and receive tokens for a request that named someone else (fixed
+  separately, see [Backward Compatibility](#backward-compatibility-and-upgrade)).
 - **MFA is all or nothing per client.** There is no way for a client to ask
   for a second factor only for a sensitive operation, and no claim tells a
   resource server that MFA happened.
@@ -119,9 +122,11 @@ Goals:
   upstream OIDC provider, and verifying what it returns.
 - `acr`, `amr` and `auth_time` in ID tokens, Dex access tokens, ID-JAGs
   and introspection, carried unchanged through refresh.
-- `auth_time` stated only when evidenced, in every mode.
+- `auth_time` stated only when evidenced, when `authenticationContext` is
+  configured.
 - `acr_values_supported` and the `acr`, `amr` and `auth_time` claims in
   discovery.
+- No change in behavior without `authenticationContext`.
 
 ### Non-goals
 
@@ -170,8 +175,8 @@ Validation at startup (`authctx.Config.Validate`):
 
 - acr values are printable, contain no whitespace, are at most 512 bytes
   and unique;
-- each connector is listed once, with `evidence: credentials` (an `acr` from
-  `acrValues`, no `upstreamACR`) or `evidence: upstream` (no `acr`; each
+- each connector is listed once, with `evidence: credentials` (an optional
+  `acr` from `acrValues`, no `upstreamACR`) or `evidence: upstream` (no `acr`; each
   `upstreamACR` entry maps a unique upstream value to one of `acrValues`);
 - `amr` values are printable, at most 64 bytes and unique;
 - `mfa.acr` is one of `acrValues`, MFA authenticators are configured (which
@@ -201,7 +206,6 @@ With `authenticationContext` configured:
 | The login does not meet them, but Dex's MFA would | the user is sent to MFA (the configured step-up chain if the client's chain is empty) |
 | … with `prompt=none` | `login_required` |
 | Nothing in the request can meet them | `unmet_authentication_requirements` |
-| `max_age` | non-negative decimal digits; values above 2^31−1 are lowered to it |
 
 Freshness is the authentication's age when Dex verified the evidence:
 zero for credentials checked or MFA completed in the request, the
@@ -213,6 +217,7 @@ What establishes a context:
 | Source | `acr` | `amr` | `auth_time` |
 | --- | --- | --- | --- |
 | Password form of a `credentials` connector | the connector's `acr` | the connector's `amr` | now |
+| Password form of a password connector without an entry | none | none | now |
 | Session login through a `credentials` password connector | the connector's `acr` | the connector's `amr` | when this browser session authenticated for the client |
 | Login through an `upstream` connector whose verified ID token has `auth_time` | mapped from the upstream `acr`, if mapped | upstream `amr` ∩ allowlist | the upstream `auth_time` (no evidence at all if it lies more than 5 seconds in the future) |
 | Dex MFA completed with factors enrolled before this request | `mfa.acr` | previous ∪ factor methods (`otp`, `pop`) ∪ `mfa` | now |
@@ -223,12 +228,14 @@ request's `acr_values` unchanged.
 
 #### Upstream forwarding
 
-For an `upstream` connector, the OIDC connector sends `max_age` and the
-upstream values mapped to the requested `acr_values` (replacing its static
-`acrValues` for that request). A downstream `prompt=login` becomes
+With `authenticationContext` configured, the OIDC connector forwards the
+downstream request's `max_age`, and a downstream `prompt=login` becomes
 `prompt=login` upstream (combined with the connector's configured prompt
-for offline access, except `none`). Dex verifies what comes back;
-forwarding alone proves nothing.
+for offline access, except `none`). For an `upstream` connector it also
+sends the upstream values mapped to the requested `acr_values` (replacing
+its static `acrValues` for that request). Dex verifies what comes back;
+forwarding alone proves nothing. Without `authenticationContext` nothing
+is forwarded.
 
 #### Tokens, introspection, discovery
 
@@ -237,11 +244,14 @@ forwarding alone proves nothing.
  "auth_time": 1799999700, "acr": "urn:example:acr:mfa", "amr": ["pwd", "otp", "mfa"], "…": "…"}
 ```
 
+With `authenticationContext` configured:
+
 - ID tokens and Dex access tokens carry `acr`, `amr` and the evidenced
   `auth_time`.
 - A refresh reissues the context of the login that granted the refresh
   token and never makes it fresher.
-- ID-JAGs carry `acr` and `amr`, and `auth_time` only beside them.
+- ID-JAGs carry the subject token's `acr` and `amr` beside its
+  `auth_time`.
 - Introspection of access and refresh tokens returns `auth_time`, `acr`
   and `amr` (RFC 9470 §6.2).
 - Discovery advertises `acr_values_supported` and adds `auth_time`, `acr`
@@ -249,12 +259,12 @@ forwarding alone proves nothing.
 
 #### Without `authenticationContext`
 
-The legacy behavior stays: `acr_values` is voluntary (ignored) and
-`max_age` is compared with the session's last login. Two changes apply in
-both modes (see [Backward Compatibility](#backward-compatibility-and-upgrade)):
-`auth_time` is stated only when evidenced, and `id_token_hint` binds the
-request to the hinted user. In addition, an OIDC connector forwards
-`max_age` and `prompt=login` upstream.
+Nothing changes: `acr_values` is voluntary (ignored), `max_age` is
+compared with the user's last login, tokens state the login time as
+`auth_time`, a refresh states the user's last login, introspection states
+no authentication context, discovery advertises no acr values, SPNEGO
+works as before, and nothing is forwarded to upstream providers. No
+authentication context is stored.
 
 ### Implementation Details/Notes/Constraints
 
@@ -274,7 +284,8 @@ AfterMFA(c storage.AuthContext, methods []string) storage.AuthContext
 ```
 
 `UpstreamLatency` (5 seconds) is the allowance between the upstream
-authenticating the user and Dex receiving its ID token.
+authenticating the user and Dex receiving its ID token. `Check` treats a
+`max_age` too large for a duration as the largest one.
 
 #### Connector interface (`connector/connector.go`)
 
@@ -290,27 +301,30 @@ authenticating the user and Dex receiving its ID token.
 
 #### Authorization flow (`server/authflow`)
 
-- `request.go`: `parseMaxAge` (decimal digits only, capped at
-  `math.MaxInt32`); `acr_values` parsed against the policy when configured;
-  `id_token_hint` subject recorded as `AuthContext.RequiredSubject`.
+Every change below applies only with the policy configured; without it
+each path behaves as before.
+
+- `request.go`: `acr_values` parsed against the policy (an unknown value
+  is `unmet_authentication_requirements`, redirected). `max_age` parsing
+  is unchanged.
 - `authorize.go`, `login.go`: `connectorCapable` before selecting the
   session's connector and before creating the auth request;
   `upstreamRequirements` for the connector.
 - `password.go`: SPNEGO is skipped for requests with requirements;
   `finalizeLogin(…, credentialsChecked bool)` marks a password-form check.
-- `finalize.go`, `sessionlogin.go`: establish the context; one login per
-  authorization request (a second login on the same request is refused,
-  since it would inherit the first one's MFA and consent state). With the
-  policy configured, a session establishes only a `credentials`
-  connector's context aged since `ClientAuthState.AuthenticatedAt`, and is
-  not reused if the requirements would be unmet even with MFA.
-- `dispatch.go`: the `RequiredSubject` check (`login_required`), then the
-  requirement check (`Met`, `NeedsMFA` → MFA, `Unmet` →
-  `unmet_authentication_requirements`), before the existing MFA and
-  consent steps.
-- `response.go`: `verifiedAuthTime` (evidenced only) for all tokens;
-  `statedAuthTime` (evidenced, or the login time when `max_age` was
-  requested, as OIDC Core §2 requires) for the ID token and the code.
+- `finalize.go`, `sessionlogin.go`: establish the context. A session
+  establishes only a `credentials` connector's context aged since
+  `ClientAuthState.AuthenticatedAt`, and is not reused if the requirements
+  would be unmet even with MFA. Without the policy, the session's
+  `max_age` check against `UserIdentity.LastLogin` and its login time
+  stay.
+- `dispatch.go`: for a request with requirements, the requirement check
+  (`Met`, `NeedsMFA` → MFA, `Unmet` → `unmet_authentication_requirements`),
+  before the existing MFA and consent steps.
+- `response.go`: `authTime` for the code and all tokens: the login time
+  without the policy, as before; with it, only an evidenced time. A
+  request with `max_age` is issued only with evidence, so its ID token
+  always states `auth_time` (OIDC Core 1.0 §2).
 
 #### MFA (`server/mfa`)
 
@@ -318,35 +332,38 @@ authenticating the user and Dex receiving its ID token.
   request asks for the MFA `acr` and the client's chain has nothing for
   the connector.
 - `CompleteStep(…, enrolled bool)` and `markValidated` set the MFA context
-  only if every factor was proven with a credential enrolled before the
-  request, and only for the login the factor was verified for.
-- TOTP enrollment and WebAuthn registration mark the request
-  `MFAEnrolled`. WebAuthn registration is first-use enrollment only: a
-  user who already has a key for the authenticator gets `403`, so someone
-  holding only the first factor cannot add a key.
+  only if an MFA `acr` is configured and every factor was proven with a
+  credential enrolled before the request.
+- With an MFA `acr` configured, TOTP enrollment and WebAuthn registration
+  mark the request `MFAEnrolled`; without one nothing is recorded.
 
 #### Tokens and grants
 
-- `tokens.Authorization` gains `ACR`, `AMR` and `IDTokenAuthTime` (the
-  non-evidenced login time an ID token may state); `IDTokenClaims` and
-  `IDJAGClaims` gain `acr` and `amr`.
-- `grants/authcode.go`: an evidenced code `AuthTime` goes to every token,
-  otherwise only to the ID token.
-- `grants/refresh.go`: `refreshAuthContext` reissues the stored context;
-  the identity's `LastLogin` is no longer used.
-- `grants/idjag.go`: passes `acr` and `amr`, and drops `auth_time` without
-  them, because an ID token cannot say whether its `auth_time` was
-  evidenced.
+- `tokens.Authorization` gains `ACR`, `AMR` and `Evidenced` (its
+  `AuthTime` is verified evidence); `IDTokenClaims` and `IDJAGClaims` gain
+  `acr` and `amr`. `tokens.RefreshContext` is what a refresh token keeps:
+  `acr`, `amr`, and the `AuthTime` only if evidenced.
+- `grants/authcode.go`: passes the code's `AuthTime` (already limited to
+  evidence at issuance when configured), `acr`, `amr` and `Evidenced`.
+- `grants/refresh.go`: with the policy configured, `refreshAuthContext`
+  reissues the stored context instead of the identity's `LastLogin`;
+  without it the refresh is unchanged.
+- `grants/idjag.go`: passes the subject token's `acr` and `amr`;
+  `auth_time` as before.
+- `server/introspection`: `auth_time`, `acr` and `amr` only with the
+  policy configured, from the access token's claims or the refresh
+  token's stored context.
 - `server/oauth2`: error codes `unmet_authentication_requirements` and
   `insufficient_user_authentication`.
 
 #### Storage
 
 New type `storage.AuthContext` (`storage/authcontext.go`): `RequestedACR`,
-`ACR`, `AMR`, `Evidenced`, `Age`, `RequiredSubject`, `MFAEnrolled`,
-`AuthTime`. `AuthRequest`, `AuthCode` and `RefreshToken` gain an
-`AuthContext` field; a code keeps only `Established()` (acr, amr,
-evidence), a refresh token also the `AuthTime`.
+`ACR`, `AMR`, `Evidenced`, `Age`, `MFAEnrolled`, `AuthTime`. `AuthRequest`,
+`AuthCode` and `RefreshToken` gain an `AuthContext` field; a code keeps
+only `Established()` (acr, amr, evidence), a refresh token also the
+`AuthTime`. Without the policy the context stays empty and is stored as
+NULL (or omitted).
 
 | Backend | Change |
 | --- | --- |
@@ -363,30 +380,37 @@ suite gains `AuthContext`.
 
 ### Backward Compatibility and Upgrade
 
-- **`auth_time` is stated only when evidenced** (a credential check Dex
-  made, a verified upstream `auth_time` of a configured connector, or
-  MFA). This applies without `authenticationContext` too. Logins through
-  callback connectors and session logins no longer carry `auth_time` in
-  access tokens and introspection; their ID token states the login time
-  only when `max_age` asked for it. Refresh no longer derives `auth_time`
-  from the identity's last login, and refresh tokens issued before the
-  upgrade have no stored context, so their refreshes carry no `auth_time`.
-  Clients that read `auth_time` without sending `max_age` must send it.
-- **`id_token_hint` binds every request**, not only `prompt=none`: if
-  another user authenticates, the request fails with `login_required`.
-- **OIDC connector**: `max_age` and `prompt=login` of the downstream
-  request are forwarded upstream, also without `authenticationContext`.
-  Upstream providers that reject `max_age` would now see it.
-- **WebAuthn**: registration is refused for a user who already has a key
-  for that authenticator.
-- **One login per authorization request**: a second login on the same
-  request (for example after navigating back) fails instead of replacing
-  the first.
-- **`max_age` parsing** accepts only decimal digits (no sign); values above
-  2^31−1 are lowered instead of stored as given.
-- **With `authenticationContext` configured**, `acr_values` and `max_age`
-  are requirements; requests that were silently served may now fail with
-  `unmet_authentication_requirements`. This is opt-in.
+- **Without `authenticationContext`** Dex behaves as before (see
+  [Without `authenticationContext`](#without-authenticationcontext)).
+- **With `authenticationContext` configured** (opt-in), `acr_values` and
+  `max_age` are requirements; requests that were silently served may now
+  fail with `unmet_authentication_requirements`. Tokens state `auth_time`
+  only when evidenced (a credential check Dex made, a verified upstream
+  `auth_time` of a configured connector, or MFA): callback logins without
+  such evidence and session logins through other connectors carry none.
+  Refreshes reissue the stored context; refresh tokens issued before the
+  configuration have none, so their refreshes carry no `auth_time`. OIDC
+  connectors forward `max_age` and `prompt=login` upstream, and
+  introspection states the context.
+- **Related fixes.** Four defects that step-up made visible are fixed in
+  separate pull requests on the current code, independent of this DEP and
+  of each other, each with its own behavior change:
+    - *No `auth_time` on refresh* (OIDC Core 1.0 §12.2): with sessions
+      enabled, the refresh grant stated the user's latest login anywhere as
+      `auth_time`; refreshed tokens now state none.
+    - *`id_token_hint` binds the request* (OIDC Core 1.0 §3.1.2.2): tokens
+      are issued only for the hinted user; a request another user completes
+      fails with `login_required`, whatever the prompt. Auth requests gain
+      an `id_token_hint_subject` column (SQL, ent) or optional field (etcd,
+      Kubernetes).
+    - *WebAuthn registration before the first key only*: the registration
+      endpoints answer `403` once the user has a key for the
+      authenticator, so someone holding only the first factor cannot add
+      one.
+    - *One login per authorization request*: a login as a different user
+      or through a different connector on an already logged-in request is
+      refused instead of inheriting its MFA and consent state; logging in
+      again as the same user still works.
 - **Migrations** are additive (nullable columns, optional fields).
   Downgrading leaves unused columns behind.
 - **Mixed versions**: old replicas ignore requirements and do not store
@@ -405,16 +429,18 @@ suite gains `AuthContext`.
   requirements and unreadable stored contexts fail rather than issue
   weaker tokens. Under `prompt=none` a needed second factor is
   `login_required`.
-- **No freshness inflation.** A session is evidence only of its own
-  authentication time; a refresh never advances `auth_time`; an upstream
-  `auth_time` more than 5 seconds in the future yields no evidence.
+- **No freshness inflation.** With `authenticationContext` configured, a
+  session is evidence only of its own authentication time; a refresh
+  never advances `auth_time`; an upstream `auth_time` more than 5 seconds
+  in the future yields no evidence.
 - **Enrollment is not a second factor.** A factor enrolled in the request
-  establishes no MFA `acr`, and WebAuthn keys cannot be added by someone
-  holding only the first factor.
-- **Identity pinning.** MFA results apply only to the login they were
-  verified for, an authorization request takes one login, and
-  `id_token_hint` binds the request to its user, so a step-up cannot be
-  completed by another account.
+  establishes no MFA `acr`. That someone holding only the first factor
+  cannot add a WebAuthn key comes from the WebAuthn registration fix.
+- **Identity pinning** comes from the related fixes: an authorization
+  request takes one login, so a second login cannot inherit the first
+  one's MFA, and `id_token_hint` binds the request to its user, so a
+  step-up cannot be completed by another account. This DEP relies on them
+  rather than duplicating them.
 - **SPNEGO** is not a credential check made now and is skipped for
   requests with requirements.
 - **ID-JAG recipients** receive Dex's `acr` and `amr`; they should trust
@@ -429,54 +455,60 @@ suite gains `AuthContext`.
   reference resource (`TestStepUpResourceChallenge`: password login,
   `insufficient_user_authentication`, re-authorization, TOTP step-up,
   refresh keeps the context), freshness against sessions, rejections,
-  upstream forwarding and evidence, discovery, the unconfigured mode,
-  `id_token_hint` binding, `prompt=login` upstream, `auth_time` evidence,
-  `max_age` parsing, and session connectors that cannot meet requirements.
+  upstream forwarding and evidence, discovery, `prompt=login` upstream,
+  `auth_time` evidence, `max_age` values too large for a duration, and
+  session connectors that cannot meet requirements.
+  `TestStepUpUnconfigured` checks that without `authenticationContext`
+  nothing changes: the login time as `auth_time`, no `acr` or `amr`, no
+  context at introspection, the last login on refresh, `max_age` against
+  the last login, nothing forwarded upstream, and no acr values in
+  discovery.
 - `server/mfa`: `TestMarkValidatedAuthContext`,
-  `TestWebAuthnRegistrationFirstUseOnly`; `server/authflow`:
-  `TestFinalizeLoginOnce`.
+  `TestWebAuthnRegistrationMarksEnrollment`.
 - `connector/oidc`: `TestStepUp`, `TestPromptLogin`.
-- `server/server_grant_refresh_test.go` (`TestRefreshTokenAuthTime`) and
-  the ID-JAG tests for the reissued context.
+- `server/server_grant_refresh_test.go` (`TestRefreshTokenAuthTime`:
+  unchanged without configuration, the stored context with it) and the
+  ID-JAG tests (`acr` and `amr` passed through, `auth_time` kept).
 - Storage conformance `AuthContext` on every backend; `cmd/dex`
   configuration parsing.
+- The related fixes bring their own tests: `TestRefreshTokenAuthTime`
+  (no `auth_time` on refresh), `TestDispatchIDTokenHintSubject`,
+  `TestWebAuthnRegistrationFirstUseOnly`, and `TestFinalizeLoginAnotherUser`
+  with `TestTrySessionLogin_AnotherUserLoggedIn`.
 
 ### Pull Request Plan
 
-One pull request on top of upstream sessions and MFA:
-`server/authctx`, the connector interface and OIDC connector changes, the
-authorization flow and MFA changes, tokens, introspection, discovery,
-storage with migrations, configuration and `config.yaml.dist`. The
-`auth_time` and `id_token_hint` changes could be split into a preceding
-pull request if maintainers prefer to review the behavior changes
-separately.
+1. **Fixes**, four independent pull requests on the current code, in any
+   order (see [Backward Compatibility](#backward-compatibility-and-upgrade)):
+   no `auth_time` on refresh; `id_token_hint` binds the request (with its
+   storage migration); WebAuthn registration before the first key only;
+   one login per authorization request.
+2. **Step-up authentication**, one pull request on top of upstream
+   sessions and MFA: `server/authctx`, the connector interface and OIDC
+   connector changes, the authorization flow and MFA changes, tokens,
+   introspection, discovery, storage with migrations, configuration and
+   `config.yaml.dist`. It does not need the fixes to build, but its
+   identity pinning relies on the `id_token_hint` and single-login fixes.
 
 ### Open Questions
 
-- **Legacy-mode `auth_time`.** Should the evidence rule for `auth_time`
-  apply only when `authenticationContext` is configured, or behind a flag
-  for one release, to spare clients that read `auth_time` without
-  `max_age`?
-- **`id_token_hint` binding** follows OIDC Core §3.1.2.1; is enforcing it
-  for every request acceptable as a default?
-- **Forwarding `max_age` and `prompt=login` upstream without
-  configuration**: desired by default, or only for connectors listed in
-  `authenticationContext`?
 - **Sessions requirement**: should `authenticationContext` require
   `DEX_SESSIONS_ENABLED` explicitly, rather than only through `mfa`?
 - **acr ordering**: is exact matching enough, or should a later change let
   operators declare that one value satisfies another?
-- **WebAuthn key management**: with registration limited to first use,
-  how should users add a second key (an authenticated management flow)?
+- **WebAuthn key management**: with registration limited to first use by
+  the WebAuthn registration fix, how should users add a second key (an
+  authenticated management flow)?
 
 ### Risks and Mitigations
 
-- **Clients relying on `auth_time`** in access tokens or without `max_age`.
-  Mitigated by release notes and by OIDC's own rule (send `max_age` to get
-  `auth_time`); see the open question on a transition flag.
-- **Upstream providers** that dislike `max_age` or `prompt=login`.
-  Mitigated by the providers' standard support; an opt-out per connector
-  can be added.
+- **Clients relying on `auth_time`** in access tokens or without `max_age`
+  once `authenticationContext` is configured. Mitigated by the opt-in, by
+  release notes and by OIDC's own rule (send `max_age` to get
+  `auth_time`).
+- **Upstream providers** that dislike `max_age` or `prompt=login`, once
+  `authenticationContext` is configured. Mitigated by the providers'
+  standard support; an opt-out per connector can be added.
 - **Misconfiguration** (an `acr` claimed without real assurance). Mitigated
   by startup validation and by requiring explicit evidence per connector.
 - **Mixed versions** lose contexts on whole-object backends. Mitigated by
