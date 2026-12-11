@@ -85,6 +85,9 @@ func (AuthCode) Fields() []ent.Field {
 			SchemaType(textSchema).
 			Default("").
 			Optional(),
+		// JSON-encoded storage.AuthContext; empty for none.
+		field.Bytes("auth_context").
+			Optional(),
 	}
 }
 

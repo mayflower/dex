@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dexidp/dex/server/authctx"
 	"github.com/dexidp/dex/server/connectors"
 	"github.com/dexidp/dex/server/oauth2"
 	"github.com/dexidp/dex/server/router"
@@ -48,6 +49,9 @@ type Handler struct {
 	DefaultMFAChain []string
 	// SkipApproval disables the consent screen server-wide (see consent.Satisfied).
 	SkipApproval bool
+	// AuthContext decides authentication freshness and assurance (RFC 9470
+	// step-up). Nil is the unconfigured deployment.
+	AuthContext *authctx.Policy
 }
 
 // Mount registers the login routes. The /auth endpoint is both the entry

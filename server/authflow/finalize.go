@@ -37,8 +37,10 @@ func (h *Handler) sessionAuthRequest(ctx context.Context, authReq storage.AuthRe
 }
 
 // finalizeLogin associates the user's identity with the current AuthRequest, then returns
-// the approval page's path.
-func (h *Handler) finalizeLogin(ctx context.Context, identity connector.Identity, authReq storage.AuthRequest, conn connector.Connector) (storage.AuthRequest, error) {
+// the approval page's path. credentialsChecked reports that a password
+// connector verified the credentials the user just entered (the password
+// form, not SPNEGO): only that is credentials evidence (see authctx).
+func (h *Handler) finalizeLogin(ctx context.Context, identity connector.Identity, authReq storage.AuthRequest, conn connector.Connector, credentialsChecked bool) (storage.AuthRequest, error) {
 	// Enforce the account lock and persist the user's identity the same way
 	// every login path must. The UserIdentity row only exists when the
 	// sessions feature is on; a first-time login cannot be blocked.
@@ -57,11 +59,20 @@ func (h *Handler) finalizeLogin(ctx context.Context, identity connector.Identity
 		Groups:            identity.Groups,
 	}
 
+	// The authentication context this login establishes: only configured
+	// evidence counts (see authctx). Without authenticationContext the
+	// login time is now and nothing is established, as before.
+	_, password := conn.(connector.PasswordConnector)
+	established, authTime := h.AuthContext.Login(authReq.ConnectorID, password && credentialsChecked, identity.Authentication, h.Now())
 	updater := func(a storage.AuthRequest) (storage.AuthRequest, error) {
 		a.LoggedIn = true
 		a.Claims = claims
 		a.ConnectorData = identity.ConnectorData
-		a.AuthTime = h.Now()
+		a.AuthTime = authTime
+		a.AuthContext.ACR = established.ACR
+		a.AuthContext.AMR = established.AMR
+		a.AuthContext.Evidenced = established.Evidenced
+		a.AuthContext.Age = established.Age
 		return a, nil
 	}
 	if err := h.Storage.UpdateAuthRequest(ctx, authReq.ID, updater); err != nil {

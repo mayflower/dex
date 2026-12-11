@@ -83,6 +83,13 @@ type Introspection struct {
 	// TokenUse is the introspected token's use, for example `access_token` or `refresh_token`.
 	TokenUse string `json:"token_use"`
 
+	// AuthTime, ACR and AMR are the end user's verified authentication
+	// context (RFC 9470 §6.2): when and how the user authenticated, as Dex
+	// established it. Absent when no user did or nothing is evidenced.
+	AuthTime int64    `json:"auth_time,omitempty"`
+	ACR      string   `json:"acr,omitempty"`
+	AMR      []string `json:"amr,omitempty"`
+
 	// Extra is arbitrary data set from the token claims.
 	Extra IntrospectionExtra `json:"ext,omitempty"`
 }
@@ -174,6 +181,11 @@ type Handler struct {
 	// still alive. Nil when sessions are disabled, in which case no token carries
 	// a sid and there is nothing to check.
 	Sessions *session.Manager
+
+	// AuthContext reports that authenticationContext is configured: only
+	// then do responses state the user's auth_time, acr and amr (RFC 9470
+	// §6.2).
+	AuthContext bool
 }
 
 // Mount registers the introspection route.
@@ -268,7 +280,7 @@ func (h *Handler) introspectRefreshToken(ctx context.Context, token string) (*In
 		expiry = refresh.CreatedAt.Add(lifetime).Unix()
 	}
 
-	return &Introspection{
+	resp := &Introspection{
 		Active:    true,
 		ClientID:  refresh.ClientID,
 		IssuedAt:  refresh.CreatedAt.Unix(),
@@ -290,7 +302,15 @@ func (h *Handler) introspectRefreshToken(ctx context.Context, token string) (*In
 		},
 		TokenType: "Bearer",
 		TokenUse:  "refresh_token",
-	}, nil
+	}
+	if h.AuthContext {
+		// Only a verified auth_time (see tokens.RefreshContext).
+		if t := refresh.AuthContext.AuthTime; refresh.AuthContext.Evidenced && !t.IsZero() {
+			resp.AuthTime = t.Unix()
+		}
+		resp.ACR, resp.AMR = refresh.AuthContext.ACR, refresh.AuthContext.AMR
+	}
+	return resp, nil
 }
 
 // sessionAlive reports whether a token's session still stands, for clients that
@@ -320,7 +340,16 @@ func (h *Handler) introspectAccessToken(ctx context.Context, token string) (*Int
 	}
 
 	var claims IntrospectionExtra
+	var authContext struct {
+		AuthTime int64    `json:"auth_time"`
+		ACR      string   `json:"acr"`
+		AMR      []string `json:"amr"`
+	}
 	if err := idToken.Claims(&claims); err != nil {
+		h.Logger.ErrorContext(ctx, "error while fetching token claims", "err", err.Error())
+		return nil, newIntrospectInternalServerError()
+	}
+	if err := idToken.Claims(&authContext); err != nil {
 		h.Logger.ErrorContext(ctx, "error while fetching token claims", "err", err.Error())
 		return nil, newIntrospectInternalServerError()
 	}
@@ -348,7 +377,7 @@ func (h *Handler) introspectAccessToken(ctx context.Context, token string) (*Int
 		return nil, newIntrospectInactiveTokenError()
 	}
 
-	return &Introspection{
+	resp := &Introspection{
 		Active:    true,
 		ClientID:  client.ID,
 		IssuedAt:  idToken.IssuedAt.Unix(),
@@ -362,7 +391,11 @@ func (h *Handler) introspectAccessToken(ctx context.Context, token string) (*Int
 		Extra:     claims,
 		TokenType: "Bearer",
 		TokenUse:  "access_token",
-	}, nil
+	}
+	if h.AuthContext {
+		resp.AuthTime, resp.ACR, resp.AMR = authContext.AuthTime, authContext.ACR, authContext.AMR
+	}
+	return resp, nil
 }
 
 func (h *Handler) handle(w http.ResponseWriter, r *http.Request) {

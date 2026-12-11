@@ -14,6 +14,7 @@ import (
 
 	"github.com/dexidp/dex/connector"
 	"github.com/dexidp/dex/connector/mock"
+	"github.com/dexidp/dex/server/authctx"
 	"github.com/dexidp/dex/server/connectors"
 	"github.com/dexidp/dex/server/internal"
 	"github.com/dexidp/dex/server/oauth2"
@@ -111,13 +112,13 @@ func TestCompleteStep(t *testing.T) {
 	require.NoError(t, store.CreateClient(ctx, storage.Client{ID: "example-app", Secret: "secret"}))
 
 	// Completing first step should redirect to second.
-	redirectURL, err := h.CompleteStep(ctx, authReq, "webauthn-1")
+	redirectURL, err := h.CompleteStep(ctx, authReq, "webauthn-1", false)
 	require.NoError(t, err)
 	require.Contains(t, redirectURL, "/mfa/webauthn")
 	require.Contains(t, redirectURL, "authenticator=webauthn-2")
 
 	// Completing the last step should redirect to the flow dispatcher.
-	redirectURL, err = h.CompleteStep(ctx, authReq, "webauthn-2")
+	redirectURL, err = h.CompleteStep(ctx, authReq, "webauthn-2", false)
 	require.NoError(t, err)
 	require.Contains(t, redirectURL, "/auth?")
 
@@ -183,4 +184,72 @@ func TestMFAEntry(t *testing.T) {
 		require.NoError(t, err)
 		require.True(t, updated.MFAValidated, "MFA must be marked satisfied so the dispatcher does not loop back to /mfa")
 	})
+}
+
+// TestMarkValidatedAuthContext: completed MFA establishes the MFA acr, now,
+// unless the login already met the request's acr_values (then the login's
+// acr and time stand). Without authenticationContext it establishes
+// nothing.
+func TestMarkValidatedAuthContext(t *testing.T) {
+	const (
+		acrHwk = "urn:example:acr:hwk"
+		acrMFA = "urn:example:acr:mfa"
+	)
+	h, _, store := newTestHandler(t, map[string]Provider{"totp": NewTOTPProvider("dex", nil)}, []string{"totp"})
+	h.AuthContext = authctx.New(&authctx.Config{ACRValues: []string{acrHwk, acrMFA}, MFA: &authctx.MFAPolicy{ACR: acrMFA}})
+	now := time.Now().Truncate(time.Second)
+	h.Now = func() time.Time { return now }
+	loginTime := now.Add(-2 * time.Hour)
+	ctx := t.Context()
+	require.NoError(t, store.CreateClient(ctx, storage.Client{ID: "example-app", Secret: "secret"}))
+
+	newReq := func(maxAge int, requested ...string) storage.AuthRequest {
+		a := storage.AuthRequest{
+			ID: storage.NewID(), ClientID: "example-app", Expiry: now.Add(time.Hour), HMACKey: randomHMACKey(t),
+			LoggedIn: true, Claims: storage.Claims{UserID: "user-1"}, ConnectorID: "mock", MaxAge: maxAge, AuthTime: loginTime,
+			AuthContext: storage.AuthContext{RequestedACR: requested, ACR: acrHwk, AMR: []string{"hwk"}, Evidenced: true, Age: 2 * time.Hour},
+		}
+		require.NoError(t, store.CreateAuthRequest(ctx, a))
+		return a
+	}
+
+	// The client's chain runs on a login that met acr_values: unchanged.
+	met := newReq(-1, acrHwk)
+	_, err := h.CompleteStep(ctx, met, "totp", false)
+	require.NoError(t, err)
+	got, err := store.GetAuthRequest(ctx, met.ID)
+	require.NoError(t, err)
+	require.True(t, got.MFAValidated)
+	require.Equal(t, acrHwk, got.AuthContext.ACR)
+	require.Equal(t, loginTime, got.AuthTime, "a stale login is not made fresh")
+
+	// A step-up because the login was too old: the MFA is the authentication.
+	stale := newReq(300, acrHwk, acrMFA)
+	_, err = h.CompleteStep(ctx, stale, "totp", false)
+	require.NoError(t, err)
+	got, err = store.GetAuthRequest(ctx, stale.ID)
+	require.NoError(t, err)
+	require.Equal(t, acrMFA, got.AuthContext.ACR)
+	require.Equal(t, []string{"hwk", "otp", "mfa"}, got.AuthContext.AMR)
+	require.Equal(t, now, got.AuthTime)
+
+	// Enrolled in this request: validated, but no MFA context.
+	enrolled := newReq(300, acrMFA)
+	_, err = h.CompleteStep(ctx, enrolled, "totp", true)
+	require.NoError(t, err)
+	got, err = store.GetAuthRequest(ctx, enrolled.ID)
+	require.NoError(t, err)
+	require.True(t, got.MFAValidated)
+	require.Equal(t, acrHwk, got.AuthContext.ACR)
+
+	// Without authenticationContext MFA establishes nothing, as before.
+	h.AuthContext = nil
+	legacy := newReq(300, acrMFA)
+	_, err = h.CompleteStep(ctx, legacy, "totp", false)
+	require.NoError(t, err)
+	got, err = store.GetAuthRequest(ctx, legacy.ID)
+	require.NoError(t, err)
+	require.True(t, got.MFAValidated)
+	require.Equal(t, legacy.AuthContext, got.AuthContext)
+	require.Equal(t, loginTime, got.AuthTime)
 }

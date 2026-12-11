@@ -83,6 +83,9 @@ func (RefreshToken) Fields() []ent.Field {
 		field.Time("last_used").
 			SchemaType(timeSchema).
 			Default(time.Now),
+		// JSON-encoded storage.AuthContext; empty for none.
+		field.Bytes("auth_context").
+			Optional(),
 	}
 }
 

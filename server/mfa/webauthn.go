@@ -151,6 +151,13 @@ func (h *Handler) handleWebAuthnRegisterBegin(w http.ResponseWriter, r *http.Req
 	}
 
 	ctx := r.Context()
+	// An enrollment proves only the first factor: this request gets no
+	// MFA authentication context, whatever happens next in it.
+	if err := h.markEnrolling(ctx, mfa.authReq.ID); err != nil {
+		h.Logger.ErrorContext(ctx, "failed to update auth request", "err", err)
+		writeJSONError(w, http.StatusInternalServerError, "Internal server error.")
+		return
+	}
 	user := buildWebAuthnUser(mfa.identity, mfa.authenticatorID)
 	user.credentials = nil // don't exclude existing credentials during registration
 
@@ -208,7 +215,7 @@ func (h *Handler) handleWebAuthnRegisterFinish(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	h.writeCompleteMFAStepResponse(w, r, mfa)
+	h.writeCompleteMFAStepResponse(w, r, mfa, true)
 }
 
 // handleWebAuthnLoginBegin starts the WebAuthn login ceremony.
@@ -300,7 +307,7 @@ func (h *Handler) handleWebAuthnLoginFinish(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	h.writeCompleteMFAStepResponse(w, r, mfa)
+	h.writeCompleteMFAStepResponse(w, r, mfa, false)
 }
 
 // validateWebAuthnAPIRequest validates a WebAuthn JSON API request.
@@ -353,9 +360,9 @@ func (h *Handler) loadWebAuthnSession(authReq storage.AuthRequest) (*webauthn.Se
 }
 
 // writeCompleteMFAStepResponse completes the MFA step and writes a JSON redirect response.
-func (h *Handler) writeCompleteMFAStepResponse(w http.ResponseWriter, r *http.Request, mfa *mfaRequestContext) {
+func (h *Handler) writeCompleteMFAStepResponse(w http.ResponseWriter, r *http.Request, mfa *mfaRequestContext, enrolled bool) {
 	ctx := r.Context()
-	redirectURL, err := h.CompleteStep(ctx, mfa.authReq, mfa.authenticatorID)
+	redirectURL, err := h.CompleteStep(ctx, mfa.authReq, mfa.authenticatorID, enrolled)
 	if err != nil {
 		h.Logger.ErrorContext(ctx, "failed to complete MFA step", "err", err)
 		writeJSONError(w, http.StatusInternalServerError, "Internal server error.")

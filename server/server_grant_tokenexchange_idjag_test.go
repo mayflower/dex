@@ -211,22 +211,38 @@ func TestTokenExchangeIDJAGAuthTime(t *testing.T) {
 	defer httpServer.Close()
 
 	authTime := time.Now().Add(-time.Hour).Truncate(time.Second)
-	subjectToken, _, err := s.issuer.SignIDToken(t.Context(), tokens.Authorization{
-		Client:      storage.Client{ID: "client_1"},
-		Claims:      storage.Claims{UserID: "0-385-28089-0"},
-		Scopes:      []string{"openid"},
-		ConnectorID: "mock",
-		AuthTime:    authTime,
-	}, "", "")
-	require.NoError(t, err)
-
-	rr := postToken(t, s, httpServer, idJAGRequest(subjectToken))
-	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	sign := func(acr string, amr []string) string {
+		token, _, err := s.issuer.SignIDToken(t.Context(), tokens.Authorization{
+			Client:      storage.Client{ID: "client_1"},
+			Claims:      storage.Claims{UserID: "0-385-28089-0"},
+			Scopes:      []string{"openid"},
+			ConnectorID: "mock",
+			AuthTime:    authTime,
+			ACR:         acr,
+			AMR:         amr,
+		}, "", "")
+		require.NoError(t, err)
+		return token
+	}
 	var res tokens.Response
-	require.NoError(t, json.NewDecoder(rr.Body).Decode(&res))
-	require.Equal(t, authTime.Unix(), decodeIDJAG(t, res.AccessToken).AuthTime)
+	for name, tc := range map[string]struct {
+		acr string
+		amr []string
+	}{
+		"acr":            {acr: "urn:example:mfa"},
+		"amr":            {amr: []string{"pwd"}},
+		"no acr nor amr": {},
+	} {
+		rr := postToken(t, s, httpServer, idJAGRequest(sign(tc.acr, tc.amr)))
+		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+		require.NoError(t, json.NewDecoder(rr.Body).Decode(&res))
+		jag := decodeIDJAG(t, res.AccessToken)
+		require.Equal(t, authTime.Unix(), jag.AuthTime, name)
+		require.Equal(t, tc.acr, jag.ACR, name)
+		require.Equal(t, tc.amr, jag.AMR, name)
+	}
 
-	rr = postToken(t, s, httpServer, idJAGRequest(signSubjectToken(t, s, "client_1", "mock", true)))
+	rr := postToken(t, s, httpServer, idJAGRequest(signSubjectToken(t, s, "client_1", "mock", true)))
 	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
 	require.NoError(t, json.NewDecoder(rr.Body).Decode(&res))
 	require.Zero(t, decodeIDJAG(t, res.AccessToken).AuthTime, "no auth_time in the subject token, none in the ID-JAG")

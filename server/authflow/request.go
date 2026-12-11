@@ -358,6 +358,18 @@ func (h *Handler) parseAuthorizationRequest(r *http.Request) (*storage.AuthReque
 		maxAge = v
 	}
 
+	// acr_values (OIDC Core 3.1.2.1). With authenticationContext configured
+	// they are a requirement: an unknown value cannot be met. Otherwise they
+	// stay voluntary, as before.
+	var authContext storage.AuthContext
+	if h.AuthContext.Configured() && q.Has("acr_values") {
+		acr, err := h.AuthContext.ParseACRValues(q.Get("acr_values"))
+		if err != nil {
+			return nil, "", newredirectedAuthErr(oauth2.UnmetAuthenticationRequirements, "%s.", err.Error())
+		}
+		authContext.RequestedACR = acr
+	}
+
 	// OIDC prompt=consent implies force approval.
 	forceApproval := q.Get("approval_prompt") == "force" || prompt.Consent()
 
@@ -382,6 +394,7 @@ func (h *Handler) parseAuthorizationRequest(r *http.Request) (*storage.AuthReque
 		Scopes:              scopes,
 		RedirectURI:         redirectURI,
 		ResponseTypes:       responseTypes,
+		AuthContext:         authContext,
 		ConnectorID:         connectorID,
 		PKCE: storage.PKCE{
 			CodeChallenge:       codeChallenge,

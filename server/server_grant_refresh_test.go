@@ -22,6 +22,7 @@ import (
 	xoauth2 "golang.org/x/oauth2"
 
 	"github.com/dexidp/dex/connector"
+	"github.com/dexidp/dex/server/authctx"
 	"github.com/dexidp/dex/server/connectors"
 	"github.com/dexidp/dex/server/internal"
 	"github.com/dexidp/dex/server/session"
@@ -224,40 +225,75 @@ func decodeJWTClaims(t *testing.T, token string) map[string]any {
 	return claims
 }
 
+// TestRefreshTokenAuthTime: without authenticationContext a refresh states
+// the user's last login as auth_time, as before. With it, a refresh
+// reissues the auth_time of the login that granted the token, and only if
+// that time was evidence (stored as Evidenced). A token without one, from
+// before Dex stored the context or from a login nothing evidenced, reissues
+// none: the user's last login is no substitute, since it may be a later
+// login and need not be an authentication.
 func TestRefreshTokenAuthTime(t *testing.T) {
 	t0 := time.Now().UTC().Round(time.Second)
 	loginTime := t0.Add(-10 * time.Minute)
+	authTime := t0.Add(-20 * time.Minute)
+	sessions := &session.Config{
+		CookieName:       "dex_session",
+		AbsoluteLifetime: 24 * time.Hour,
+	}
 
 	tests := []struct {
 		name               string
+		authContext        bool
 		sessionConfig      *session.Config
 		createUserIdentity bool
-		wantAuthTime       bool
+		stored             storage.AuthContext
+		wantAuthTime       time.Time
 		wantHTTPError      bool
 	}{
 		{
-			name: "sessions enabled with user identity",
-			sessionConfig: &session.Config{
-				CookieName:       "dex_session",
-				AbsoluteLifetime: 24 * time.Hour,
-			},
+			name:               "sessions enabled with user identity",
+			sessionConfig:      sessions,
 			createUserIdentity: true,
-			wantAuthTime:       true,
+			wantAuthTime:       loginTime,
+		},
+		{
+			name:               "stored context ignored without authenticationContext",
+			sessionConfig:      sessions,
+			createUserIdentity: true,
+			stored:             storage.AuthContext{AuthTime: authTime, Evidenced: true, ACR: "urn:example:acr:pwd"},
+			wantAuthTime:       loginTime,
 		},
 		{
 			name:               "sessions disabled",
 			sessionConfig:      nil,
 			createUserIdentity: false,
-			wantAuthTime:       false,
 		},
 		{
-			name: "sessions enabled but user identity missing",
-			sessionConfig: &session.Config{
-				CookieName:       "dex_session",
-				AbsoluteLifetime: 24 * time.Hour,
-			},
+			name:               "sessions enabled but user identity missing",
+			sessionConfig:      sessions,
 			createUserIdentity: false,
 			wantHTTPError:      true,
+		},
+		{
+			name:               "authenticationContext, no stored context",
+			authContext:        true,
+			sessionConfig:      sessions,
+			createUserIdentity: true,
+		},
+		{
+			name:               "authenticationContext, evidenced stored context",
+			authContext:        true,
+			sessionConfig:      sessions,
+			createUserIdentity: true,
+			stored:             storage.AuthContext{AuthTime: authTime, Evidenced: true},
+			wantAuthTime:       authTime,
+		},
+		{
+			name:               "authenticationContext, stored time without evidence",
+			authContext:        true,
+			sessionConfig:      sessions,
+			createUserIdentity: true,
+			stored:             storage.AuthContext{AuthTime: authTime},
 		},
 	}
 
@@ -266,10 +302,17 @@ func TestRefreshTokenAuthTime(t *testing.T) {
 			httpServer, s := newTestServer(t, func(c *Config) {
 				c.Now = func() time.Time { return t0 }
 				c.SessionConfig = tc.sessionConfig
+				if tc.authContext {
+					c.AuthenticationContext = &authctx.Config{ACRValues: []string{"urn:example:acr:pwd"}}
+				}
 			})
 			defer httpServer.Close()
 
 			mockRefreshTokenTestStorage(t, s.storage, false)
+			require.NoError(t, s.storage.UpdateRefreshToken(t.Context(), "test", func(old storage.RefreshToken) (storage.RefreshToken, error) {
+				old.AuthContext = tc.stored
+				return old, nil
+			}))
 
 			if tc.createUserIdentity {
 				// UserIdentity must match the refresh token's Claims.UserID ("1")
@@ -325,20 +368,14 @@ func TestRefreshTokenAuthTime(t *testing.T) {
 			err = json.Unmarshal(rr.Body.Bytes(), &resp)
 			require.NoError(t, err)
 
-			accessClaims := decodeJWTClaims(t, resp.AccessToken)
-
-			if tc.wantAuthTime {
-				assert.Equal(t, float64(loginTime.Unix()), accessClaims["auth_time"],
-					"access token auth_time should match UserIdentity.LastLogin")
-			} else {
-				assert.Nil(t, accessClaims["auth_time"],
-					"access token should not have auth_time when sessions are disabled")
-			}
-
-			if tc.wantAuthTime {
-				idClaims := decodeJWTClaims(t, resp.IDToken)
-				assert.Equal(t, float64(loginTime.Unix()), idClaims["auth_time"],
-					"id token auth_time should match UserIdentity.LastLogin")
+			for name, raw := range map[string]string{"access token": resp.AccessToken, "id token": resp.IDToken} {
+				claims := decodeJWTClaims(t, raw)
+				if tc.wantAuthTime.IsZero() {
+					assert.NotContains(t, claims, "auth_time", "%s: no evidenced auth_time, none stated", name)
+					continue
+				}
+				assert.Equal(t, float64(tc.wantAuthTime.Unix()), claims["auth_time"], name)
+				assert.NotContains(t, claims, "acr", "%s: nothing establishes an acr without authenticationContext", name)
 			}
 		})
 	}

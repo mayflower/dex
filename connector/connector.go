@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"time"
 )
 
 // UserNotInRequiredGroupsError is returned by a connector when a user
@@ -76,6 +77,36 @@ type Scopes struct {
 
 	// The client has requested group information about the end user.
 	Groups bool
+
+	// Authentication carries the authentication requirements of the
+	// request (RFC 9470 step-up) for a connector that forwards them
+	// upstream; nil for none.
+	Authentication *AuthRequirements
+}
+
+// AuthRequirements are authentication requirements a connector forwards to
+// its upstream provider. The server verifies what comes back; forwarding
+// alone proves nothing.
+type AuthRequirements struct {
+	// MaxAge is the OIDC max_age in seconds; negative for none.
+	MaxAge int
+	// ACRValues are the upstream acr_values to request, in preference order.
+	ACRValues []string
+	// Login asks the provider to authenticate the user again (OIDC
+	// prompt=login) rather than answer from its own session.
+	Login bool
+}
+
+// AuthEvidence is the authentication context an upstream provider asserted
+// in a verified artifact (an OIDC ID token's auth_time, acr and amr). The
+// server maps it through its configuration before trusting any of it.
+type AuthEvidence struct {
+	// AuthTime is the upstream auth_time; zero when absent.
+	AuthTime time.Time
+	// ACR is the upstream acr; empty when absent.
+	ACR string
+	// AMR are the upstream amr values.
+	AMR []string
 }
 
 // Identity represents the ID Token claims supported by the server.
@@ -87,6 +118,10 @@ type Identity struct {
 	EmailVerified     bool
 
 	Groups []string
+
+	// Authentication is the upstream authentication context of a login,
+	// read from a verified ID token; nil when the connector reports none.
+	Authentication *AuthEvidence
 
 	// ConnectorData holds data used by the connector for subsequent requests after initial
 	// authentication, such as access tokens for upstream provides.

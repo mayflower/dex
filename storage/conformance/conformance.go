@@ -62,6 +62,7 @@ func RunTests(t *testing.T, newStorage func(t *testing.T) storage.Storage) {
 		{"AuthSessionLogoutState", testAuthSessionLogoutState},
 		{"UnsetAuthTime", testUnsetAuthTime},
 		{"UnsetBlockedUntil", testUnsetBlockedUntil},
+		{"AuthContext", testAuthContext},
 	})
 }
 
@@ -1780,5 +1781,79 @@ func testAuthSessionLogoutState(t *testing.T, s storage.Storage) {
 	}
 	if got.LogoutState != nil {
 		t.Errorf("expected nil LogoutState after clear, got %+v", got.LogoutState)
+	}
+}
+
+// testAuthContext checks that the authentication context round-trips on
+// authorization requests (requested at creation, established at login),
+// authorization codes and refresh tokens (across rotation), and that a
+// refresh token stored without one reads back without one.
+func testAuthContext(t *testing.T, s storage.Storage) {
+	ctx := t.Context()
+	req := storage.AuthRequest{
+		ID: storage.NewID(), ClientID: "client1", ResponseTypes: []string{"code"},
+		Scopes: []string{"openid"}, RedirectURI: "https://localhost/cb", Expiry: neverExpire,
+		PKCE: storage.PKCE{CodeChallenge: "c", CodeChallengeMethod: "S256"}, HMACKey: []byte("k"),
+		AuthContext: storage.AuthContext{RequestedACR: []string{"urn:example:acr:mfa", "urn:example:acr:hwk"}},
+	}
+	require.NoError(t, s.CreateAuthRequest(ctx, req))
+	got, err := s.GetAuthRequest(ctx, req.ID)
+	require.NoError(t, err)
+	require.Equal(t, req.AuthContext, got.AuthContext)
+	require.NoError(t, s.UpdateAuthRequest(ctx, req.ID, func(a storage.AuthRequest) (storage.AuthRequest, error) {
+		a.LoggedIn = true
+		a.Claims = storage.Claims{UserID: "u1"}
+		a.AuthContext.ACR, a.AuthContext.AMR, a.AuthContext.Evidenced = "urn:example:acr:mfa", []string{"pwd", "otp"}, true
+		return a, nil
+	}))
+	got, err = s.GetAuthRequest(ctx, req.ID)
+	require.NoError(t, err)
+	require.Equal(t, storage.AuthContext{
+		RequestedACR: []string{"urn:example:acr:mfa", "urn:example:acr:hwk"},
+		ACR:          "urn:example:acr:mfa", AMR: []string{"pwd", "otp"}, Evidenced: true,
+	}, got.AuthContext, "login keeps the requested and the established authentication context")
+	require.True(t, got.LoggedIn)
+	require.NoError(t, s.DeleteAuthRequest(ctx, req.ID))
+
+	code := storage.AuthCode{
+		ID: storage.NewID(), ClientID: "client1", RedirectURI: "https://localhost/cb",
+		Scopes: []string{"openid"}, Expiry: neverExpire, ConnectorID: "ldap",
+		ConnectorData: []byte(`{}`), Claims: storage.Claims{UserID: "u1"},
+		PKCE:        storage.PKCE{CodeChallenge: "c", CodeChallengeMethod: "S256"},
+		AuthContext: storage.AuthContext{ACR: "urn:example:acr:mfa", AMR: []string{"otp"}, Evidenced: true},
+	}
+	require.NoError(t, s.CreateAuthCode(ctx, code))
+	gotCode, err := s.GetAuthCode(ctx, code.ID)
+	require.NoError(t, err)
+	require.Equal(t, code.AuthContext, gotCode.AuthContext)
+	require.NoError(t, s.DeleteAuthCode(ctx, code.ID))
+
+	now := time.Now().UTC().Round(time.Millisecond)
+	refresh := storage.RefreshToken{
+		ID: storage.NewID(), Token: "t1", ClientID: "client1", ConnectorID: "conn1",
+		Scopes: []string{"openid", "offline_access"}, Claims: storage.Claims{UserID: "u1"},
+		ConnectorData: []byte(`{}`), CreatedAt: now, LastUsed: now,
+		AuthContext: storage.AuthContext{ACR: "urn:example:acr:mfa", AMR: []string{"hwk"}, Evidenced: true, AuthTime: now.Add(-time.Hour)},
+	}
+	legacy := storage.RefreshToken{
+		ID: storage.NewID(), Token: "t2", ClientID: "client2", ConnectorID: "conn1",
+		Scopes: []string{"openid", "offline_access"}, Claims: storage.Claims{UserID: "u1"},
+		ConnectorData: []byte(`{}`), CreatedAt: now, LastUsed: now,
+	}
+	for _, r := range []storage.RefreshToken{refresh, legacy} {
+		require.NoError(t, s.CreateRefresh(ctx, r))
+	}
+	require.NoError(t, s.UpdateRefreshToken(ctx, refresh.ID, func(r storage.RefreshToken) (storage.RefreshToken, error) {
+		r.ObsoleteToken, r.Token = r.Token, "t3"
+		return r, nil
+	}))
+	gotRefresh, err := s.GetRefresh(ctx, refresh.ID)
+	require.NoError(t, err)
+	require.Equal(t, refresh.AuthContext, gotRefresh.AuthContext, "rotation keeps the authentication context and time")
+	gotLegacy, err := s.GetRefresh(ctx, legacy.ID)
+	require.NoError(t, err)
+	require.True(t, gotLegacy.AuthContext.IsZero())
+	for _, r := range []storage.RefreshToken{refresh, legacy} {
+		require.NoError(t, s.DeleteRefresh(ctx, r.ID))
 	}
 }

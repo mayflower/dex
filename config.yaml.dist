@@ -149,6 +149,32 @@ web:
 #       - urn:ietf:params:oauth:token-type:id_token
 #       - urn:ietf:params:oauth:token-type:id-jag
 
+# The authentication context classes (acr) Dex can vouch for, and what
+# establishes them, for step-up authentication (RFC 9470). With this set,
+# acr_values and max_age in authorization requests are requirements: a
+# login that cannot meet them fails with unmet_authentication_requirements.
+# Requires DEX_SESSIONS_ENABLED=true.
+# authenticationContext:
+#   acrValues: [urn:example:acr:pwd, urn:example:acr:mfa]
+#   connectors:
+#     # A password connector: Dex checks the credentials itself.
+#     - connectorID: local
+#       evidence: credentials
+#       acr: urn:example:acr:pwd
+#       amr: [pwd]
+#     # An OIDC connector: the upstream ID token's verified auth_time, acr
+#     # and amr are the evidence, its acr mapped to Dex's.
+#     - connectorID: corp
+#       evidence: upstream
+#       upstreamACR:
+#         - upstream: http://idp.example/acr/mfa
+#           acr: urn:example:acr:mfa
+#       amr: [pwd, otp]
+#   # Dex's own MFA in the request; needs mfa.authenticators.
+#   mfa:
+#     acr: urn:example:acr:mfa
+#     chain: [totp]
+
 # Static clients registered in Dex by default.
 #
 # Alternatively, clients may be added through the gRPC API.

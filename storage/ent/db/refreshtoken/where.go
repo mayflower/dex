@@ -129,6 +129,11 @@ func LastUsed(v time.Time) predicate.RefreshToken {
 	return predicate.RefreshToken(sql.FieldEQ(FieldLastUsed, v))
 }
 
+// AuthContext applies equality check predicate on the "auth_context" field. It's identical to AuthContextEQ.
+func AuthContext(v []byte) predicate.RefreshToken {
+	return predicate.RefreshToken(sql.FieldEQ(FieldAuthContext, v))
+}
+
 // ClientIDEQ applies the EQ predicate on the "client_id" field.
 func ClientIDEQ(v string) predicate.RefreshToken {
 	return predicate.RefreshToken(sql.FieldEQ(FieldClientID, v))
@@ -872,6 +877,56 @@ func LastUsedLT(v time.Time) predicate.RefreshToken {
 // LastUsedLTE applies the LTE predicate on the "last_used" field.
 func LastUsedLTE(v time.Time) predicate.RefreshToken {
 	return predicate.RefreshToken(sql.FieldLTE(FieldLastUsed, v))
+}
+
+// AuthContextEQ applies the EQ predicate on the "auth_context" field.
+func AuthContextEQ(v []byte) predicate.RefreshToken {
+	return predicate.RefreshToken(sql.FieldEQ(FieldAuthContext, v))
+}
+
+// AuthContextNEQ applies the NEQ predicate on the "auth_context" field.
+func AuthContextNEQ(v []byte) predicate.RefreshToken {
+	return predicate.RefreshToken(sql.FieldNEQ(FieldAuthContext, v))
+}
+
+// AuthContextIn applies the In predicate on the "auth_context" field.
+func AuthContextIn(vs ...[]byte) predicate.RefreshToken {
+	return predicate.RefreshToken(sql.FieldIn(FieldAuthContext, vs...))
+}
+
+// AuthContextNotIn applies the NotIn predicate on the "auth_context" field.
+func AuthContextNotIn(vs ...[]byte) predicate.RefreshToken {
+	return predicate.RefreshToken(sql.FieldNotIn(FieldAuthContext, vs...))
+}
+
+// AuthContextGT applies the GT predicate on the "auth_context" field.
+func AuthContextGT(v []byte) predicate.RefreshToken {
+	return predicate.RefreshToken(sql.FieldGT(FieldAuthContext, v))
+}
+
+// AuthContextGTE applies the GTE predicate on the "auth_context" field.
+func AuthContextGTE(v []byte) predicate.RefreshToken {
+	return predicate.RefreshToken(sql.FieldGTE(FieldAuthContext, v))
+}
+
+// AuthContextLT applies the LT predicate on the "auth_context" field.
+func AuthContextLT(v []byte) predicate.RefreshToken {
+	return predicate.RefreshToken(sql.FieldLT(FieldAuthContext, v))
+}
+
+// AuthContextLTE applies the LTE predicate on the "auth_context" field.
+func AuthContextLTE(v []byte) predicate.RefreshToken {
+	return predicate.RefreshToken(sql.FieldLTE(FieldAuthContext, v))
+}
+
+// AuthContextIsNil applies the IsNil predicate on the "auth_context" field.
+func AuthContextIsNil() predicate.RefreshToken {
+	return predicate.RefreshToken(sql.FieldIsNull(FieldAuthContext))
+}
+
+// AuthContextNotNil applies the NotNil predicate on the "auth_context" field.
+func AuthContextNotNil() predicate.RefreshToken {
+	return predicate.RefreshToken(sql.FieldNotNull(FieldAuthContext))
 }
 
 // And groups predicates with the AND operator between them.

@@ -150,6 +150,12 @@ func (_c *RefreshTokenCreate) SetNillableLastUsed(v *time.Time) *RefreshTokenCre
 	return _c
 }
 
+// SetAuthContext sets the "auth_context" field.
+func (_c *RefreshTokenCreate) SetAuthContext(v []byte) *RefreshTokenCreate {
+	_c.mutation.SetAuthContext(v)
+	return _c
+}
+
 // SetID sets the "id" field.
 func (_c *RefreshTokenCreate) SetID(v string) *RefreshTokenCreate {
 	_c.mutation.SetID(v)
@@ -365,6 +371,10 @@ func (_c *RefreshTokenCreate) createSpec() (*RefreshToken, *sqlgraph.CreateSpec)
 	if value, ok := _c.mutation.LastUsed(); ok {
 		_spec.SetField(refreshtoken.FieldLastUsed, field.TypeTime, value)
 		_node.LastUsed = value
+	}
+	if value, ok := _c.mutation.AuthContext(); ok {
+		_spec.SetField(refreshtoken.FieldAuthContext, field.TypeBytes, value)
+		_node.AuthContext = value
 	}
 	return _node, _spec
 }

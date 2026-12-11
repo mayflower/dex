@@ -26,6 +26,7 @@ func (d *Database) CreateRefresh(ctx context.Context, refresh storage.RefreshTok
 		// Save utc time into database because ent doesn't support comparing dates with different timezones
 		SetLastUsed(refresh.LastUsed.UTC()).
 		SetCreatedAt(refresh.CreatedAt.UTC()).
+		SetAuthContext(encodeAuthContext(refresh.AuthContext)).
 		Save(ctx)
 	if err != nil {
 		return convertDBError("create refresh token: %w", err)
@@ -99,6 +100,7 @@ func (d *Database) UpdateRefreshToken(ctx context.Context, id string, updater fu
 		// Save utc time into database because ent doesn't support comparing dates with different timezones
 		SetLastUsed(newtToken.LastUsed.UTC()).
 		SetCreatedAt(newtToken.CreatedAt.UTC()).
+		SetAuthContext(encodeAuthContext(newtToken.AuthContext)).
 		Save(ctx)
 	if err != nil {
 		return rollback(tx, "update refresh token uploading: %w", err)

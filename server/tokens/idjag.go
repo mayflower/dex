@@ -29,6 +29,11 @@ type IDJAGClaims struct {
 	Scope    string `json:"scope,omitempty"`
 	Email    string `json:"email,omitempty"`
 	AuthTime int64  `json:"auth_time,omitempty"`
+	// ACR and AMR are the subject's verified authentication context at
+	// this IdP. A recipient does not trust them (they are another IdP's
+	// values) unless it maps them explicitly.
+	ACR string   `json:"acr,omitempty"`
+	AMR []string `json:"amr,omitempty"`
 }
 
 // SignIDJAG fills in iss, jti, iat and exp and signs the claims as an ID-JAG.

@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/dexidp/dex/server/authctx"
 	conns "github.com/dexidp/dex/server/connectors"
 	"github.com/dexidp/dex/server/oauth2"
 	"github.com/dexidp/dex/server/templates"
@@ -139,6 +140,19 @@ func (h *Handler) handleAuthorization(w http.ResponseWriter, r *http.Request) {
 				for _, c := range connectors {
 					if c.ID != session.ConnectorID {
 						continue
+					}
+					// The session's connector only if a login through it can
+					// meet the request's requirements; otherwise the user
+					// picks a connector that can (RFC 9470 step-up).
+					if h.AuthContext.Configured() && authctx.RequirementsOf(*authReq).Any() {
+						conn, err := h.Connectors.Get(ctx, c.ID)
+						if err != nil {
+							h.Logger.ErrorContext(ctx, "failed to get connector", "connector_id", c.ID, "err", err)
+							break
+						}
+						if !h.connectorCapable(*authReq, c.ID, conn.Connector) {
+							break
+						}
 					}
 					connURL.Path = h.IssuerURL.AbsPath("/auth", url.PathEscape(session.ConnectorID))
 					http.Redirect(w, r, connURL.String(), http.StatusFound)

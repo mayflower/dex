@@ -32,6 +32,10 @@ type Handler struct {
 	PKCEMethods     []string
 	SessionsEnabled bool
 	IDJAGEnabled    bool
+	// ACRValues are the configured authentication context classes
+	// (acr_values_supported); with any, the auth_time, acr and amr claims
+	// are advertised too.
+	ACRValues []string
 
 	// Now is the clock, for tests. Defaults to time.Now.
 	Now func() time.Time
@@ -79,6 +83,9 @@ type Document struct {
 	// IdentityChainingTokenTypes advertises ID-JAG issuance
 	// (draft-ietf-oauth-identity-assertion-authz-grant §7.1).
 	IdentityChainingTokenTypes []string `json:"identity_chaining_requested_token_types_supported,omitempty"`
+	// ACRValues are the authentication context classes acr_values may
+	// request (OIDC Discovery 1.0 §3); absent when none are configured.
+	ACRValues []string `json:"acr_values_supported,omitempty"`
 }
 
 // Keys serves the JSON Web Key Set.
@@ -221,6 +228,10 @@ func (h *Handler) construct(ctx context.Context) (Document, error) {
 			"locale", "name", "preferred_username", "at_hash", "groups",
 			"federated_claims",
 		},
+		ACRValues: h.ACRValues,
+	}
+	if len(h.ACRValues) > 0 {
+		d.Claims = append(d.Claims, "auth_time", "acr", "amr")
 	}
 
 	// Determine signing algorithm from signer.

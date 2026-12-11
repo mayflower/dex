@@ -144,10 +144,12 @@ func (g *idJAG) Authorize(ctx context.Context, req *Request, client storage.Clie
 	logAttrs = append(logAttrs, "sub", idToken.Subject)
 
 	var subjectClaims struct {
-		Email         string `json:"email"`
-		EmailVerified bool   `json:"email_verified"`
-		SessionID     string `json:"sid"`
-		AuthTime      int64  `json:"auth_time"`
+		Email         string   `json:"email"`
+		EmailVerified bool     `json:"email_verified"`
+		SessionID     string   `json:"sid"`
+		AuthTime      int64    `json:"auth_time"`
+		ACR           string   `json:"acr"`
+		AMR           []string `json:"amr"`
 	}
 	if err := idToken.Claims(&subjectClaims); err != nil {
 		g.logger.ErrorContext(ctx, "failed to decode subject token claims", "err", err)
@@ -181,6 +183,10 @@ func (g *idJAG) Authorize(ctx context.Context, req *Request, client storage.Clie
 		ClientID: clientID,
 		Scope:    strings.Join(scopes, " "),
 		AuthTime: subjectClaims.AuthTime,
+		// The subject's verified context here; the recipient decides
+		// whether it trusts this IdP's values.
+		ACR: subjectClaims.ACR,
+		AMR: subjectClaims.AMR,
 	}
 	if len(req.Resource) == 1 {
 		claims.Resource = req.Resource[0]

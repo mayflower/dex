@@ -245,6 +245,18 @@ func (_u *RefreshTokenUpdate) SetNillableLastUsed(v *time.Time) *RefreshTokenUpd
 	return _u
 }
 
+// SetAuthContext sets the "auth_context" field.
+func (_u *RefreshTokenUpdate) SetAuthContext(v []byte) *RefreshTokenUpdate {
+	_u.mutation.SetAuthContext(v)
+	return _u
+}
+
+// ClearAuthContext clears the value of the "auth_context" field.
+func (_u *RefreshTokenUpdate) ClearAuthContext() *RefreshTokenUpdate {
+	_u.mutation.ClearAuthContext()
+	return _u
+}
+
 // Mutation returns the RefreshTokenMutation object of the builder.
 func (_u *RefreshTokenUpdate) Mutation() *RefreshTokenMutation {
 	return _u.mutation
@@ -372,6 +384,12 @@ func (_u *RefreshTokenUpdate) sqlSave(ctx context.Context) (_node int, err error
 	}
 	if value, ok := _u.mutation.LastUsed(); ok {
 		_spec.SetField(refreshtoken.FieldLastUsed, field.TypeTime, value)
+	}
+	if value, ok := _u.mutation.AuthContext(); ok {
+		_spec.SetField(refreshtoken.FieldAuthContext, field.TypeBytes, value)
+	}
+	if _u.mutation.AuthContextCleared() {
+		_spec.ClearField(refreshtoken.FieldAuthContext, field.TypeBytes)
 	}
 	if _node, err = sqlgraph.UpdateNodes(ctx, _u.driver, _spec); err != nil {
 		if _, ok := err.(*sqlgraph.NotFoundError); ok {
@@ -609,6 +627,18 @@ func (_u *RefreshTokenUpdateOne) SetNillableLastUsed(v *time.Time) *RefreshToken
 	return _u
 }
 
+// SetAuthContext sets the "auth_context" field.
+func (_u *RefreshTokenUpdateOne) SetAuthContext(v []byte) *RefreshTokenUpdateOne {
+	_u.mutation.SetAuthContext(v)
+	return _u
+}
+
+// ClearAuthContext clears the value of the "auth_context" field.
+func (_u *RefreshTokenUpdateOne) ClearAuthContext() *RefreshTokenUpdateOne {
+	_u.mutation.ClearAuthContext()
+	return _u
+}
+
 // Mutation returns the RefreshTokenMutation object of the builder.
 func (_u *RefreshTokenUpdateOne) Mutation() *RefreshTokenMutation {
 	return _u.mutation
@@ -766,6 +796,12 @@ func (_u *RefreshTokenUpdateOne) sqlSave(ctx context.Context) (_node *RefreshTok
 	}
 	if value, ok := _u.mutation.LastUsed(); ok {
 		_spec.SetField(refreshtoken.FieldLastUsed, field.TypeTime, value)
+	}
+	if value, ok := _u.mutation.AuthContext(); ok {
+		_spec.SetField(refreshtoken.FieldAuthContext, field.TypeBytes, value)
+	}
+	if _u.mutation.AuthContextCleared() {
+		_spec.ClearField(refreshtoken.FieldAuthContext, field.TypeBytes)
 	}
 	_node = &RefreshToken{config: _u.config}
 	_spec.Assign = _node.assignValues

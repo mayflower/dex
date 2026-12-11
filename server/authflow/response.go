@@ -175,7 +175,8 @@ func (h *Handler) issueCode(ctx context.Context, w http.ResponseWriter, r *http.
 		RedirectURI:   authReq.RedirectURI,
 		ConnectorData: authReq.ConnectorData,
 		PKCE:          authReq.PKCE,
-		AuthTime:      authReq.AuthTime,
+		AuthTime:      h.authTime(authReq),
+		AuthContext:   authReq.AuthContext.Established(),
 	}
 	if err := h.Storage.CreateAuthCode(ctx, resp.code); err != nil {
 		h.Logger.ErrorContext(r.Context(), "Failed to create auth code", "err", err)
@@ -206,7 +207,9 @@ func (h *Handler) issueAccessToken(ctx context.Context, w http.ResponseWriter, r
 		Scopes:      authReq.Scopes,
 		ConnectorID: authReq.ConnectorID,
 		Nonce:       authReq.Nonce,
-		AuthTime:    authReq.AuthTime,
+		AuthTime:    h.authTime(authReq),
+		ACR:         authReq.AuthContext.ACR,
+		AMR:         authReq.AuthContext.AMR,
 		SessionID:   resp.sessionID,
 	})
 	if err != nil {
@@ -231,7 +234,9 @@ func (h *Handler) issueIDToken(ctx context.Context, w http.ResponseWriter, r *ht
 		Scopes:      authReq.Scopes,
 		ConnectorID: authReq.ConnectorID,
 		Nonce:       authReq.Nonce,
-		AuthTime:    authReq.AuthTime,
+		AuthTime:    h.authTime(authReq),
+		ACR:         authReq.AuthContext.ACR,
+		AMR:         authReq.AuthContext.AMR,
 		SessionID:   resp.sessionID,
 	}, resp.accessToken, resp.code.ID)
 	if err != nil {
@@ -242,6 +247,18 @@ func (h *Handler) issueIDToken(ctx context.Context, w http.ResponseWriter, r *ht
 	resp.idToken = idToken
 	resp.idTokenExpiry = idTokenExpiry
 	return true
+}
+
+// authTime is the auth_time the request's tokens state. Without
+// authenticationContext that is the login time, as before. With it, only an
+// evidenced time (storage.AuthContext.Evidenced: a credential check, a
+// verified upstream auth_time or MFA); a request with max_age is issued only
+// with one, so its ID token always states it (OIDC Core 1.0 §2).
+func (h *Handler) authTime(a storage.AuthRequest) time.Time {
+	if h.AuthContext.Configured() && !a.AuthContext.Evidenced {
+		return time.Time{}
+	}
+	return a.AuthTime
 }
 
 // writeError writes an OAuth2 error response for the token-bearing flows.

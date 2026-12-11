@@ -8,6 +8,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/dexidp/dex/server/authctx"
 	"github.com/dexidp/dex/server/internal"
 	"github.com/dexidp/dex/storage"
 )
@@ -215,4 +216,40 @@ func TestBuildWebAuthnUser(t *testing.T) {
 	// Unknown authenticator — no credentials.
 	user3 := buildWebAuthnUser(identity, "unknown")
 	require.Empty(t, user3.WebAuthnCredentials())
+}
+
+// TestWebAuthnRegistrationMarksEnrollment: with an MFA acr configured, a
+// registration marks the request as establishing no MFA context: enrolling
+// a key proves only the first factor. Without authenticationContext nothing
+// is recorded.
+func TestWebAuthnRegistrationMarksEnrollment(t *testing.T) {
+	provider, err := NewWebAuthnProvider("Test", "", nil, "", "", "http://localhost", nil)
+	require.NoError(t, err)
+	h, router, store := newTestHandler(t, map[string]Provider{"webauthn-1": provider}, []string{"webauthn-1"})
+	ctx := t.Context()
+
+	for name, policy := range map[string]*authctx.Config{
+		"configured":   {ACRValues: []string{"urn:example:acr:mfa"}, MFA: &authctx.MFAPolicy{ACR: "urn:example:acr:mfa"}},
+		"unconfigured": nil,
+	} {
+		t.Run(name, func(t *testing.T) {
+			h.AuthContext = authctx.New(policy)
+			authReq := storage.AuthRequest{
+				ID: storage.NewID(), ClientID: "example-app", Expiry: time.Now().Add(time.Hour), HMACKey: randomHMACKey(t),
+				LoggedIn: true, Claims: storage.Claims{UserID: "user-" + name, Email: "user@example.com"}, ConnectorID: "mock",
+			}
+			require.NoError(t, store.CreateAuthRequest(ctx, authReq))
+			require.NoError(t, store.CreateUserIdentity(ctx, storage.UserIdentity{
+				UserID: authReq.Claims.UserID, ConnectorID: "mock", Claims: authReq.Claims, Consents: map[string][]string{},
+				CreatedAt: time.Now(), LastLogin: time.Now(),
+			}))
+			mac := internal.SignStep(authReq, internal.Authenticator("webauthn-1"))
+			rr := httptest.NewRecorder()
+			router.ServeHTTP(rr, httptest.NewRequest(http.MethodPost, "/mfa/webauthn/register/begin?req="+authReq.ID+"&hmac="+mac+"&authenticator=webauthn-1", nil))
+			require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+			got, err := store.GetAuthRequest(ctx, authReq.ID)
+			require.NoError(t, err)
+			require.Equal(t, policy != nil, got.AuthContext.MFAEnrolled)
+		})
+	}
 }

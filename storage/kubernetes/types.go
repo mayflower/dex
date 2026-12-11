@@ -424,6 +424,8 @@ type AuthRequest struct {
 	Prompt   string    `json:"prompt,omitempty"`
 	MaxAge   int       `json:"maxAge"`
 	AuthTime time.Time `json:"authTime,omitempty"`
+
+	AuthContext *storage.AuthContext `json:"authContext,omitempty"`
 }
 
 // AuthRequestList is a list of AuthRequests.
@@ -458,6 +460,7 @@ func toStorageAuthRequest(req AuthRequest) storage.AuthRequest {
 		Prompt:              req.Prompt,
 		MaxAge:              req.MaxAge,
 		AuthTime:            req.AuthTime,
+		AuthContext:         authContextValue(req.AuthContext),
 	}
 	return a
 }
@@ -492,6 +495,7 @@ func (cli *client) fromStorageAuthRequest(a storage.AuthRequest) AuthRequest {
 		Prompt:              a.Prompt,
 		MaxAge:              a.MaxAge,
 		AuthTime:            a.AuthTime,
+		AuthContext:         authContextRef(a.AuthContext),
 	}
 	return req
 }
@@ -584,6 +588,8 @@ type AuthCode struct {
 	AuthTime time.Time `json:"authTime,omitempty"`
 
 	SessionID string `json:"sessionID,omitempty"`
+
+	AuthContext *storage.AuthContext `json:"authContext,omitempty"`
 }
 
 // AuthCodeList is a list of AuthCodes.
@@ -615,6 +621,7 @@ func (cli *client) fromStorageAuthCode(a storage.AuthCode) AuthCode {
 		CodeChallengeMethod: a.PKCE.CodeChallengeMethod,
 		AuthTime:            a.AuthTime,
 		SessionID:           a.SessionID,
+		AuthContext:         authContextRef(a.AuthContext),
 	}
 }
 
@@ -633,8 +640,9 @@ func toStorageAuthCode(a AuthCode) storage.AuthCode {
 			CodeChallenge:       a.CodeChallenge,
 			CodeChallengeMethod: a.CodeChallengeMethod,
 		},
-		AuthTime:  a.AuthTime,
-		SessionID: a.SessionID,
+		AuthTime:    a.AuthTime,
+		SessionID:   a.SessionID,
+		AuthContext: authContextValue(a.AuthContext),
 	}
 }
 
@@ -658,6 +666,8 @@ type RefreshToken struct {
 	Claims        Claims `json:"claims,omitempty"`
 	ConnectorID   string `json:"connectorID,omitempty"`
 	ConnectorData []byte `json:"connectorData,omitempty"`
+
+	AuthContext *storage.AuthContext `json:"authContext,omitempty"`
 }
 
 // RefreshList is a list of refresh tokens.
@@ -680,6 +690,7 @@ func toStorageRefreshToken(r RefreshToken) storage.RefreshToken {
 		Scopes:        r.Scopes,
 		Nonce:         r.Nonce,
 		Claims:        toStorageClaims(r.Claims),
+		AuthContext:   authContextValue(r.AuthContext),
 	}
 }
 
@@ -703,6 +714,7 @@ func (cli *client) fromStorageRefreshToken(r storage.RefreshToken) RefreshToken 
 		Scopes:        r.Scopes,
 		Nonce:         r.Nonce,
 		Claims:        fromStorageClaims(r.Claims),
+		AuthContext:   authContextRef(r.AuthContext),
 	}
 }
 
@@ -1090,4 +1102,20 @@ func toStorageAuthSession(s AuthSession) storage.AuthSession {
 		result.ClientStates = make(map[string]*storage.ClientAuthState)
 	}
 	return result
+}
+
+// authContextRef stores an authentication context, nil for none.
+func authContextRef(c storage.AuthContext) *storage.AuthContext {
+	if c.IsZero() {
+		return nil
+	}
+	return &c
+}
+
+// authContextValue reads a stored authentication context.
+func authContextValue(c *storage.AuthContext) storage.AuthContext {
+	if c == nil {
+		return storage.AuthContext{}
+	}
+	return *c
 }

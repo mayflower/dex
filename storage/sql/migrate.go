@@ -512,4 +512,13 @@ var migrations = []migration{
 			`alter table auth_session add column connector_data bytea;`,
 		},
 	},
+	{
+		stmts: []string{
+			// The verified authentication context (storage.AuthContext) as
+			// JSON; NULL for none.
+			`alter table auth_request add column auth_context bytea;`,
+			`alter table auth_code add column auth_context bytea;`,
+			`alter table refresh_token add column auth_context bytea;`,
+		},
+	},
 }

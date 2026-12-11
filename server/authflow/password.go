@@ -10,6 +10,7 @@ import (
 	"github.com/gorilla/mux"
 
 	"github.com/dexidp/dex/connector"
+	"github.com/dexidp/dex/server/authctx"
 	"github.com/dexidp/dex/server/tokens"
 	"github.com/dexidp/dex/storage"
 )
@@ -66,7 +67,10 @@ func (h *Handler) handlePasswordLogin(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
 		// Before rendering the password form, allow connectors that support SPNEGO to try Kerberos auth.
-		if sp, ok := pwConn.(connector.SPNEGOAware); ok {
+		// A Kerberos ticket is no credential check now; a request with
+		// authentication requirements gets the form (see authctx).
+		strictReqs := h.AuthContext.Configured() && authctx.RequirementsOf(authReq).Any()
+		if sp, ok := pwConn.(connector.SPNEGOAware); ok && !strictReqs {
 			scopes := tokens.ParseScopes(authReq.Scopes)
 			if ident, handled, err := sp.TrySPNEGO(ctx, scopes, w, r); bool(handled) {
 				if err != nil {
@@ -77,7 +81,7 @@ func (h *Handler) handlePasswordLogin(w http.ResponseWriter, r *http.Request) {
 					return
 				}
 				if ident != nil {
-					authReq, err = h.finalizeLogin(ctx, *ident, authReq, conn.Connector)
+					authReq, err = h.finalizeLogin(ctx, *ident, authReq, conn.Connector, false)
 					if err != nil {
 						h.Logger.ErrorContext(ctx, "failed to finalize login", "err", err)
 						h.renderError(r, w, http.StatusInternalServerError, "Login error.")
@@ -115,7 +119,7 @@ func (h *Handler) handlePasswordLogin(w http.ResponseWriter, r *http.Request) {
 			h.Logger.ErrorContext(r.Context(), "failed login attempt: Invalid credentials.", "user", username)
 			return
 		}
-		authReq, err = h.finalizeLogin(r.Context(), identity, authReq, conn.Connector)
+		authReq, err = h.finalizeLogin(r.Context(), identity, authReq, conn.Connector, true)
 		if err != nil {
 			h.Logger.ErrorContext(r.Context(), "failed to finalize login", "err", err)
 			h.renderError(r, w, http.StatusInternalServerError, "Login error.")

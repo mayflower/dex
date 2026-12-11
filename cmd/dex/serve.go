@@ -409,6 +409,11 @@ func runServe(options serveOptions) error {
 		DefaultMFAChain:            c.MFA.DefaultMFAChain,
 	}
 
+	if c.AuthenticationContext != nil {
+		serverConfig.AuthenticationContext = c.AuthenticationContext
+		logger.Info("config authentication context", "acr_values", c.AuthenticationContext.ACRValues)
+	}
+
 	if c.Expiry.AuthRequests != "" {
 		authRequests, err := time.ParseDuration(c.Expiry.AuthRequests)
 		if err != nil {

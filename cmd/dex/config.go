@@ -17,6 +17,7 @@ import (
 
 	"github.com/dexidp/dex/pkg/featureflags"
 	"github.com/dexidp/dex/server"
+	"github.com/dexidp/dex/server/authctx"
 	"github.com/dexidp/dex/server/connectors"
 	"github.com/dexidp/dex/server/oauth2"
 	"github.com/dexidp/dex/server/signer"
@@ -76,6 +77,11 @@ type Config struct {
 
 	// MFA holds multi-factor authentication configuration.
 	MFA MFAConfig `json:"mfa"`
+
+	// AuthenticationContext defines acr values and which connectors and
+	// MFA establish them, for max_age and acr_values requirements (RFC 9470
+	// step-up authentication).
+	AuthenticationContext *authctx.Config `json:"authenticationContext"`
 }
 
 // MFAConfig holds multi-factor authentication settings.
@@ -137,6 +143,13 @@ func (c Config) Validate() error {
 	}
 
 	if err := c.validateMFA(); err != nil {
+		return err
+	}
+	var authenticators []string
+	for _, a := range c.MFA.Authenticators {
+		authenticators = append(authenticators, a.ID)
+	}
+	if err := c.AuthenticationContext.Validate(authenticators); err != nil {
 		return err
 	}
 

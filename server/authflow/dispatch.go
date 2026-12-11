@@ -11,6 +11,7 @@ import (
 	"context"
 	"net/http"
 
+	"github.com/dexidp/dex/server/authctx"
 	"github.com/dexidp/dex/server/consent"
 	"github.com/dexidp/dex/server/internal"
 	"github.com/dexidp/dex/server/oauth2"
@@ -60,6 +61,26 @@ func (h *Handler) dispatch(w http.ResponseWriter, r *http.Request, authReq stora
 	ctx := r.Context()
 	prompt, _ := oauth2.ParsePrompt(authReq.Prompt)
 
+	// Authentication requirements (RFC 9470 step-up): before anything is
+	// issued the established context must meet max_age and acr_values, by
+	// Dex's MFA if that can, or the request fails.
+	if reqs := authctx.RequirementsOf(authReq); h.AuthContext.Configured() && reqs.Any() {
+		switch h.AuthContext.Check(reqs, authReq.AuthContext, h.stepUpMFA(), authReq.MFAValidated) {
+		case authctx.Met:
+		case authctx.NeedsMFA:
+			if prompt.None() {
+				h.redirectWithError(w, r, &authReq, oauth2.LoginRequired, "Step-up authentication required")
+				return
+			}
+			http.Redirect(w, r, h.buildMFAURL(authReq), http.StatusSeeOther)
+			return
+		case authctx.Unmet:
+			h.Logger.InfoContext(ctx, "authentication requirements not met", "client_id", authReq.ClientID, "connector_id", authReq.ConnectorID)
+			h.redirectWithError(w, r, &authReq, oauth2.UnmetAuthenticationRequirements, "The authentication does not meet the requested max_age or acr_values.")
+			return
+		}
+	}
+
 	// MFA: if the client requires it and it is not yet satisfied, hand off to the
 	// MFA entry, which resolves the effective chain and picks the factor. The
 	// dispatcher only decides that MFA applies — the requested chain is client
@@ -94,6 +115,14 @@ func (h *Handler) dispatch(w http.ResponseWriter, r *http.Request, authReq stora
 
 	// Fully authorized — issue the response.
 	h.writeResponse(w, r, authReq)
+}
+
+// stepUpMFA reports whether Dex's MFA can raise a request's context to the
+// configured MFA acr. The MFA entry resolves the factors (the client's
+// chain, else the default, else the step-up chain); if none applies it
+// establishes nothing and the requirement stays unmet.
+func (h *Handler) stepUpMFA() bool {
+	return h.MFAEnabled && h.AuthContext.MFAACR() != ""
 }
 
 // mfaRequired reports whether the client requests any MFA — its own chain, or the

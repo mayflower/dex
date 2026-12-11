@@ -14,6 +14,7 @@ import (
 	"github.com/gorilla/mux"
 
 	"github.com/dexidp/dex/connector"
+	"github.com/dexidp/dex/server/authctx"
 	"github.com/dexidp/dex/server/connectors"
 	"github.com/dexidp/dex/server/oauth2"
 	"github.com/dexidp/dex/server/tokens"
@@ -84,6 +85,15 @@ func (h *Handler) handleConnectorLogin(w http.ResponseWriter, r *http.Request) {
 
 	authReq.ConnectorID = connID
 
+	// A connector that cannot meet the request's authentication
+	// requirements fails now, with a protocol error, instead of after a
+	// login that could never suffice (RFC 9470 step-up).
+	if !h.connectorCapable(*authReq, connID, conn.Connector) {
+		h.Logger.InfoContext(ctx, "connector cannot meet the authentication requirements", "connector_id", connID, "client_id", authReq.ClientID)
+		h.redirectWithError(w, r, authReq, oauth2.UnmetAuthenticationRequirements, "The selected login method cannot meet the authentication requirements.")
+		return
+	}
+
 	// Actually create the auth request
 	authReq.Expiry = h.Now().Add(h.AuthRequestsValidFor)
 	if err := h.Storage.CreateAuthRequest(ctx, *authReq); err != nil {
@@ -137,6 +147,7 @@ func (h *Handler) handleConnectorLogin(w http.ResponseWriter, r *http.Request) {
 	}
 
 	scopes := tokens.ParseScopes(authReq.Scopes)
+	scopes.Authentication = h.upstreamRequirements(*authReq, connID, prompt)
 
 	// Work out where the "Select another login method" link should go.
 	// Include prompt=select_account so that handleAuthorization skips
@@ -229,4 +240,38 @@ func (h *Handler) handleConnectorLogin(w http.ResponseWriter, r *http.Request) {
 	default:
 		h.renderError(r, w, http.StatusBadRequest, "Unsupported request method.")
 	}
+}
+
+// connectorCapable reports whether a login through the connector can meet
+// the request's authentication requirements at all (RFC 9470 step-up). Only
+// a configured deployment has requirements a connector may be unable to
+// meet.
+func (h *Handler) connectorCapable(authReq storage.AuthRequest, connID string, conn connector.Connector) bool {
+	reqs := authctx.RequirementsOf(authReq)
+	if !h.AuthContext.Configured() || !reqs.Any() {
+		return true
+	}
+	_, password := conn.(connector.PasswordConnector)
+	return h.AuthContext.Capable(connID, password, h.stepUpMFA(), reqs)
+}
+
+// upstreamRequirements are what an upstream connector forwards to its
+// provider with authenticationContext configured: prompt=login and max_age
+// (OIDC Core 1.0 §3.1.2.1), so the provider authenticates the user again or
+// recently enough instead of answering from its own session, and the mapped
+// acr_values. What comes back is verified in finalizeLogin and the
+// dispatcher; forwarding alone proves nothing. Nil when there is nothing to
+// forward, and always without authenticationContext.
+func (h *Handler) upstreamRequirements(authReq storage.AuthRequest, connID string, prompt oauth2.Prompt) *connector.AuthRequirements {
+	if !h.AuthContext.Configured() {
+		return nil
+	}
+	out := h.AuthContext.Upstream(connID, authctx.RequirementsOf(authReq))
+	if out == nil && (authReq.MaxAge >= 0 || prompt.Login()) {
+		out = &connector.AuthRequirements{MaxAge: authReq.MaxAge}
+	}
+	if out != nil {
+		out.Login = prompt.Login()
+	}
+	return out
 }

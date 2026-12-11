@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
+	"slices"
 	"sync/atomic"
 	"time"
 
@@ -14,6 +16,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 
 	"github.com/dexidp/dex/pkg/featureflags"
+	"github.com/dexidp/dex/server/authctx"
 	"github.com/dexidp/dex/server/authflow"
 	"github.com/dexidp/dex/server/backchannel"
 	"github.com/dexidp/dex/server/connectors"
@@ -55,6 +58,10 @@ type Server struct {
 	// sessions owns the session cookie, SSO and auth-session CRUD. Built before the
 	// issuer because the issuer reads it to resolve the "sid" claim.
 	sessions *session.Manager
+
+	// authContext decides authentication freshness and assurance (RFC 9470
+	// step-up); nil when not configured.
+	authContext *authctx.Policy
 
 	// discovery is built once from config and shared by the mounted HTTP handler
 	// and the gRPC API's Discovery accessor.
@@ -121,6 +128,10 @@ func newServer(ctx context.Context, c Config) (*Server, error) {
 		Logger:    s.logger,
 		Now:       rc.now,
 	}
+	if err := c.AuthenticationContext.Validate(slices.Sorted(maps.Keys(c.MFAProviders))); err != nil {
+		return nil, fmt.Errorf("server: %w", err)
+	}
+	s.authContext = authctx.New(c.AuthenticationContext)
 	// Build the discovery handler once from config; both the mounted HTTP route
 	// and the gRPC API (via Discovery) serve this same handler.
 	s.discovery = &discovery.Handler{
@@ -134,6 +145,7 @@ func newServer(ctx context.Context, c Config) (*Server, error) {
 		PKCEMethods:     c.PKCE.CodeChallengeMethodsSupported,
 		SessionsEnabled: c.SessionConfig != nil,
 		IDJAGEnabled:    c.IDJAG != nil,
+		ACRValues:       s.authContext.ACRValues(),
 	}
 
 	if err := s.openConnectors(ctx, c); err != nil {
@@ -280,6 +292,7 @@ func (s *Server) mount(routes router.Mux, c Config, rc resolvedConfig) {
 			SupportedGrantTypes: rc.grantTypes,
 			IDJAG:               c.IDJAG,
 			IDJAGMetrics:        idJAGMetrics(c),
+			AuthContext:         s.authContext.Configured(),
 		},
 		&userinfo.Handler{
 			Issuer: s.issuerURL.String(),
@@ -293,6 +306,7 @@ func (s *Server) mount(routes router.Mux, c Config, rc resolvedConfig) {
 			Logger:        s.logger,
 			RefreshPolicy: c.RefreshTokenPolicy,
 			Sessions:      sessions,
+			AuthContext:   s.authContext.Configured(),
 		},
 		&device.Handler{
 			IssuerURL:        s.issuerURL,
@@ -328,6 +342,7 @@ func (s *Server) mount(routes router.Mux, c Config, rc resolvedConfig) {
 			MFAEnabled:             len(c.MFAProviders) > 0,
 			DefaultMFAChain:        c.DefaultMFAChain,
 			SkipApproval:           c.SkipApprovalScreen,
+			AuthContext:            s.authContext,
 		},
 		&mfa.Handler{
 			Storage:         s.storage,
@@ -338,6 +353,7 @@ func (s *Server) mount(routes router.Mux, c Config, rc resolvedConfig) {
 			DefaultMFAChain: c.DefaultMFAChain,
 			Now:             rc.now,
 			Connectors:      s.connectors,
+			AuthContext:     s.authContext,
 		},
 		&consent.Handler{
 			Storage:      s.storage,

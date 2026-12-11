@@ -15,6 +15,7 @@ import (
 	"github.com/dexidp/dex/connector/mock"
 	"github.com/dexidp/dex/connector/oidc"
 	"github.com/dexidp/dex/server"
+	"github.com/dexidp/dex/server/authctx"
 	"github.com/dexidp/dex/server/oauth2"
 	"github.com/dexidp/dex/server/signer"
 	"github.com/dexidp/dex/storage"
@@ -838,4 +839,55 @@ enablePasswordDB: true
 			}
 		})
 	}
+}
+
+func TestUnmarshalConfigAuthenticationContext(t *testing.T) {
+	t.Setenv("DEX_SESSIONS_ENABLED", "true")
+	rawConfig := []byte(`
+issuer: http://127.0.0.1:5556/dex
+storage:
+  type: memory
+web:
+  http: 127.0.0.1:5556
+mfa:
+  authenticators:
+  - id: totp
+    type: TOTP
+    config:
+      issuer: dex
+authenticationContext:
+  acrValues: [urn:example:acr:pwd, urn:example:acr:mfa]
+  connectors:
+  - connectorID: local
+    evidence: credentials
+    acr: urn:example:acr:pwd
+    amr: [pwd]
+  - connectorID: corp
+    evidence: upstream
+    upstreamACR:
+    - upstream: http://idp.example/acr/mfa
+      acr: urn:example:acr:mfa
+    amr: [pwd, otp]
+  mfa:
+    acr: urn:example:acr:mfa
+    chain: [totp]
+`)
+	var c Config
+	require.NoError(t, yaml.Unmarshal(rawConfig, &c))
+	require.Equal(t, &authctx.Config{
+		ACRValues: []string{"urn:example:acr:pwd", "urn:example:acr:mfa"},
+		Connectors: []authctx.ConnectorPolicy{
+			{ConnectorID: "local", Evidence: authctx.EvidenceCredentials, ACR: "urn:example:acr:pwd", AMR: []string{"pwd"}},
+			{ConnectorID: "corp", Evidence: authctx.EvidenceUpstream, UpstreamACR: []authctx.ACRMapping{{Upstream: "http://idp.example/acr/mfa", ACR: "urn:example:acr:mfa"}}, AMR: []string{"pwd", "otp"}},
+		},
+		MFA: &authctx.MFAPolicy{ACR: "urn:example:acr:mfa", Chain: []string{"totp"}},
+	}, c.AuthenticationContext)
+	require.NoError(t, c.Validate())
+
+	// The MFA step-up chain must name configured authenticators.
+	c.AuthenticationContext.MFA.Chain = []string{"webauthn"}
+	require.ErrorContains(t, c.Validate(), `unknown authenticator "webauthn"`)
+	c.AuthenticationContext.MFA.Chain = []string{"totp"}
+	c.AuthenticationContext.Connectors[1].UpstreamACR[0].ACR = "urn:example:acr:other"
+	require.ErrorContains(t, c.Validate(), `acr "urn:example:acr:other" is not one of acrValues`)
 }

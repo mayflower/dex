@@ -41,6 +41,7 @@ func (rt *RefreshStore) Create(ctx context.Context, auth Authorization) (string,
 		ConnectorData: auth.ConnectorData,
 		CreatedAt:     rt.now(),
 		LastUsed:      rt.now(),
+		AuthContext:   RefreshContext(auth),
 	}
 
 	rawToken, err := internal.Marshal(&internal.RefreshToken{RefreshId: refresh.ID, Token: refresh.Token})

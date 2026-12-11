@@ -49,7 +49,7 @@ func TestFinalizeLoginBlockedAccount(t *testing.T) {
 	}))
 
 	// Blocked: finalizeLogin must reject without marking the request logged in.
-	_, err := server.finalizeLogin(ctx, ident, authReq, nil)
+	_, err := server.finalizeLogin(ctx, ident, authReq, nil, false)
 	require.Error(t, err)
 	require.Contains(t, err.Error(), "locked")
 
@@ -62,7 +62,7 @@ func TestFinalizeLoginBlockedAccount(t *testing.T) {
 		u.BlockedUntil = time.Time{}
 		return u, nil
 	}))
-	_, err = server.finalizeLogin(ctx, ident, authReq, nil)
+	_, err = server.finalizeLogin(ctx, ident, authReq, nil, false)
 	require.NoError(t, err)
 }
 
@@ -87,7 +87,7 @@ func TestFinalizeLoginLogsClientID(t *testing.T) {
 	require.NoError(t, server.Storage.CreateAuthRequest(ctx, authReq))
 
 	ident := connector.Identity{UserID: "user-1", Email: "user@example.com"}
-	_, err := server.finalizeLogin(ctx, ident, authReq, nil)
+	_, err := server.finalizeLogin(ctx, ident, authReq, nil, false)
 	require.NoError(t, err)
 
 	var logged bool

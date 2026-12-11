@@ -21,6 +21,17 @@ type Authorization struct {
 	AuthTime      time.Time
 	ConnectorData []byte
 
+	// ACR and AMR are the verified authentication context class and
+	// methods (RFC 9470), emitted as the acr and amr claims; empty when
+	// nothing is evidenced or authenticationContext is not configured.
+	ACR string
+	AMR []string
+	// Evidenced reports that AuthTime is verified evidence of when the
+	// user authenticated (storage.AuthContext.Evidenced). Only then does a
+	// refresh token created from this authorization keep AuthTime, with ACR
+	// and AMR, for refreshes to reissue.
+	Evidenced bool
+
 	// SessionID is the browser session this authorization belongs to, emitted as
 	// the "sid" claim. Only the flows that actually pass through a browser set it.
 	// Resolving it from the user's identity instead would attach whatever session
@@ -74,4 +85,16 @@ func (r Response) Write(w http.ResponseWriter) error {
 	w.Header().Set("Pragma", "no-cache")
 	w.Write(data)
 	return nil
+}
+
+// RefreshContext is the authentication context a refresh token keeps for
+// the authorization: the acr and amr, and the auth_time if it is evidence.
+// With authenticationContext configured, refreshes reissue it instead of a
+// later login time (see grants.refreshAuthContext).
+func RefreshContext(auth Authorization) storage.AuthContext {
+	c := storage.AuthContext{ACR: auth.ACR, AMR: auth.AMR}
+	if auth.Evidenced && !auth.AuthTime.IsZero() {
+		c.AuthTime, c.Evidenced = auth.AuthTime, true
+	}
+	return c
 }

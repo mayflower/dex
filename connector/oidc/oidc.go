@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -483,12 +484,40 @@ func (c *oidcConnector) LoginURL(s connector.Scopes, callbackURL, state string) 
 	var opts []oauth2.AuthCodeOption
 	var connectorData []byte
 
-	if len(c.acrValues) > 0 {
-		acrValues := strings.Join(c.acrValues, " ")
-		opts = append(opts, oauth2.SetAuthURLParam("acr_values", acrValues))
+	acrValues := c.acrValues
+	login := false
+	if req := s.Authentication; req != nil {
+		// Step-up requirements of the downstream request replace the
+		// configured acr_values; the server verifies what comes back.
+		if len(req.ACRValues) > 0 {
+			acrValues = req.ACRValues
+		}
+		if req.MaxAge >= 0 {
+			opts = append(opts, oauth2.SetAuthURLParam("max_age", strconv.Itoa(req.MaxAge)))
+		}
+		login = req.Login
+	}
+	if len(acrValues) > 0 {
+		opts = append(opts, oauth2.SetAuthURLParam("acr_values", strings.Join(acrValues, " ")))
 	}
 
-	if s.OfflineAccess {
+	switch {
+	case login:
+		// The downstream request asked for a new authentication
+		// (prompt=login): the upstream must not answer from its session.
+		// The configured prompt still applies with offline access, except
+		// none, which cannot be combined with login.
+		prompt := []string{"login"}
+		if s.OfflineAccess {
+			opts = append(opts, oauth2.AccessTypeOffline)
+			for _, p := range strings.Fields(c.promptType) {
+				if p != "login" && p != "none" {
+					prompt = append(prompt, p)
+				}
+			}
+		}
+		opts = append(opts, oauth2.SetAuthURLParam("prompt", strings.Join(prompt, " ")))
+	case s.OfflineAccess:
 		opts = append(opts, oauth2.AccessTypeOffline, oauth2.SetAuthURLParam("prompt", c.promptType))
 	}
 
@@ -609,6 +638,7 @@ func verifyError(ctx context.Context, msg string, err error) error {
 
 func (c *oidcConnector) createIdentity(ctx context.Context, identity connector.Identity, token *oauth2.Token, caller caller) (connector.Identity, error) {
 	var claims map[string]interface{}
+	var evidence *connector.AuthEvidence
 
 	if rawIDToken, ok := token.Extra("id_token").(string); ok {
 		idToken, err := c.verifier.Verify(ctx, rawIDToken)
@@ -618,6 +648,11 @@ func (c *oidcConnector) createIdentity(ctx context.Context, identity connector.I
 
 		if err := idToken.Claims(&claims); err != nil {
 			return identity, fmt.Errorf("oidc: failed to decode claims: %v", err)
+		}
+		if caller == createCaller {
+			// Only the verified ID token of a login speaks for the
+			// authentication event; userinfo and refreshes do not.
+			evidence = authEvidence(claims)
 		}
 	} else if caller == exchangeCaller {
 		switch token.TokenType {
@@ -827,6 +862,7 @@ func (c *oidcConnector) createIdentity(ctx context.Context, identity connector.I
 		identity.UserID = userID
 	}
 
+	identity.Authentication = evidence
 	return identity, nil
 }
 
@@ -857,4 +893,30 @@ func (c *oidcConnector) LogoutURL(_ context.Context, postLogoutRedirectURI strin
 // redirects back without a structured response to validate.
 func (c *oidcConnector) HandleLogoutCallback(_ context.Context, _ *http.Request) error {
 	return nil
+}
+
+// authEvidence reads auth_time, acr and amr from verified ID token claims.
+// A malformed value is left out rather than failing the login: logins of
+// deployments that do not use step-up must not depend on these claims, and
+// for step-up a missing value is no evidence, which fails closed.
+func authEvidence(claims map[string]interface{}) *connector.AuthEvidence {
+	var e connector.AuthEvidence
+	if t, ok := claims["auth_time"].(float64); ok && t > 0 && t == float64(int64(t)) {
+		e.AuthTime = time.Unix(int64(t), 0)
+	}
+	if acr, ok := claims["acr"].(string); ok {
+		e.ACR = acr
+	}
+	if list, ok := claims["amr"].([]interface{}); ok {
+		for _, m := range list {
+			s, ok := m.(string)
+			if !ok {
+				// A list with a non-string is not an amr claim.
+				e.AMR = nil
+				break
+			}
+			e.AMR = append(e.AMR, s)
+		}
+	}
+	return &e
 }

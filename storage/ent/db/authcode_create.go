@@ -162,6 +162,12 @@ func (_c *AuthCodeCreate) SetNillableSessionID(v *string) *AuthCodeCreate {
 	return _c
 }
 
+// SetAuthContext sets the "auth_context" field.
+func (_c *AuthCodeCreate) SetAuthContext(v []byte) *AuthCodeCreate {
+	_c.mutation.SetAuthContext(v)
+	return _c
+}
+
 // SetID sets the "id" field.
 func (_c *AuthCodeCreate) SetID(v string) *AuthCodeCreate {
 	_c.mutation.SetID(v)
@@ -386,6 +392,10 @@ func (_c *AuthCodeCreate) createSpec() (*AuthCode, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.SessionID(); ok {
 		_spec.SetField(authcode.FieldSessionID, field.TypeString, value)
 		_node.SessionID = value
+	}
+	if value, ok := _c.mutation.AuthContext(); ok {
+		_spec.SetField(authcode.FieldAuthContext, field.TypeBytes, value)
+		_node.AuthContext = value
 	}
 	return _node, _spec
 }

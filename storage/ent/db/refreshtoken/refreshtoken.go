@@ -43,6 +43,8 @@ const (
 	FieldCreatedAt = "created_at"
 	// FieldLastUsed holds the string denoting the last_used field in the database.
 	FieldLastUsed = "last_used"
+	// FieldAuthContext holds the string denoting the auth_context field in the database.
+	FieldAuthContext = "auth_context"
 	// Table holds the table name of the refreshtoken in the database.
 	Table = "refresh_tokens"
 )
@@ -65,6 +67,7 @@ var Columns = []string{
 	FieldObsoleteToken,
 	FieldCreatedAt,
 	FieldLastUsed,
+	FieldAuthContext,
 }
 
 // ValidColumn reports if the column name is valid (part of the table columns).

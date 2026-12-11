@@ -392,6 +392,18 @@ func (_u *AuthRequestUpdate) ClearAuthTime() *AuthRequestUpdate {
 	return _u
 }
 
+// SetAuthContext sets the "auth_context" field.
+func (_u *AuthRequestUpdate) SetAuthContext(v []byte) *AuthRequestUpdate {
+	_u.mutation.SetAuthContext(v)
+	return _u
+}
+
+// ClearAuthContext clears the value of the "auth_context" field.
+func (_u *AuthRequestUpdate) ClearAuthContext() *AuthRequestUpdate {
+	_u.mutation.ClearAuthContext()
+	return _u
+}
+
 // Mutation returns the AuthRequestMutation object of the builder.
 func (_u *AuthRequestUpdate) Mutation() *AuthRequestMutation {
 	return _u.mutation
@@ -543,6 +555,12 @@ func (_u *AuthRequestUpdate) sqlSave(ctx context.Context) (_node int, err error)
 	}
 	if _u.mutation.AuthTimeCleared() {
 		_spec.ClearField(authrequest.FieldAuthTime, field.TypeTime)
+	}
+	if value, ok := _u.mutation.AuthContext(); ok {
+		_spec.SetField(authrequest.FieldAuthContext, field.TypeBytes, value)
+	}
+	if _u.mutation.AuthContextCleared() {
+		_spec.ClearField(authrequest.FieldAuthContext, field.TypeBytes)
 	}
 	if _node, err = sqlgraph.UpdateNodes(ctx, _u.driver, _spec); err != nil {
 		if _, ok := err.(*sqlgraph.NotFoundError); ok {
@@ -927,6 +945,18 @@ func (_u *AuthRequestUpdateOne) ClearAuthTime() *AuthRequestUpdateOne {
 	return _u
 }
 
+// SetAuthContext sets the "auth_context" field.
+func (_u *AuthRequestUpdateOne) SetAuthContext(v []byte) *AuthRequestUpdateOne {
+	_u.mutation.SetAuthContext(v)
+	return _u
+}
+
+// ClearAuthContext clears the value of the "auth_context" field.
+func (_u *AuthRequestUpdateOne) ClearAuthContext() *AuthRequestUpdateOne {
+	_u.mutation.ClearAuthContext()
+	return _u
+}
+
 // Mutation returns the AuthRequestMutation object of the builder.
 func (_u *AuthRequestUpdateOne) Mutation() *AuthRequestMutation {
 	return _u.mutation
@@ -1108,6 +1138,12 @@ func (_u *AuthRequestUpdateOne) sqlSave(ctx context.Context) (_node *AuthRequest
 	}
 	if _u.mutation.AuthTimeCleared() {
 		_spec.ClearField(authrequest.FieldAuthTime, field.TypeTime)
+	}
+	if value, ok := _u.mutation.AuthContext(); ok {
+		_spec.SetField(authrequest.FieldAuthContext, field.TypeBytes, value)
+	}
+	if _u.mutation.AuthContextCleared() {
+		_spec.ClearField(authrequest.FieldAuthContext, field.TypeBytes)
 	}
 	_node = &AuthRequest{config: _u.config}
 	_spec.Assign = _node.assignValues

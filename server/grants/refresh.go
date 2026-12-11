@@ -30,6 +30,7 @@ type refresh struct {
 	issuer          *tokens.Issuer
 	policy          *tokens.RefreshStrategy
 	sessionsEnabled bool
+	authContext     bool
 	now             func() time.Time
 	logger          *slog.Logger
 }
@@ -121,6 +122,14 @@ func (g *refresh) Authorize(ctx context.Context, req *Request, client storage.Cl
 	if userIdent != nil {
 		authTime = userIdent.LastLogin
 	}
+	var acr string
+	var amr []string
+	if g.authContext {
+		// With authenticationContext configured, a refresh reissues the
+		// authentication context of the login that granted the token; it
+		// is not a new authentication.
+		authTime, acr, amr = refreshAuthContext(*refreshToken)
+	}
 
 	// When sessions are enabled, downstream refresh is disconnected from the
 	// upstream provider: use the claims cached in UserIdentity at the last login
@@ -159,6 +168,8 @@ func (g *refresh) Authorize(ctx context.Context, req *Request, client storage.Cl
 		ConnectorID: refreshToken.ConnectorID,
 		Nonce:       refreshToken.Nonce,
 		AuthTime:    authTime,
+		ACR:         acr,
+		AMR:         amr,
 		SessionID:   sessionID,
 	}
 
@@ -361,4 +372,23 @@ func upstreamRejected(err error) bool {
 	}
 	var retrieveErr *xoauth2.RetrieveError
 	return errors.As(err, &retrieveErr) && retrieveErr.ErrorCode == oauth2.InvalidGrant
+}
+
+// refreshAuthContext is the authentication context a refresh token carries:
+// the auth_time, acr and amr of the login that granted it. The auth_time
+// only if it is evidence (Evidenced): a token without one, from before
+// authenticationContext was configured or from a login nothing evidenced,
+// reissues no auth_time. The user's last login is no substitute: it may be
+// a later login, and need not be an authentication either.
+func refreshAuthContext(rt storage.RefreshToken) (time.Time, string, []string) {
+	c := rt.AuthContext
+	if len(c.RequestedACR) > 0 {
+		// A refresh token never stores requirements: this is the marker of
+		// a stored context that could not be read (ent). Claim nothing.
+		return time.Time{}, "", nil
+	}
+	if !c.Evidenced {
+		return time.Time{}, c.ACR, c.AMR
+	}
+	return c.AuthTime, c.ACR, c.AMR
 }
