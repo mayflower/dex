@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -143,6 +144,10 @@ func buildWebAuthnUser(identity storage.UserIdentity, authenticatorID string) *w
 	}
 }
 
+// errWebAuthnRegistered refuses a registration for an authenticator the
+// user already has a key for.
+var errWebAuthnRegistered = errors.New("webauthn credential already registered")
+
 // handleWebAuthnRegisterBegin starts the WebAuthn registration ceremony.
 func (h *Handler) handleWebAuthnRegisterBegin(w http.ResponseWriter, r *http.Request) {
 	mfa, provider, ok := h.validateWebAuthnAPIRequest(w, r)
@@ -151,6 +156,13 @@ func (h *Handler) handleWebAuthnRegisterBegin(w http.ResponseWriter, r *http.Req
 	}
 
 	ctx := r.Context()
+	// Registration is first-use enrollment only, as the MFA page offers it.
+	// A user who has a key proves it with the login ceremony; someone
+	// holding just the first factor must not add one.
+	if len(mfa.identity.WebAuthnCredentials[mfa.authenticatorID]) > 0 {
+		writeJSONError(w, http.StatusForbidden, "A security key is already registered.")
+		return
+	}
 	user := buildWebAuthnUser(mfa.identity, mfa.authenticatorID)
 	user.credentials = nil // don't exclude existing credentials during registration
 
@@ -178,6 +190,10 @@ func (h *Handler) handleWebAuthnRegisterFinish(w http.ResponseWriter, r *http.Re
 	}
 
 	ctx := r.Context()
+	if len(mfa.identity.WebAuthnCredentials[mfa.authenticatorID]) > 0 {
+		writeJSONError(w, http.StatusForbidden, "A security key is already registered.")
+		return
+	}
 	session, err := h.loadWebAuthnSession(mfa.authReq)
 	if err != nil {
 		h.Logger.ErrorContext(ctx, "failed to load session data", "err", err)
@@ -197,12 +213,20 @@ func (h *Handler) handleWebAuthnRegisterFinish(w http.ResponseWriter, r *http.Re
 
 	newCred := convertCredential(credential, h.Now())
 	if err := h.Storage.UpdateUserIdentity(ctx, mfa.authReq.Claims.UserID, mfa.authReq.ConnectorID, func(old storage.UserIdentity) (storage.UserIdentity, error) {
+		// Checked again atomically: a ceremony begun before another one
+		// registered a key must not add a second.
+		if len(old.WebAuthnCredentials[mfa.authenticatorID]) > 0 {
+			return old, errWebAuthnRegistered
+		}
 		if old.WebAuthnCredentials == nil {
 			old.WebAuthnCredentials = make(map[string][]storage.WebAuthnCredential)
 		}
 		old.WebAuthnCredentials[mfa.authenticatorID] = append(old.WebAuthnCredentials[mfa.authenticatorID], newCred)
 		return old, nil
-	}); err != nil {
+	}); errors.Is(err, errWebAuthnRegistered) {
+		writeJSONError(w, http.StatusForbidden, "A security key is already registered.")
+		return
+	} else if err != nil {
 		h.Logger.ErrorContext(ctx, "failed to store credential", "err", err)
 		writeJSONError(w, http.StatusInternalServerError, "Internal server error.")
 		return

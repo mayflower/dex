@@ -216,3 +216,45 @@ func TestBuildWebAuthnUser(t *testing.T) {
 	user3 := buildWebAuthnUser(identity, "unknown")
 	require.Empty(t, user3.WebAuthnCredentials())
 }
+
+// TestWebAuthnRegistrationFirstUseOnly: registration is first-use
+// enrollment. Someone holding only the first factor cannot add a key next
+// to the user's own and pass the second factor with it.
+func TestWebAuthnRegistrationFirstUseOnly(t *testing.T) {
+	provider, err := NewWebAuthnProvider("Test", "", nil, "", "", "http://localhost", nil)
+	require.NoError(t, err)
+	_, router, store := newTestHandler(t, map[string]Provider{"webauthn-1": provider}, []string{"webauthn-1"})
+	ctx := t.Context()
+
+	for name, creds := range map[string][]storage.WebAuthnCredential{
+		"user with a key": {{CredentialID: []byte("existing"), CreatedAt: time.Now()}},
+		"user without":    nil,
+	} {
+		t.Run(name, func(t *testing.T) {
+			authReq := storage.AuthRequest{
+				ID: storage.NewID(), ClientID: "example-app", Expiry: time.Now().Add(time.Hour), HMACKey: randomHMACKey(t),
+				LoggedIn: true, Claims: storage.Claims{UserID: "user-" + name, Email: "user@example.com"}, ConnectorID: "mock",
+			}
+			require.NoError(t, store.CreateAuthRequest(ctx, authReq))
+			require.NoError(t, store.CreateUserIdentity(ctx, storage.UserIdentity{
+				UserID: authReq.Claims.UserID, ConnectorID: "mock", Claims: authReq.Claims, Consents: map[string][]string{},
+				WebAuthnCredentials: map[string][]storage.WebAuthnCredential{"webauthn-1": creds}, CreatedAt: time.Now(), LastLogin: time.Now(),
+			}))
+			mac := internal.SignStep(authReq, internal.Authenticator("webauthn-1"))
+			for _, endpoint := range []string{"begin", "finish"} {
+				rr := httptest.NewRecorder()
+				router.ServeHTTP(rr, httptest.NewRequest(http.MethodPost, "/mfa/webauthn/register/"+endpoint+"?req="+authReq.ID+"&hmac="+mac+"&authenticator=webauthn-1", nil))
+				if creds != nil {
+					require.Equal(t, http.StatusForbidden, rr.Code, endpoint)
+					continue
+				}
+				if endpoint == "begin" {
+					require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+				}
+			}
+			got, err := store.GetUserIdentity(ctx, authReq.Claims.UserID, "mock")
+			require.NoError(t, err)
+			require.Equal(t, len(creds), len(got.WebAuthnCredentials["webauthn-1"]), "no key added")
+		})
+	}
+}
