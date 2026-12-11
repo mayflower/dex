@@ -9,7 +9,15 @@ import (
 
 // CreateDeviceToken saves provided token into the database.
 func (d *Database) CreateDeviceToken(ctx context.Context, token storage.DeviceToken) error {
-	_, err := d.client.DeviceToken.Create().
+	binding, err := entDeviceBinding(token.Binding)
+	if err != nil {
+		return convertDBError("create device token: %w", err)
+	}
+	create := d.client.DeviceToken.Create()
+	if binding != nil {
+		create.SetBinding(binding)
+	}
+	_, err = create.
 		SetDeviceCode(token.DeviceCode).
 		SetToken([]byte(token.Token)).
 		SetPollInterval(token.PollIntervalSeconds).
@@ -34,7 +42,7 @@ func (d *Database) GetDeviceToken(ctx context.Context, deviceCode string) (stora
 	if err != nil {
 		return storage.DeviceToken{}, convertDBError("get device token: %w", err)
 	}
-	return toStorageDeviceToken(deviceToken), nil
+	return toStorageDeviceToken(deviceToken)
 }
 
 // UpdateDeviceToken changes a token by device code using an updater function and saves it to the database.
@@ -51,12 +59,26 @@ func (d *Database) UpdateDeviceToken(ctx context.Context, deviceCode string, upd
 		return rollback(tx, "update device token database: %w", err)
 	}
 
-	newToken, err := updater(toStorageDeviceToken(token))
+	old, err := toStorageDeviceToken(token)
+	if err != nil {
+		return rollback(tx, "update device token database: %w", err)
+	}
+	newToken, err := updater(old)
+	if err != nil {
+		return rollback(tx, "update device token updating: %w", err)
+	}
+	binding, err := entDeviceBinding(newToken.Binding)
 	if err != nil {
 		return rollback(tx, "update device token updating: %w", err)
 	}
 
-	_, err = tx.DeviceToken.Update().
+	update := tx.DeviceToken.Update()
+	if binding != nil {
+		update.SetBinding(binding)
+	} else {
+		update.ClearBinding()
+	}
+	_, err = update.
 		Where(devicetoken.DeviceCode(newToken.DeviceCode)).
 		SetDeviceCode(newToken.DeviceCode).
 		SetToken([]byte(newToken.Token)).
@@ -77,4 +99,14 @@ func (d *Database) UpdateDeviceToken(ctx context.Context, deviceCode string, upd
 	}
 
 	return nil
+}
+
+// entDeviceBinding is the binding column's value: JSON, or nil without a
+// binding.
+func entDeviceBinding(b *storage.DeviceBinding) ([]byte, error) {
+	s, err := storage.EncodeDeviceBinding(b)
+	if err != nil || s == "" {
+		return nil, err
+	}
+	return []byte(s), nil
 }

@@ -201,16 +201,6 @@ func Parse(r *http.Request, form url.Values) (Credentials, *oauth2.Error) {
 	return Credentials{ClientID: formID, Method: MethodNone}, nil
 }
 
-// FromStored returns the credentials of a client that authenticated earlier
-// in a flow and whose secret Dex stored with it (the device flow's device
-// request). They are never parsed from a request.
-func FromStored(clientID, secret string) Credentials {
-	if secret == "" {
-		return Credentials{ClientID: clientID, Method: MethodNone}
-	}
-	return Credentials{ClientID: clientID, Secret: secret, Method: MethodSecretPost}
-}
-
 // Authenticator resolves and verifies client credentials against storage.
 type Authenticator struct {
 	Storage storage.Storage
@@ -244,31 +234,6 @@ func (a *Authenticator) Authenticate(ctx context.Context, creds Credentials, req
 		return Result{}, oerr
 	}
 	return a.authenticate(ctx, client, creds, req)
-}
-
-// AuthenticateStored re-checks a client that authenticated earlier in a flow
-// with the secret Dex stored for it (FromStored). A client restricted to
-// private_key_jwt stores no secret: its assertion was verified and consumed
-// when the flow started and is never presented again, so it passes as long
-// as it is still registered for private_key_jwt. The stored request does not
-// record the method it was accepted with: a request a client made as a
-// public client, before an administrator reconfigured it as a
-// private_key_jwt client, passes here within the request's lifetime.
-func (a *Authenticator) AuthenticateStored(ctx context.Context, clientID, secret string, req Requirement) (Result, *oauth2.Error) {
-	if secret != "" {
-		return a.Authenticate(ctx, FromStored(clientID, secret), req)
-	}
-	if clientID == "" {
-		return Result{}, invalidClient()
-	}
-	client, oerr := a.lookup(ctx, clientID)
-	if oerr != nil {
-		return Result{}, oerr
-	}
-	if !client.Public && client.AcceptsAuthMethod(storage.AuthMethodPrivateKeyJWT) {
-		return Result{Client: client, Method: MethodPrivateKeyJWT, Authenticated: true}, nil
-	}
-	return a.authenticate(ctx, client, FromStored(clientID, ""), req)
 }
 
 // lookup resolves a registered client. An unknown client is invalid_client;

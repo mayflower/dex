@@ -532,4 +532,14 @@ var migrations = []migration{
 			`alter table client add column client_authorization bytea;`,
 		},
 	},
+	{
+		stmts: []string{
+			// JSON storage.DeviceBinding; null for records written before
+			// it. Not text: MySQL's text columns here are varchar(384).
+			`alter table device_token add column binding bytea;`,
+			// Device requests no longer keep the client secret: the client
+			// authenticates when it polls. Drop the copies already stored.
+			`update device_request set client_secret = '';`,
+		},
+	},
 }

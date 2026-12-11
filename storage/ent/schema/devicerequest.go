@@ -35,8 +35,11 @@ func (DeviceRequest) Fields() []ent.Field {
 		field.Text("client_id").
 			SchemaType(textSchema).
 			NotEmpty(),
+		// No longer written: the client authenticates when it polls. Kept
+		// so records of earlier versions still read.
 		field.Text("client_secret").
-			SchemaType(textSchema),
+			SchemaType(textSchema).
+			Default(""),
 		field.JSON("scopes", []string{}).
 			Optional(),
 		field.Time("expiry").

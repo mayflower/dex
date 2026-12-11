@@ -306,50 +306,6 @@ func TestChallenge(t *testing.T) {
 	}
 }
 
-func TestAuthenticateStored(t *testing.T) {
-	ctx := context.Background()
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	s := memory.New(logger)
-	jwks := jwksJSON(t, newECKey(t, "k1"))
-	for _, c := range []storage.Client{
-		{ID: "confidential", Secret: "secret"},
-		{ID: "public", Public: true},
-		{ID: "key-client", Authentication: &storage.ClientAuthentication{Methods: []string{storage.AuthMethodPrivateKeyJWT}, JWKS: jwks}},
-	} {
-		require.NoError(t, s.CreateClient(ctx, c))
-	}
-	a := &Authenticator{Storage: s, Logger: logger}
-
-	for _, tc := range []struct {
-		name, clientID, secret string
-		wantAuth               bool
-		wantMethod             Method
-		wantErr                string
-	}{
-		{name: "stored secret", clientID: "confidential", secret: "secret", wantAuth: true, wantMethod: MethodSecretPost},
-		{name: "stored secret changed since", clientID: "confidential", secret: "old", wantErr: oauth2.InvalidClient},
-		{name: "confidential without a stored secret", clientID: "confidential", wantErr: oauth2.InvalidClient},
-		{name: "public", clientID: "public", wantMethod: MethodNone},
-		{name: "private_key_jwt client stores no secret", clientID: "key-client", wantAuth: true, wantMethod: MethodPrivateKeyJWT},
-		{name: "unknown client", clientID: "unknown", wantErr: oauth2.InvalidClient},
-		{name: "no client", wantErr: oauth2.InvalidClient},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			res, oerr := a.AuthenticateStored(ctx, tc.clientID, tc.secret, PublicAllowed)
-			if tc.wantErr != "" {
-				require.NotNil(t, oerr)
-				require.Equal(t, tc.wantErr, oerr.Type)
-				return
-			}
-			require.Nil(t, oerr)
-			require.Equal(t, tc.clientID, res.Client.ID)
-			require.Equal(t, tc.wantAuth, res.Authenticated)
-			require.Equal(t, tc.wantMethod, res.Method)
-			require.Nil(t, res.Finalize(ctx))
-		})
-	}
-}
-
 func TestHasCredentials(t *testing.T) {
 	for _, tc := range []struct {
 		name   string

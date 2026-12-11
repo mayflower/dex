@@ -307,10 +307,25 @@ func (s *Server) mount(routes router.Mux, c Config, rc resolvedConfig) {
 		Now:     rc.now,
 	}
 
+	// The device flow learns from the consent step when the user refuses a
+	// device authorization.
+	deviceFlow := &device.Handler{
+		ClientAuth:       clientAuth,
+		IssuerURL:        s.issuerURL,
+		Storage:          s.storage,
+		Templates:        s.templates,
+		Now:              rc.now,
+		RequestsValidFor: rc.deviceRequestsValidFor,
+		Logger:           s.logger,
+
+		CodeChallengeMethods: c.PKCE.CodeChallengeMethodsSupported,
+	}
+
 	for _, h := range []router.Handler{
 		s.discovery,
 		&grants.Handler{
 			ClientAuth:          clientAuth,
+			DeviceCallback:      s.issuerURL.AbsPath(oauth2.DeviceCallbackURI),
 			Issuer:              s.issuer,
 			Storage:             s.storage,
 			Connectors:          s.connectors,
@@ -341,17 +356,7 @@ func (s *Server) mount(routes router.Mux, c Config, rc resolvedConfig) {
 			AllowAnonymous:    !c.IntrospectionRequireAuthentication,
 			AnonymousRequests: anonymousIntrospectionMetrics(c),
 		},
-		&device.Handler{
-			ClientAuth:       clientAuth,
-			IssuerURL:        s.issuerURL,
-			Storage:          s.storage,
-			Templates:        s.templates,
-			Now:              rc.now,
-			RequestsValidFor: rc.deviceRequestsValidFor,
-			Logger:           s.logger,
-			Issuer:           s.issuer,
-			Connectors:       s.connectors,
-		},
+		deviceFlow,
 		&home.Handler{
 			IssuerURL: s.issuerURL,
 			Storage:   s.storage,
@@ -394,6 +399,7 @@ func (s *Server) mount(routes router.Mux, c Config, rc resolvedConfig) {
 			IssuerURL:    s.issuerURL,
 			Sessions:     sessions,
 			SkipApproval: c.SkipApprovalScreen,
+			Rejected:     deviceFlow.Reject,
 		},
 		&logout.Handler{
 			Storage:     s.storage,

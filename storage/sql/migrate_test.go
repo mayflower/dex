@@ -46,3 +46,38 @@ func TestMigrate(t *testing.T) {
 		}
 	}
 }
+
+// The migration that binds device codes to their client drops the client
+// secrets earlier versions copied into device requests.
+func TestMigrateDropsDeviceRequestSecrets(t *testing.T) {
+	db, err := sql.Open("sqlite3", ":memory:")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	all := migrations
+	t.Cleanup(func() { migrations = all })
+
+	c := &conn{db, &flavorSQLite3, slog.New(slog.DiscardHandler), func(error) bool { return false }}
+	migrations = all[:len(all)-1]
+	if _, err := c.migrate(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`insert into device_request (user_code, device_code, client_id, client_secret, scopes, expiry)
+		values ('ABCD-EFGH', 'device-code', 'client', 'secret', '[]', '2100-01-01 00:00:00');`); err != nil {
+		t.Fatal(err)
+	}
+
+	migrations = all
+	if _, err := c.migrate(); err != nil {
+		t.Fatal(err)
+	}
+	var secret string
+	if err := db.QueryRow(`select client_secret from device_request where user_code = 'ABCD-EFGH';`).Scan(&secret); err != nil {
+		t.Fatal(err)
+	}
+	if secret != "" {
+		t.Errorf("device request still holds a client secret: %q", secret)
+	}
+}

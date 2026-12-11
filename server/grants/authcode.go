@@ -20,6 +20,9 @@ type authorizationCode struct {
 	connectors *connectors.Cache
 	now        func() time.Time
 	logger     *slog.Logger
+	// deviceCallback is the device flow's redirect URI (see
+	// Handler.DeviceCallback).
+	deviceCallback string
 }
 
 func (g *authorizationCode) GrantType() string {
@@ -54,6 +57,13 @@ func (g *authorizationCode) Authorize(ctx context.Context, req *Request, client 
 			g.logger.ErrorContext(ctx, "failed to get auth code", "err", err)
 			return nil, &oauth2.Error{Type: oauth2.ServerError, Status: http.StatusInternalServerError}
 		}
+		return nil, &oauth2.Error{Type: oauth2.InvalidGrant, Description: "Invalid or expired code parameter.", Status: http.StatusBadRequest}
+	}
+
+	// A device approval is redeemed by the device's authenticated poll (see
+	// deviceCode); it is not an authorization code for the client to redeem
+	// here.
+	if authCode.RedirectURI == oauth2.DeviceCallbackURI || (g.deviceCallback != "" && authCode.RedirectURI == g.deviceCallback) {
 		return nil, &oauth2.Error{Type: oauth2.InvalidGrant, Description: "Invalid or expired code parameter.", Status: http.StatusBadRequest}
 	}
 

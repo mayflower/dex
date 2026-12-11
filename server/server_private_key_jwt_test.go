@@ -284,20 +284,32 @@ func TestPrivateKeyJWTDeviceFlow(t *testing.T) {
 	rr, _ = postForm(t, s, s.issuerURL.AbsPath("/device/code"), form)
 	require.Equal(t, http.StatusUnauthorized, rr.Code)
 
-	// The user approves; the device callback re-checks the client without
-	// the assertion.
+	// The user approves; the approval is recorded, and no token is issued
+	// until the client polls with its own authentication.
 	resp, err := httpServer.Client().PostForm(s.issuerURL.AbsURL("/device/auth/verify_code"), url.Values{"user_code": {code.UserCode}})
 	require.NoError(t, err)
 	resp.Body.Close()
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 
-	// The device polls. The device_code grant identifies the request by its
-	// device code and does not authenticate the client, so the tokens are
-	// released as for any other client.
-	poll := url.Values{"grant_type": {oauth2.GrantTypeDeviceCode}, "device_code": {code.DeviceCode}}
+	// Credentials presented while polling are verified, not ignored: a
+	// replayed assertion is rejected.
+	replayed := assertionParams(form.Get("client_assertion"))
+	replayed.Set("grant_type", oauth2.GrantTypeDeviceCode)
+	replayed.Set("device_code", code.DeviceCode)
+	rr, body = postForm(t, s, s.issuerURL.AbsPath("/token"), replayed)
+	require.Equal(t, http.StatusUnauthorized, rr.Code, body)
+	require.Equal(t, "invalid_client", body["error"])
+
+	// The device polls with a fresh assertion.
+	poll := assertionParams(dev.assertion(t, issuer))
+	poll.Set("grant_type", oauth2.GrantTypeDeviceCode)
+	poll.Set("device_code", code.DeviceCode)
 	rr, body = postForm(t, s, s.issuerURL.AbsPath("/token"), poll)
 	require.Equal(t, http.StatusOK, rr.Code, body)
 	require.NotEmpty(t, body["id_token"])
+	// The polling assertion was consumed.
+	rr, _ = postForm(t, s, s.issuerURL.AbsPath("/token"), poll)
+	require.Equal(t, http.StatusUnauthorized, rr.Code)
 }
 
 // TestPrivateKeyJWTReplayAcrossReplicas presents one assertion to two

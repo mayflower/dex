@@ -46,6 +46,9 @@ func (DeviceToken) Fields() []ent.Field {
 		field.Text("code_challenge_method").
 			SchemaType(textSchema).
 			Default(""),
+		// JSON storage.DeviceBinding; null for records written before it.
+		// Bytes, not textSchema: that is varchar(384) on MySQL.
+		field.Bytes("binding").Nillable().Optional(),
 	}
 }
 
