@@ -851,11 +851,10 @@ type DeviceRequest struct {
 	k8sapi.TypeMeta   `json:",inline"`
 	k8sapi.ObjectMeta `json:"metadata,omitempty"`
 
-	DeviceCode   string    `json:"device_code,omitempty"`
-	ClientID     string    `json:"client_id,omitempty"`
-	ClientSecret string    `json:"client_secret,omitempty"`
-	Scopes       []string  `json:"scopes,omitempty"`
-	Expiry       time.Time `json:"expiry"`
+	DeviceCode string    `json:"device_code,omitempty"`
+	ClientID   string    `json:"client_id,omitempty"`
+	Scopes     []string  `json:"scopes,omitempty"`
+	Expiry     time.Time `json:"expiry"`
 }
 
 // DeviceRequestList is a list of DeviceRequests.
@@ -875,23 +874,21 @@ func (cli *client) fromStorageDeviceRequest(a storage.DeviceRequest) DeviceReque
 			Name:      strings.ToLower(a.UserCode),
 			Namespace: cli.namespace,
 		},
-		DeviceCode:   a.DeviceCode,
-		ClientID:     a.ClientID,
-		ClientSecret: a.ClientSecret,
-		Scopes:       a.Scopes,
-		Expiry:       a.Expiry,
+		DeviceCode: a.DeviceCode,
+		ClientID:   a.ClientID,
+		Scopes:     a.Scopes,
+		Expiry:     a.Expiry,
 	}
 	return req
 }
 
 func toStorageDeviceRequest(req DeviceRequest) storage.DeviceRequest {
 	return storage.DeviceRequest{
-		UserCode:     strings.ToUpper(req.ObjectMeta.Name),
-		DeviceCode:   req.DeviceCode,
-		ClientID:     req.ClientID,
-		ClientSecret: req.ClientSecret,
-		Scopes:       req.Scopes,
-		Expiry:       req.Expiry,
+		UserCode:   strings.ToUpper(req.ObjectMeta.Name),
+		DeviceCode: req.DeviceCode,
+		ClientID:   req.ClientID,
+		Scopes:     req.Scopes,
+		Expiry:     req.Expiry,
 	}
 }
 
@@ -908,6 +905,8 @@ type DeviceToken struct {
 	PollIntervalSeconds int       `json:"poll_interval"`
 	CodeChallenge       string    `json:"code_challenge,omitempty"`
 	CodeChallengeMethod string    `json:"code_challenge_method,omitempty"`
+
+	Binding *storage.DeviceBinding `json:"binding,omitempty"`
 }
 
 // DeviceTokenList is a list of DeviceTokens.
@@ -934,6 +933,7 @@ func (cli *client) fromStorageDeviceToken(t storage.DeviceToken) DeviceToken {
 		PollIntervalSeconds: t.PollIntervalSeconds,
 		CodeChallenge:       t.PKCE.CodeChallenge,
 		CodeChallengeMethod: t.PKCE.CodeChallengeMethod,
+		Binding:             t.Binding,
 	}
 	return req
 }
@@ -950,6 +950,7 @@ func toStorageDeviceToken(t DeviceToken) storage.DeviceToken {
 			CodeChallenge:       t.CodeChallenge,
 			CodeChallengeMethod: t.CodeChallengeMethod,
 		},
+		Binding: t.Binding,
 	}
 }
 

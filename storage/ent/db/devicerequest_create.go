@@ -44,6 +44,14 @@ func (_c *DeviceRequestCreate) SetClientSecret(v string) *DeviceRequestCreate {
 	return _c
 }
 
+// SetNillableClientSecret sets the "client_secret" field if the given value is not nil.
+func (_c *DeviceRequestCreate) SetNillableClientSecret(v *string) *DeviceRequestCreate {
+	if v != nil {
+		_c.SetClientSecret(*v)
+	}
+	return _c
+}
+
 // SetScopes sets the "scopes" field.
 func (_c *DeviceRequestCreate) SetScopes(v []string) *DeviceRequestCreate {
 	_c.mutation.SetScopes(v)
@@ -63,6 +71,7 @@ func (_c *DeviceRequestCreate) Mutation() *DeviceRequestMutation {
 
 // Save creates the DeviceRequest in the database.
 func (_c *DeviceRequestCreate) Save(ctx context.Context) (*DeviceRequest, error) {
+	_c.defaults()
 	return withHooks(ctx, _c.sqlSave, _c.mutation, _c.hooks)
 }
 
@@ -85,6 +94,14 @@ func (_c *DeviceRequestCreate) Exec(ctx context.Context) error {
 func (_c *DeviceRequestCreate) ExecX(ctx context.Context) {
 	if err := _c.Exec(ctx); err != nil {
 		panic(err)
+	}
+}
+
+// defaults sets the default values of the builder before save.
+func (_c *DeviceRequestCreate) defaults() {
+	if _, ok := _c.mutation.ClientSecret(); !ok {
+		v := devicerequest.DefaultClientSecret
+		_c.mutation.SetClientSecret(v)
 	}
 }
 
@@ -191,6 +208,7 @@ func (_c *DeviceRequestCreateBulk) Save(ctx context.Context) ([]*DeviceRequest, 
 	for i := range _c.builders {
 		func(i int, root context.Context) {
 			builder := _c.builders[i]
+			builder.defaults()
 			var mut Mutator = MutateFunc(func(ctx context.Context, m Mutation) (Value, error) {
 				mutation, ok := m.(*DeviceRequestMutation)
 				if !ok {

@@ -91,8 +91,7 @@ func parseRequest(r *http.Request) (*Request, *oauth2.Error) {
 }
 
 // Responder writes the token endpoint's HTTP response body. tokens.Response is
-// the usual one; a grant that returns an already-serialized body (device_code
-// relays the token stored by the browser callback) returns its own.
+// the usual one; a grant with a different response body returns its own.
 type Responder interface {
 	Write(w http.ResponseWriter) error
 }
@@ -146,6 +145,11 @@ type ScopePolicy struct {
 // resolution and writing the response or error — while each grant carries only
 // its own narrow dependencies. It mounts its own routes (router.Handler).
 type Handler struct {
+	// DeviceCallback is the device flow's redirect URI as stored on its
+	// authorization codes. Those codes are the user's approval of a device
+	// code and are redeemed only by the device's poll, never at the
+	// authorization_code grant.
+	DeviceCallback      string
 	Issuer              *tokens.Issuer
 	Storage             storage.Storage
 	Connectors          *connectors.Cache
@@ -179,9 +183,9 @@ func (h *Handler) Mount(m router.Mux) {
 		&clientCredentials{issuer: h.Issuer, logger: h.Logger},
 		&password{issuer: h.Issuer, logger: h.Logger, connectorID: h.PasswordConnector, storage: h.Storage, sessionsEnabled: h.SessionsEnabled, now: h.Now},
 		&tokenExchange{issuer: h.Issuer, logger: h.Logger, idJAG: newIDJAG(h.IDJAG, h.Issuer, h.Sessions, h.IDJAGMetrics, h.Logger)},
-		&authorizationCode{issuer: h.Issuer, storage: h.Storage, connectors: h.Connectors, now: h.Now, logger: h.Logger},
+		&authorizationCode{issuer: h.Issuer, storage: h.Storage, connectors: h.Connectors, now: h.Now, logger: h.Logger, deviceCallback: h.DeviceCallback},
 		&refresh{storage: h.Storage, issuer: h.Issuer, policy: h.RefreshPolicy, sessions: h.Sessions, sessionsEnabled: h.SessionsEnabled, now: h.Now, logger: h.Logger},
-		&deviceCode{storage: h.Storage, now: h.Now, logger: h.Logger},
+		&deviceCode{issuer: h.Issuer, storage: h.Storage, connectors: h.Connectors, now: h.Now, logger: h.Logger},
 	)
 	m.HandleCORS("/token", h.handleToken)
 }

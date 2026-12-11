@@ -55,6 +55,8 @@ var (
 	DeviceCodeValidator func(string) error
 	// ClientIDValidator is a validator for the "client_id" field. It is called by the builders before save.
 	ClientIDValidator func(string) error
+	// DefaultClientSecret holds the default value on creation for the "client_secret" field.
+	DefaultClientSecret string
 )
 
 // OrderOption defines the ordering options for the DeviceRequest queries.

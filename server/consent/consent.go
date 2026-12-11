@@ -25,6 +25,10 @@ type Handler struct {
 	IssuerURL    oauth2.IssuerURL
 	Sessions     *session.Manager
 	SkipApproval bool
+	// Rejected, when set, is told about an authorization request the user
+	// refused at the approval screen. The device flow uses it to end the
+	// device's polling with access_denied.
+	Rejected func(ctx context.Context, authReq storage.AuthRequest)
 }
 
 // renderError renders a user-facing HTML error page.
@@ -103,6 +107,9 @@ func (h *Handler) handleApproval(w http.ResponseWriter, r *http.Request) {
 		}
 	case http.MethodPost:
 		if r.FormValue("approval") != "approve" {
+			if h.Rejected != nil {
+				h.Rejected(ctx, authReq)
+			}
 			h.renderError(r, w, http.StatusInternalServerError, "Approval rejected.")
 			return
 		}

@@ -4,6 +4,7 @@ package memory
 import (
 	"context"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -649,7 +650,7 @@ func (s *memStorage) CreateDeviceToken(ctx context.Context, t storage.DeviceToke
 		if _, ok := s.deviceTokens[t.DeviceCode]; ok {
 			err = storage.ErrAlreadyExists
 		} else {
-			s.deviceTokens[t.DeviceCode] = t
+			s.deviceTokens[t.DeviceCode] = cloneDeviceToken(t)
 		}
 	})
 	return
@@ -662,8 +663,20 @@ func (s *memStorage) GetDeviceToken(ctx context.Context, deviceCode string) (t s
 			err = storage.ErrNotFound
 			return
 		}
+		t = cloneDeviceToken(t)
 	})
 	return
+}
+
+// cloneDeviceToken copies the binding, so a caller cannot change the stored
+// token through it.
+func cloneDeviceToken(t storage.DeviceToken) storage.DeviceToken {
+	if t.Binding != nil {
+		b := *t.Binding
+		b.Scopes = slices.Clone(b.Scopes)
+		t.Binding = &b
+	}
+	return t
 }
 
 func (s *memStorage) UpdateDeviceToken(ctx context.Context, deviceCode string, updater func(p storage.DeviceToken) (storage.DeviceToken, error)) (err error) {
@@ -673,8 +686,8 @@ func (s *memStorage) UpdateDeviceToken(ctx context.Context, deviceCode string, u
 			err = storage.ErrNotFound
 			return
 		}
-		if r, err = updater(r); err == nil {
-			s.deviceTokens[deviceCode] = r
+		if r, err = updater(cloneDeviceToken(r)); err == nil {
+			s.deviceTokens[deviceCode] = cloneDeviceToken(r)
 		}
 	})
 	return

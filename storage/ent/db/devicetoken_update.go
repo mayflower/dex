@@ -145,6 +145,18 @@ func (_u *DeviceTokenUpdate) SetNillableCodeChallengeMethod(v *string) *DeviceTo
 	return _u
 }
 
+// SetBinding sets the "binding" field.
+func (_u *DeviceTokenUpdate) SetBinding(v []byte) *DeviceTokenUpdate {
+	_u.mutation.SetBinding(v)
+	return _u
+}
+
+// ClearBinding clears the value of the "binding" field.
+func (_u *DeviceTokenUpdate) ClearBinding() *DeviceTokenUpdate {
+	_u.mutation.ClearBinding()
+	return _u
+}
+
 // Mutation returns the DeviceTokenMutation object of the builder.
 func (_u *DeviceTokenUpdate) Mutation() *DeviceTokenMutation {
 	return _u.mutation
@@ -233,6 +245,12 @@ func (_u *DeviceTokenUpdate) sqlSave(ctx context.Context) (_node int, err error)
 	}
 	if value, ok := _u.mutation.CodeChallengeMethod(); ok {
 		_spec.SetField(devicetoken.FieldCodeChallengeMethod, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.Binding(); ok {
+		_spec.SetField(devicetoken.FieldBinding, field.TypeBytes, value)
+	}
+	if _u.mutation.BindingCleared() {
+		_spec.ClearField(devicetoken.FieldBinding, field.TypeBytes)
 	}
 	if _node, err = sqlgraph.UpdateNodes(ctx, _u.driver, _spec); err != nil {
 		if _, ok := err.(*sqlgraph.NotFoundError); ok {
@@ -371,6 +389,18 @@ func (_u *DeviceTokenUpdateOne) SetNillableCodeChallengeMethod(v *string) *Devic
 	return _u
 }
 
+// SetBinding sets the "binding" field.
+func (_u *DeviceTokenUpdateOne) SetBinding(v []byte) *DeviceTokenUpdateOne {
+	_u.mutation.SetBinding(v)
+	return _u
+}
+
+// ClearBinding clears the value of the "binding" field.
+func (_u *DeviceTokenUpdateOne) ClearBinding() *DeviceTokenUpdateOne {
+	_u.mutation.ClearBinding()
+	return _u
+}
+
 // Mutation returns the DeviceTokenMutation object of the builder.
 func (_u *DeviceTokenUpdateOne) Mutation() *DeviceTokenMutation {
 	return _u.mutation
@@ -489,6 +519,12 @@ func (_u *DeviceTokenUpdateOne) sqlSave(ctx context.Context) (_node *DeviceToken
 	}
 	if value, ok := _u.mutation.CodeChallengeMethod(); ok {
 		_spec.SetField(devicetoken.FieldCodeChallengeMethod, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.Binding(); ok {
+		_spec.SetField(devicetoken.FieldBinding, field.TypeBytes, value)
+	}
+	if _u.mutation.BindingCleared() {
+		_spec.ClearField(devicetoken.FieldBinding, field.TypeBytes)
 	}
 	_node = &DeviceToken{config: _u.config}
 	_spec.Assign = _node.assignValues

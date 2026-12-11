@@ -5415,6 +5415,7 @@ type DeviceTokenMutation struct {
 	addpoll_interval      *int
 	code_challenge        *string
 	code_challenge_method *string
+	binding               *[]byte
 	clearedFields         map[string]struct{}
 	done                  bool
 	oldValue              func(context.Context) (*DeviceToken, error)
@@ -5840,6 +5841,55 @@ func (m *DeviceTokenMutation) ResetCodeChallengeMethod() {
 	m.code_challenge_method = nil
 }
 
+// SetBinding sets the "binding" field.
+func (m *DeviceTokenMutation) SetBinding(b []byte) {
+	m.binding = &b
+}
+
+// Binding returns the value of the "binding" field in the mutation.
+func (m *DeviceTokenMutation) Binding() (r []byte, exists bool) {
+	v := m.binding
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldBinding returns the old "binding" field's value of the DeviceToken entity.
+// If the DeviceToken object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *DeviceTokenMutation) OldBinding(ctx context.Context) (v *[]byte, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldBinding is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldBinding requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldBinding: %w", err)
+	}
+	return oldValue.Binding, nil
+}
+
+// ClearBinding clears the value of the "binding" field.
+func (m *DeviceTokenMutation) ClearBinding() {
+	m.binding = nil
+	m.clearedFields[devicetoken.FieldBinding] = struct{}{}
+}
+
+// BindingCleared returns if the "binding" field was cleared in this mutation.
+func (m *DeviceTokenMutation) BindingCleared() bool {
+	_, ok := m.clearedFields[devicetoken.FieldBinding]
+	return ok
+}
+
+// ResetBinding resets all changes to the "binding" field.
+func (m *DeviceTokenMutation) ResetBinding() {
+	m.binding = nil
+	delete(m.clearedFields, devicetoken.FieldBinding)
+}
+
 // Where appends a list predicates to the DeviceTokenMutation builder.
 func (m *DeviceTokenMutation) Where(ps ...predicate.DeviceToken) {
 	m.predicates = append(m.predicates, ps...)
@@ -5874,7 +5924,7 @@ func (m *DeviceTokenMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *DeviceTokenMutation) Fields() []string {
-	fields := make([]string, 0, 8)
+	fields := make([]string, 0, 9)
 	if m.device_code != nil {
 		fields = append(fields, devicetoken.FieldDeviceCode)
 	}
@@ -5898,6 +5948,9 @@ func (m *DeviceTokenMutation) Fields() []string {
 	}
 	if m.code_challenge_method != nil {
 		fields = append(fields, devicetoken.FieldCodeChallengeMethod)
+	}
+	if m.binding != nil {
+		fields = append(fields, devicetoken.FieldBinding)
 	}
 	return fields
 }
@@ -5923,6 +5976,8 @@ func (m *DeviceTokenMutation) Field(name string) (ent.Value, bool) {
 		return m.CodeChallenge()
 	case devicetoken.FieldCodeChallengeMethod:
 		return m.CodeChallengeMethod()
+	case devicetoken.FieldBinding:
+		return m.Binding()
 	}
 	return nil, false
 }
@@ -5948,6 +6003,8 @@ func (m *DeviceTokenMutation) OldField(ctx context.Context, name string) (ent.Va
 		return m.OldCodeChallenge(ctx)
 	case devicetoken.FieldCodeChallengeMethod:
 		return m.OldCodeChallengeMethod(ctx)
+	case devicetoken.FieldBinding:
+		return m.OldBinding(ctx)
 	}
 	return nil, fmt.Errorf("unknown DeviceToken field %s", name)
 }
@@ -6013,6 +6070,13 @@ func (m *DeviceTokenMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetCodeChallengeMethod(v)
 		return nil
+	case devicetoken.FieldBinding:
+		v, ok := value.([]byte)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetBinding(v)
+		return nil
 	}
 	return fmt.Errorf("unknown DeviceToken field %s", name)
 }
@@ -6061,6 +6125,9 @@ func (m *DeviceTokenMutation) ClearedFields() []string {
 	if m.FieldCleared(devicetoken.FieldToken) {
 		fields = append(fields, devicetoken.FieldToken)
 	}
+	if m.FieldCleared(devicetoken.FieldBinding) {
+		fields = append(fields, devicetoken.FieldBinding)
+	}
 	return fields
 }
 
@@ -6077,6 +6144,9 @@ func (m *DeviceTokenMutation) ClearField(name string) error {
 	switch name {
 	case devicetoken.FieldToken:
 		m.ClearToken()
+		return nil
+	case devicetoken.FieldBinding:
+		m.ClearBinding()
 		return nil
 	}
 	return fmt.Errorf("unknown DeviceToken nullable field %s", name)
@@ -6109,6 +6179,9 @@ func (m *DeviceTokenMutation) ResetField(name string) error {
 		return nil
 	case devicetoken.FieldCodeChallengeMethod:
 		m.ResetCodeChallengeMethod()
+		return nil
+	case devicetoken.FieldBinding:
+		m.ResetBinding()
 		return nil
 	}
 	return fmt.Errorf("unknown DeviceToken field %s", name)

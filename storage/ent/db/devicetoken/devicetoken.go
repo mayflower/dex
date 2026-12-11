@@ -27,6 +27,8 @@ const (
 	FieldCodeChallenge = "code_challenge"
 	// FieldCodeChallengeMethod holds the string denoting the code_challenge_method field in the database.
 	FieldCodeChallengeMethod = "code_challenge_method"
+	// FieldBinding holds the string denoting the binding field in the database.
+	FieldBinding = "binding"
 	// Table holds the table name of the devicetoken in the database.
 	Table = "device_tokens"
 )
@@ -42,6 +44,7 @@ var Columns = []string{
 	FieldPollInterval,
 	FieldCodeChallenge,
 	FieldCodeChallengeMethod,
+	FieldBinding,
 }
 
 // ValidColumn reports if the column name is valid (part of the table columns).

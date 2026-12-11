@@ -149,7 +149,7 @@ func TestOptionalRefreshTokenFields(t *testing.T) {
 	}
 }
 
-// A public client starts the device flow without a client secret.
+// Device requests store no client secret; both backends accept one without.
 func TestOptionalDeviceRequestSecret(t *testing.T) {
 	sqlS, entS := openBoth(t)
 	ctx := context.Background()
@@ -165,5 +165,5 @@ func TestOptionalDeviceRequestSecret(t *testing.T) {
 
 	got, err := entS.GetDeviceRequest(ctx, d.UserCode)
 	require.NoError(t, err)
-	require.Empty(t, got.ClientSecret)
+	require.Equal(t, d.ClientID, got.ClientID)
 }
