@@ -26,8 +26,9 @@ type Issuer struct {
 	logger           *slog.Logger
 
 	// TypedAccessTokenClients lists the clients whose access tokens are typed
-	// dex-access+jwt (signer.TypeDexAccessToken). The server fills it with the clients that have an ID-JAG policy,
-	// so every other client keeps untyped access tokens.
+	// dex-access+jwt (signer.TypeDexAccessToken). The server fills it with
+	// the clients that have a legacy ID-JAG policy, so every other client
+	// keeps untyped access tokens.
 	TypedAccessTokenClients map[string]bool
 
 	// Refresh persists and rotates refresh tokens.
@@ -117,6 +118,9 @@ func (i *Issuer) SignAccessToken(ctx context.Context, auth Authorization) (strin
 func (i *Issuer) SignIDToken(ctx context.Context, auth Authorization, accessToken, code string) (string, time.Time, error) {
 	return i.signToken(ctx, auth, accessToken, code, TypeIDToken, auth.DPoPJKT)
 }
+
+// URL returns the issuer identifier.
+func (i *Issuer) URL() string { return i.issuerURL.String() }
 
 // TypeIDToken is the JWT "typ" header of the ID tokens Dex signs.
 const TypeIDToken = "JWT"

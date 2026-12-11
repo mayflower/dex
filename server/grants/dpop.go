@@ -7,6 +7,7 @@ import (
 
 	"github.com/dexidp/dex/server/dpop"
 	"github.com/dexidp/dex/server/oauth2"
+	"github.com/dexidp/dex/server/tokens"
 	"github.com/dexidp/dex/storage"
 )
 
@@ -162,6 +163,14 @@ func dpopError(err error) *oauth2.Error {
 		return &oauth2.Error{Type: oauth2.ServerError, Status: http.StatusInternalServerError}
 	}
 	return &oauth2.Error{Type: derr.Code, Description: derr.Description, Status: http.StatusBadRequest}
+}
+
+// jktOf is the key thumbprint of a confirmation, empty for none.
+func jktOf(c *tokens.Confirmation) string {
+	if c == nil {
+		return ""
+	}
+	return c.JKT
 }
 
 // DPoPMode: client_credentials binds its access tokens to a proof when one is

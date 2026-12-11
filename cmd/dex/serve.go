@@ -223,6 +223,7 @@ func runServe(options serveOptions) error {
 	logger.Info("config storage", "storage_type", c.Storage.Type)
 
 	idJAGPolicies := make(map[string]grants.IDJAGPolicy)
+	var knownAudiences []string
 	if len(c.StaticClients) > 0 {
 		clients := make([]storage.Client, len(c.StaticClients))
 		for i, sc := range c.StaticClients {
@@ -250,7 +251,18 @@ func runServe(options serveOptions) error {
 				}
 				client.Secret = os.Getenv(client.SecretEnv)
 			}
+			if p := idJAGPolicyOf(client); p != nil {
+				for _, t := range p.Targets {
+					knownAudiences = append(knownAudiences, t.Audience)
+				}
+			}
 			if sc.IDJAGPolicy != nil {
+				// The legacy form's scope list applies to every audience:
+				// with several audiences each one may receive the others'
+				// scopes. Kept as before, but flagged.
+				if sc.IDJAGPolicy.sharesScopes() {
+					logger.Warn("idJAGPolicies.allowedScopes applies to every one of several allowedAudiences, so each audience may receive scopes meant for another; use authorization.idJAG.targets, which scope permissions per audience", "client_id", client.ID)
+				}
 				idJAGPolicies[client.ID] = grants.IDJAGPolicy{
 					AllowedAudiences:  sc.IDJAGPolicy.AllowedAudiences,
 					AllowedScopes:     sc.IDJAGPolicy.AllowedScopes,
@@ -449,7 +461,7 @@ func runServe(options serveOptions) error {
 	}
 	logger.Info("config DPoP", "enabled", !c.OAuth2.DPoP.Disabled, "require_nonce", c.OAuth2.DPoP.RequireNonce)
 	if c.OAuth2.TokenExchange.idJAGEnabled() {
-		serverConfig.IDJAG = &grants.IDJAGConfig{Policies: idJAGPolicies}
+		serverConfig.IDJAG = &grants.IDJAGConfig{Policies: idJAGPolicies, KnownAudiences: knownAudiences}
 		if c.Expiry.IDJAGTokens != "" {
 			idJAGTokens, err := time.ParseDuration(c.Expiry.IDJAGTokens)
 			if err != nil {

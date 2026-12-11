@@ -27,9 +27,31 @@ type IDJAGClaims struct {
 	IssuedAt int64  `json:"iat"`
 
 	Resource string `json:"resource,omitempty"`
-	Scope    string `json:"scope,omitempty"`
-	Email    string `json:"email,omitempty"`
-	AuthTime int64  `json:"auth_time,omitempty"`
+	// Resources, when more than one, replace Resource: the claim is then a
+	// JSON array (draft-06 §3.1).
+	Resources []string `json:"-"`
+	Scope     string   `json:"scope,omitempty"`
+	AudTenant string   `json:"aud_tenant,omitempty"`
+	Email     string   `json:"email,omitempty"`
+	AuthTime  int64    `json:"auth_time,omitempty"`
+
+	// Identity claims a target receives only when its policy lists them.
+	Name              string   `json:"name,omitempty"`
+	PreferredUsername string   `json:"preferred_username,omitempty"`
+	Groups            []string `json:"groups,omitempty"`
+}
+
+// MarshalJSON encodes the resource claim as a string for one resource and as
+// an array of unique strings for several (draft-06 §3.1).
+func (c IDJAGClaims) MarshalJSON() ([]byte, error) {
+	type plain IDJAGClaims
+	if len(c.Resources) < 2 {
+		return json.Marshal(plain(c))
+	}
+	return json.Marshal(struct {
+		plain
+		Resource []string `json:"resource"`
+	}{plain(c), c.Resources})
 }
 
 // SignIDJAG fills in iss, jti, iat and exp and signs the claims as an ID-JAG.

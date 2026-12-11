@@ -39,6 +39,33 @@ message Client {
 message ClientAuthorization {
   // Permission to call the token introspection endpoint (RFC 7662).
   IntrospectionPolicy introspection = 1;
+  // Permission to obtain ID-JAGs for other authorization servers.
+  IDJAGPolicy id_jag = 2;
+}
+
+// IDJAGPolicy permits a client to obtain Identity Assertion JWT
+// Authorization Grants for the listed target authorization servers.
+message IDJAGPolicy {
+  repeated IDJAGTarget targets = 1;
+  // Also accept the client's own Dex refresh tokens as subject tokens.
+  bool refresh_token_subjects = 2;
+}
+
+// IDJAGTarget is one Resource Authorization Server and what the client may
+// obtain for it.
+message IDJAGTarget {
+  // The target's issuer identifier.
+  string audience = 1;
+  // The client's identifier at the target, when it differs.
+  string client_id = 2;
+  // The client's tenant at a multi-tenant target (aud_tenant).
+  string audience_tenant = 3;
+  // The target's resources the client may name.
+  repeated string resources = 4;
+  // The scopes the client may obtain at the target.
+  repeated string scopes = 5;
+  // Additional identity claims: name, preferred_username, groups.
+  repeated string claims = 6;
 }
 
 // IntrospectionPolicy is a client's permission at the introspection endpoint.

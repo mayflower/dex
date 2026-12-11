@@ -13,6 +13,9 @@ type ClientAuthorization struct {
 	// Introspection permits the client to call the token introspection endpoint
 	// (RFC 7662) and governs which tokens it may see there.
 	Introspection *IntrospectionPolicy `json:"introspection,omitempty"`
+	// IDJAG permits the client to obtain ID-JAGs for other authorization
+	// servers through token exchange.
+	IDJAG *IDJAGPolicy `json:"idJAG,omitempty"`
 }
 
 // IntrospectionPolicy is a client's permission at the introspection endpoint.
@@ -68,7 +71,7 @@ func (a *ClientAuthorization) Validate() error {
 			return errors.New("authorization.introspection: token visibility is configured but enabled is false")
 		}
 	}
-	return nil
+	return a.IDJAG.Validate()
 }
 
 // CanCallIntrospection reports whether the client may call the introspection

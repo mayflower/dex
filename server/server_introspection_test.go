@@ -367,7 +367,7 @@ func TestHandleIntrospectRefreshTokenWithoutAbsoluteLifetime(t *testing.T) {
 }
 
 // TestHandleIntrospectTypedAccessToken checks that introspection and userinfo
-// accept the typed access token of a client with an ID-JAG policy: the
+// accept the typed access token of a client with a legacy ID-JAG policy: the
 // dex-access+jwt tokens issued now and the at+jwt ones earlier versions
 // issued.
 func TestHandleIntrospectTypedAccessToken(t *testing.T) {

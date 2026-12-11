@@ -89,7 +89,10 @@ func (g *tokenExchange) ResourceMode(req *Request) ResourceMode {
 // client's allowed connectors and the connector's grant types apply to it as
 // to every other exchange.
 func (g *tokenExchange) ConnectorID(ctx context.Context, req *Request, client storage.Client) (string, *oauth2.Error) {
-	if g.isIDJAG(req) || req.Target == nil {
+	if g.isIDJAG(req) {
+		return g.idJAG.connectorID(ctx, req, client), nil
+	}
+	if req.Target == nil {
 		return req.ConnectorID, nil
 	}
 	// Refused before any subject token is looked at, so the endpoint is no
@@ -114,7 +117,7 @@ func (g *tokenExchange) ConnectorID(ctx context.Context, req *Request, client st
 
 func (g *tokenExchange) Authorize(ctx context.Context, req *Request, client storage.Client, conn connectors.Connector) (Responder, error) {
 	if g.isIDJAG(req) {
-		return g.idJAG.Authorize(ctx, req, client)
+		return g.idJAG.Authorize(ctx, req, client, conn)
 	}
 	if req.Target != nil {
 		return g.exchangeResource(ctx, req, client, conn)

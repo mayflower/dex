@@ -14,6 +14,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/dexidp/dex/api/v2"
 	"github.com/dexidp/dex/server/internal"
@@ -2012,4 +2013,58 @@ func TestClientAuthenticationAPI(t *testing.T) {
 	resp, err = client.CreateClient(ctx, &api.CreateClientReq{Client: &api.Client{Id: "web"}})
 	require.NoError(t, err)
 	require.NotEmpty(t, resp.Client.Secret)
+}
+
+// TestClientIDJAGPolicyAPI checks that a client's ID-JAG policy round-trips
+// through gRPC and that invalid policies are refused.
+func TestClientIDJAGPolicyAPI(t *testing.T) {
+	logger := newLogger(t)
+	s := memory.New(logger)
+	client := newAPI(t, s, logger)
+	defer client.Close()
+	ctx := t.Context()
+
+	target := &api.IDJAGTarget{
+		Audience: "https://chat.example/", ClientId: "chat-agent", AudienceTenant: "acme",
+		Resources: []string{"https://chat.example/api"}, Scopes: []string{"chat.read"}, Claims: []string{"name"},
+	}
+	policy := &api.ClientAuthorization{IdJag: &api.IDJAGPolicy{RefreshTokenSubjects: true, Targets: []*api.IDJAGTarget{target}}}
+	_, err := client.CreateClient(ctx, &api.CreateClientReq{Client: &api.Client{Id: "agent", Secret: "s", Authorization: policy}})
+	require.NoError(t, err)
+
+	stored, err := s.GetClient(ctx, "agent")
+	require.NoError(t, err)
+	require.Equal(t, &storage.IDJAGPolicy{RefreshTokenSubjects: true, Targets: []storage.IDJAGTarget{{
+		Audience: "https://chat.example/", ClientID: "chat-agent", AudienceTenant: "acme",
+		Resources: []string{"https://chat.example/api"}, Scopes: []string{"chat.read"}, Claims: []string{"name"},
+	}}}, stored.Authorization.IDJAG)
+
+	got, err := client.GetClient(ctx, &api.GetClientReq{Id: "agent"})
+	require.NoError(t, err)
+	require.True(t, proto.Equal(target, got.Client.Authorization.IdJag.Targets[0]), "the target round-trips")
+	require.True(t, got.Client.Authorization.IdJag.RefreshTokenSubjects)
+
+	for name, bad := range map[string]*api.IDJAGPolicy{
+		"no targets":             {},
+		"nil target":             {Targets: []*api.IDJAGTarget{nil}},
+		"wildcard audience":      {Targets: []*api.IDJAGTarget{{Audience: "*", Scopes: []string{"a"}}}},
+		"authorizes nothing":     {Targets: []*api.IDJAGTarget{{Audience: "https://chat.example/"}}},
+		"duplicate audience":     {Targets: []*api.IDJAGTarget{target, target}},
+		"relative resource":      {Targets: []*api.IDJAGTarget{{Audience: "https://chat.example/", Resources: []string{"/api"}}}},
+		"unsupported claim":      {Targets: []*api.IDJAGTarget{{Audience: "https://chat.example/", Scopes: []string{"a"}, Claims: []string{"email_verified"}}}},
+		"invalid scope":          {Targets: []*api.IDJAGTarget{{Audience: "https://chat.example/", Scopes: []string{"a b"}}}},
+		"wildcard client ID":     {Targets: []*api.IDJAGTarget{{Audience: "https://chat.example/", Scopes: []string{"a"}, ClientId: "*"}}},
+		"duplicate scope":        {Targets: []*api.IDJAGTarget{{Audience: "https://chat.example/", Scopes: []string{"a", "a"}}}},
+		"duplicate claim":        {Targets: []*api.IDJAGTarget{{Audience: "https://chat.example/", Scopes: []string{"a"}, Claims: []string{"name", "name"}}}},
+		"resource with fragment": {Targets: []*api.IDJAGTarget{{Audience: "https://chat.example/", Resources: []string{"https://chat.example/api#x"}}}},
+	} {
+		_, err := client.UpdateClient(ctx, &api.UpdateClientReq{Id: "agent", Authorization: &api.ClientAuthorization{IdJag: bad}})
+		require.Equal(t, codes.InvalidArgument, status.Code(err), name)
+	}
+	stored, err = s.GetClient(ctx, "agent")
+	require.NoError(t, err)
+	require.Equal(t, "chat-agent", stored.Authorization.IDJAG.Targets[0].ClientID, "unchanged by refused updates")
+
+	_, err = client.CreateClient(ctx, &api.CreateClientReq{Client: &api.Client{Id: "pub", Public: true, Authorization: policy}})
+	require.Equal(t, codes.InvalidArgument, status.Code(err), "public client")
 }

@@ -136,6 +136,12 @@ func ValidJWKSURI(u string) bool {
 // mistake fails at configuration time instead of locking a client out or
 // admitting an unintended method.
 func (c Client) ValidateAuthentication() error {
+	// An ID-JAG asserts the user's identity to another authorization server
+	// on the client's word; draft-ietf-oauth-identity-assertion-authz-grant
+	// requires the client to authenticate.
+	if c.Public && c.Authorization != nil && c.Authorization.IDJAG != nil {
+		return errors.New("authorization.idJAG: a public client cannot obtain ID-JAGs; client authentication is required")
+	}
 	a := c.Authentication
 	if a == nil {
 		return nil

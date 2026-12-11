@@ -123,11 +123,11 @@ func newServer(ctx context.Context, c Config) (*Server, error) {
 	}
 	s.issuer = tokens.NewIssuer(s.storage, c.Signer, s.issuerURL.URL, rc.idTokensValidFor, rc.now, s.logger)
 	if c.IDJAG != nil {
-		// The ID-JAG exchange accepts only tokens typed as ID tokens. The
-		// access tokens of clients with an ID-JAG policy are typed as well
-		// (dex-access+jwt), so they are also refused where Dex verifies an
-		// ID token without requiring its type, such as id_token_hint. Other
-		// clients keep the untyped format.
+		// Clients with a legacy ID-JAG policy keep typed access tokens
+		// (dex-access+jwt), which are refused wherever an ID token is
+		// required. The ID-JAG exchange itself accepts only tokens typed as
+		// ID tokens, so clients with a stored policy, like every other
+		// client, keep the untyped format.
 		s.issuer.TypedAccessTokenClients = make(map[string]bool, len(c.IDJAG.Policies))
 		for clientID := range c.IDJAG.Policies {
 			s.issuer.TypedAccessTokenClients[clientID] = true

@@ -352,6 +352,43 @@ staticClients:
 	}, c.StaticClients)
 }
 
+func TestUnmarshalConfigIDJAGTargets(t *testing.T) {
+	rawConfig := []byte(`
+issuer: http://127.0.0.1:5556/dex
+storage:
+  type: memory
+web:
+  http: 127.0.0.1:5556
+oauth2:
+  tokenExchange:
+    tokenTypes: [urn:ietf:params:oauth:token-type:id-jag]
+staticClients:
+- id: agent
+  secret: agent-secret
+  name: Agent
+  authorization:
+    idJAG:
+      refreshTokenSubjects: true
+      targets:
+      - audience: https://chat.example/
+        clientID: chat-agent
+        audienceTenant: acme
+        resources: [https://chat.example/api]
+        scopes: [chat.read]
+        claims: [groups]
+`)
+	var c Config
+	require.NoError(t, yaml.Unmarshal(rawConfig, &c))
+	require.NoError(t, c.Validate())
+	require.Equal(t, &storage.IDJAGPolicy{
+		RefreshTokenSubjects: true,
+		Targets: []storage.IDJAGTarget{{
+			Audience: "https://chat.example/", ClientID: "chat-agent", AudienceTenant: "acme",
+			Resources: []string{"https://chat.example/api"}, Scopes: []string{"chat.read"}, Claims: []string{"groups"},
+		}},
+	}, c.StaticClients[0].Authorization.IDJAG)
+}
+
 func TestInvalidIDJAGConfiguration(t *testing.T) {
 	base := func() Config {
 		return Config{
@@ -397,6 +434,57 @@ func TestInvalidIDJAGConfiguration(t *testing.T) {
 		err := c.Validate()
 		require.Error(t, err)
 		require.Contains(t, err.Error(), `"https://other.example/" needs a client ID and must be in allowedAudiences`)
+	})
+
+	t.Run("legacy policy granting scopes to several audiences", func(t *testing.T) {
+		// Accepted as before; serve logs a warning.
+		c := base()
+		c.OAuth2.TokenExchange.TokenTypes = []string{oauth2.TokenTypeIDJAG}
+		c.StaticClients = []staticClient{{
+			Client: storage.Client{ID: "wiki-app", Secret: "s"},
+			IDJAGPolicy: &IDJAGPolicy{
+				AllowedAudiences: []string{"https://chat.example/", "https://calendar.example/"},
+				AllowedScopes:    []string{"chat.read"},
+			},
+		}}
+		require.NoError(t, c.Validate())
+		require.True(t, c.StaticClients[0].IDJAGPolicy.sharesScopes())
+	})
+
+	target := &storage.ClientAuthorization{IDJAG: &storage.IDJAGPolicy{Targets: []storage.IDJAGTarget{{Audience: "https://chat.example/", Scopes: []string{"chat.read"}}}}}
+
+	t.Run("target policy without ID-JAG enabled", func(t *testing.T) {
+		c := base()
+		c.StaticClients = []staticClient{{Client: storage.Client{ID: "agent", Secret: "s", Authorization: target}}}
+		err := c.Validate()
+		require.Error(t, err)
+		require.Contains(t, err.Error(), `client "agent" has authorization.idJAG`)
+	})
+
+	t.Run("target policy on a public client", func(t *testing.T) {
+		c := base()
+		c.OAuth2.TokenExchange.TokenTypes = []string{oauth2.TokenTypeIDJAG}
+		c.StaticClients = []staticClient{{Client: storage.Client{ID: "cli", Public: true, Authorization: target}}}
+		require.ErrorContains(t, c.Validate(), "public")
+	})
+
+	t.Run("target and legacy policy", func(t *testing.T) {
+		c := base()
+		c.OAuth2.TokenExchange.TokenTypes = []string{oauth2.TokenTypeIDJAG}
+		c.StaticClients = []staticClient{{
+			Client:      storage.Client{ID: "agent", Secret: "s", Authorization: target},
+			IDJAGPolicy: &IDJAGPolicy{AllowedAudiences: []string{"https://chat.example/"}},
+		}}
+		require.ErrorContains(t, c.Validate(), "both authorization.idJAG and the legacy idJAGPolicies")
+	})
+
+	t.Run("target authorizing nothing", func(t *testing.T) {
+		c := base()
+		c.OAuth2.TokenExchange.TokenTypes = []string{oauth2.TokenTypeIDJAG}
+		c.StaticClients = []staticClient{{Client: storage.Client{ID: "agent", Secret: "s", Authorization: &storage.ClientAuthorization{
+			IDJAG: &storage.IDJAGPolicy{Targets: []storage.IDJAGTarget{{Audience: "https://chat.example/"}}},
+		}}}}
+		require.ErrorContains(t, c.Validate(), "neither resources nor scopes")
 	})
 
 	t.Run("unknown token type", func(t *testing.T) {

@@ -182,6 +182,16 @@ func (c Config) Validate() error {
 				}
 			}
 		}
+		if p := idJAGPolicyOf(client.Client); p != nil {
+			switch {
+			case !c.OAuth2.TokenExchange.idJAGEnabled():
+				return fmt.Errorf("staticClients: client %q has authorization.idJAG but %s is not listed in oauth2.tokenExchange.tokenTypes", client.ID, oauth2.TokenTypeIDJAG)
+			case client.Public:
+				return fmt.Errorf("staticClients: client %q is public and cannot have authorization.idJAG", client.ID)
+			case client.IDJAGPolicy != nil:
+				return fmt.Errorf("staticClients: client %q has both authorization.idJAG and the legacy idJAGPolicies; use one", client.ID)
+			}
+		}
 	}
 
 	if _, err := c.storageResources(); err != nil {
@@ -257,6 +267,14 @@ type staticResource struct {
 	Grants              []storage.ResourceGrant `json:"grants"`
 }
 
+// idJAGPolicyOf returns the client's stored ID-JAG policy, if any.
+func idJAGPolicyOf(c storage.Client) *storage.IDJAGPolicy {
+	if c.Authorization == nil {
+		return nil
+	}
+	return c.Authorization.IDJAG
+}
+
 // storageResources converts and validates the configured resources.
 func (c Config) storageResources() ([]storage.Resource, error) {
 	resources := make([]storage.Resource, 0, len(c.Resources))
@@ -298,6 +316,12 @@ type IDJAGPolicy struct {
 	AllowedAudiences  []string          `json:"allowedAudiences"`
 	AllowedScopes     []string          `json:"allowedScopes"`
 	AudienceClientIDs map[string]string `json:"audienceClientIDs,omitempty"`
+}
+
+// sharesScopes reports whether the policy's scope list applies to several
+// audiences, so each audience may receive scopes meant for another.
+func (p IDJAGPolicy) sharesScopes() bool {
+	return len(p.AllowedAudiences) > 1 && len(p.AllowedScopes) > 0
 }
 
 type password storage.Password
