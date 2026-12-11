@@ -77,7 +77,9 @@ func TestIssuerIssue(t *testing.T) {
 }
 
 // TestIssuerTokenTypes checks that only a client in TypedAccessTokenClients
-// gets access tokens typed at+jwt, and that ID tokens never carry a typ.
+// gets typed access tokens, typed dex-access+jwt rather than at+jwt (they are
+// no RFC 9068 tokens), and that ID tokens are always typed "JWT", which access
+// tokens never are.
 func TestIssuerTokenTypes(t *testing.T) {
 	headerType := func(token string) (any, bool) {
 		jws, err := jose.ParseSigned(token, []jose.SignatureAlgorithm{jose.RS256})
@@ -92,18 +94,19 @@ func TestIssuerTokenTypes(t *testing.T) {
 	require.NoError(t, err)
 	_, ok := headerType(ts.AccessToken)
 	require.False(t, ok, "access token has a typ without TypedAccessTokenClients")
-	_, ok = headerType(ts.IDToken)
-	require.False(t, ok, "ID token has a typ")
+	typ, ok := headerType(ts.IDToken)
+	require.True(t, ok, "ID token has no typ")
+	require.Equal(t, "JWT", typ)
 
 	iss.TypedAccessTokenClients = map[string]bool{"client-1": true}
 
 	ts, err = iss.Issue(t.Context(), testAuthorization(), "", false)
 	require.NoError(t, err)
-	typ, ok := headerType(ts.AccessToken)
+	typ, ok = headerType(ts.AccessToken)
 	require.True(t, ok, "selected client's access token has no typ")
-	require.Equal(t, "at+jwt", typ)
-	_, ok = headerType(ts.IDToken)
-	require.False(t, ok, "selected client's ID token has a typ")
+	require.Equal(t, "dex-access+jwt", typ)
+	typ, _ = headerType(ts.IDToken)
+	require.Equal(t, "JWT", typ, "selected client's ID token")
 
 	other := testAuthorization()
 	other.Client = storage.Client{ID: "client-2"}

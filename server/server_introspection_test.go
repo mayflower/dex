@@ -11,11 +11,13 @@ import (
 	"testing"
 	"time"
 
+	jose "github.com/go-jose/go-jose/v4"
 	"github.com/stretchr/testify/require"
 
 	"github.com/dexidp/dex/server/grants"
 	"github.com/dexidp/dex/server/internal"
 	"github.com/dexidp/dex/server/introspection"
+	"github.com/dexidp/dex/server/signer"
 	"github.com/dexidp/dex/server/tokens"
 	"github.com/dexidp/dex/storage"
 )
@@ -335,10 +337,14 @@ func TestHandleIntrospectRefreshTokenWithoutAbsoluteLifetime(t *testing.T) {
 }
 
 // TestHandleIntrospectTypedAccessToken checks that introspection and userinfo
-// accept the at+jwt access token of a client with an ID-JAG policy.
+// accept the typed access token of a client with an ID-JAG policy: the
+// dex-access+jwt tokens issued now and the at+jwt ones earlier versions
+// issued.
 func TestHandleIntrospectTypedAccessToken(t *testing.T) {
+	var sig signer.Signer
 	httpServer, s := newTestServer(t, func(c *Config) {
 		c.IDJAG = &grants.IDJAGConfig{Policies: map[string]grants.IDJAGPolicy{"test": {}}}
+		sig = c.Signer
 	})
 	defer httpServer.Close()
 
@@ -355,33 +361,42 @@ func TestHandleIntrospectTypedAccessToken(t *testing.T) {
 		ConnectorID: "test",
 	})
 	require.NoError(t, err)
-	require.Equal(t, "at+jwt", tokenTyp(t, accessToken))
+	require.Equal(t, "dex-access+jwt", tokenTyp(t, accessToken))
 
-	userinfoURL, err := url.Parse(s.issuerURL.String())
+	jws, err := jose.ParseSigned(accessToken, []jose.SignatureAlgorithm{jose.RS256})
 	require.NoError(t, err)
-	userinfoURL.Path = path.Join(userinfoURL.Path, "userinfo")
-	userinfoReq, _ := http.NewRequest("GET", userinfoURL.String(), nil)
-	userinfoReq.Header.Set("Authorization", "Bearer "+accessToken)
-	userinfoRR := httptest.NewRecorder()
-	s.ServeHTTP(userinfoRR, userinfoReq)
-	require.Equal(t, http.StatusOK, userinfoRR.Code, "userinfo: %s", userinfoRR.Body.String())
-
-	data := url.Values{}
-	data.Set("token", accessToken)
-
-	u, err := url.Parse(s.issuerURL.String())
+	earlier, err := sig.SignWithType(t.Context(), jws.UnsafePayloadWithoutVerification(), "at+jwt")
 	require.NoError(t, err)
-	u.Path = path.Join(u.Path, "token", "introspect")
 
-	req, _ := http.NewRequest("POST", u.String(), bytes.NewBufferString(data.Encode()))
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	for name, token := range map[string]string{"dex-access+jwt": accessToken, "at+jwt from an earlier version": earlier} {
+		t.Run(name, func(t *testing.T) {
+			userinfoURL, err := url.Parse(s.issuerURL.String())
+			require.NoError(t, err)
+			userinfoURL.Path = path.Join(userinfoURL.Path, "userinfo")
+			userinfoReq, _ := http.NewRequest("GET", userinfoURL.String(), nil)
+			userinfoReq.Header.Set("Authorization", "Bearer "+token)
+			userinfoRR := httptest.NewRecorder()
+			s.ServeHTTP(userinfoRR, userinfoReq)
+			require.Equal(t, http.StatusOK, userinfoRR.Code, "userinfo: %s", userinfoRR.Body.String())
 
-	rr := httptest.NewRecorder()
-	s.ServeHTTP(rr, req)
+			data := url.Values{}
+			data.Set("token", token)
 
-	require.Equal(t, http.StatusOK, rr.Code)
-	var resp map[string]any
-	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
-	require.Equal(t, true, resp["active"], "body: %s", rr.Body.String())
-	require.Equal(t, "access_token", resp["token_use"])
+			u, err := url.Parse(s.issuerURL.String())
+			require.NoError(t, err)
+			u.Path = path.Join(u.Path, "token", "introspect")
+
+			req, _ := http.NewRequest("POST", u.String(), bytes.NewBufferString(data.Encode()))
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+
+			rr := httptest.NewRecorder()
+			s.ServeHTTP(rr, req)
+
+			require.Equal(t, http.StatusOK, rr.Code)
+			var resp map[string]any
+			require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
+			require.Equal(t, true, resp["active"], "body: %s", rr.Body.String())
+			require.Equal(t, "access_token", resp["token_use"])
+		})
+	}
 }
