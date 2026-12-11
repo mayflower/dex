@@ -25,6 +25,7 @@ import (
 	"github.com/dexidp/dex/storage/ent/db/offlinesession"
 	"github.com/dexidp/dex/storage/ent/db/password"
 	"github.com/dexidp/dex/storage/ent/db/refreshtoken"
+	"github.com/dexidp/dex/storage/ent/db/replayentry"
 	"github.com/dexidp/dex/storage/ent/db/useridentity"
 )
 
@@ -55,6 +56,8 @@ type Client struct {
 	Password *PasswordClient
 	// RefreshToken is the client for interacting with the RefreshToken builders.
 	RefreshToken *RefreshTokenClient
+	// ReplayEntry is the client for interacting with the ReplayEntry builders.
+	ReplayEntry *ReplayEntryClient
 	// UserIdentity is the client for interacting with the UserIdentity builders.
 	UserIdentity *UserIdentityClient
 }
@@ -79,6 +82,7 @@ func (c *Client) init() {
 	c.OfflineSession = NewOfflineSessionClient(c.config)
 	c.Password = NewPasswordClient(c.config)
 	c.RefreshToken = NewRefreshTokenClient(c.config)
+	c.ReplayEntry = NewReplayEntryClient(c.config)
 	c.UserIdentity = NewUserIdentityClient(c.config)
 }
 
@@ -183,6 +187,7 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 		OfflineSession: NewOfflineSessionClient(cfg),
 		Password:       NewPasswordClient(cfg),
 		RefreshToken:   NewRefreshTokenClient(cfg),
+		ReplayEntry:    NewReplayEntryClient(cfg),
 		UserIdentity:   NewUserIdentityClient(cfg),
 	}, nil
 }
@@ -214,6 +219,7 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 		OfflineSession: NewOfflineSessionClient(cfg),
 		Password:       NewPasswordClient(cfg),
 		RefreshToken:   NewRefreshTokenClient(cfg),
+		ReplayEntry:    NewReplayEntryClient(cfg),
 		UserIdentity:   NewUserIdentityClient(cfg),
 	}, nil
 }
@@ -246,7 +252,7 @@ func (c *Client) Use(hooks ...Hook) {
 	for _, n := range []interface{ Use(...Hook) }{
 		c.AuthCode, c.AuthRequest, c.AuthSession, c.Connector, c.DeviceRequest,
 		c.DeviceToken, c.Keys, c.OAuth2Client, c.OfflineSession, c.Password,
-		c.RefreshToken, c.UserIdentity,
+		c.RefreshToken, c.ReplayEntry, c.UserIdentity,
 	} {
 		n.Use(hooks...)
 	}
@@ -258,7 +264,7 @@ func (c *Client) Intercept(interceptors ...Interceptor) {
 	for _, n := range []interface{ Intercept(...Interceptor) }{
 		c.AuthCode, c.AuthRequest, c.AuthSession, c.Connector, c.DeviceRequest,
 		c.DeviceToken, c.Keys, c.OAuth2Client, c.OfflineSession, c.Password,
-		c.RefreshToken, c.UserIdentity,
+		c.RefreshToken, c.ReplayEntry, c.UserIdentity,
 	} {
 		n.Intercept(interceptors...)
 	}
@@ -289,6 +295,8 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.Password.mutate(ctx, m)
 	case *RefreshTokenMutation:
 		return c.RefreshToken.mutate(ctx, m)
+	case *ReplayEntryMutation:
+		return c.ReplayEntry.mutate(ctx, m)
 	case *UserIdentityMutation:
 		return c.UserIdentity.mutate(ctx, m)
 	default:
@@ -1759,6 +1767,139 @@ func (c *RefreshTokenClient) mutate(ctx context.Context, m *RefreshTokenMutation
 	}
 }
 
+// ReplayEntryClient is a client for the ReplayEntry schema.
+type ReplayEntryClient struct {
+	config
+}
+
+// NewReplayEntryClient returns a client for the ReplayEntry from the given config.
+func NewReplayEntryClient(c config) *ReplayEntryClient {
+	return &ReplayEntryClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `replayentry.Hooks(f(g(h())))`.
+func (c *ReplayEntryClient) Use(hooks ...Hook) {
+	c.hooks.ReplayEntry = append(c.hooks.ReplayEntry, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `replayentry.Intercept(f(g(h())))`.
+func (c *ReplayEntryClient) Intercept(interceptors ...Interceptor) {
+	c.inters.ReplayEntry = append(c.inters.ReplayEntry, interceptors...)
+}
+
+// Create returns a builder for creating a ReplayEntry entity.
+func (c *ReplayEntryClient) Create() *ReplayEntryCreate {
+	mutation := newReplayEntryMutation(c.config, OpCreate)
+	return &ReplayEntryCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of ReplayEntry entities.
+func (c *ReplayEntryClient) CreateBulk(builders ...*ReplayEntryCreate) *ReplayEntryCreateBulk {
+	return &ReplayEntryCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *ReplayEntryClient) MapCreateBulk(slice any, setFunc func(*ReplayEntryCreate, int)) *ReplayEntryCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &ReplayEntryCreateBulk{err: fmt.Errorf("calling to ReplayEntryClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*ReplayEntryCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &ReplayEntryCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for ReplayEntry.
+func (c *ReplayEntryClient) Update() *ReplayEntryUpdate {
+	mutation := newReplayEntryMutation(c.config, OpUpdate)
+	return &ReplayEntryUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *ReplayEntryClient) UpdateOne(_m *ReplayEntry) *ReplayEntryUpdateOne {
+	mutation := newReplayEntryMutation(c.config, OpUpdateOne, withReplayEntry(_m))
+	return &ReplayEntryUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *ReplayEntryClient) UpdateOneID(id string) *ReplayEntryUpdateOne {
+	mutation := newReplayEntryMutation(c.config, OpUpdateOne, withReplayEntryID(id))
+	return &ReplayEntryUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for ReplayEntry.
+func (c *ReplayEntryClient) Delete() *ReplayEntryDelete {
+	mutation := newReplayEntryMutation(c.config, OpDelete)
+	return &ReplayEntryDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *ReplayEntryClient) DeleteOne(_m *ReplayEntry) *ReplayEntryDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *ReplayEntryClient) DeleteOneID(id string) *ReplayEntryDeleteOne {
+	builder := c.Delete().Where(replayentry.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &ReplayEntryDeleteOne{builder}
+}
+
+// Query returns a query builder for ReplayEntry.
+func (c *ReplayEntryClient) Query() *ReplayEntryQuery {
+	return &ReplayEntryQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeReplayEntry},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a ReplayEntry entity by its id.
+func (c *ReplayEntryClient) Get(ctx context.Context, id string) (*ReplayEntry, error) {
+	return c.Query().Where(replayentry.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *ReplayEntryClient) GetX(ctx context.Context, id string) *ReplayEntry {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// Hooks returns the client hooks.
+func (c *ReplayEntryClient) Hooks() []Hook {
+	return c.hooks.ReplayEntry
+}
+
+// Interceptors returns the client interceptors.
+func (c *ReplayEntryClient) Interceptors() []Interceptor {
+	return c.inters.ReplayEntry
+}
+
+func (c *ReplayEntryClient) mutate(ctx context.Context, m *ReplayEntryMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&ReplayEntryCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&ReplayEntryUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&ReplayEntryUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&ReplayEntryDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("db: unknown ReplayEntry mutation op: %q", m.Op())
+	}
+}
+
 // UserIdentityClient is a client for the UserIdentity schema.
 type UserIdentityClient struct {
 	config
@@ -1896,11 +2037,12 @@ func (c *UserIdentityClient) mutate(ctx context.Context, m *UserIdentityMutation
 type (
 	hooks struct {
 		AuthCode, AuthRequest, AuthSession, Connector, DeviceRequest, DeviceToken, Keys,
-		OAuth2Client, OfflineSession, Password, RefreshToken, UserIdentity []ent.Hook
+		OAuth2Client, OfflineSession, Password, RefreshToken, ReplayEntry,
+		UserIdentity []ent.Hook
 	}
 	inters struct {
 		AuthCode, AuthRequest, AuthSession, Connector, DeviceRequest, DeviceToken, Keys,
-		OAuth2Client, OfflineSession, Password, RefreshToken,
+		OAuth2Client, OfflineSession, Password, RefreshToken, ReplayEntry,
 		UserIdentity []ent.Interceptor
 	}
 )

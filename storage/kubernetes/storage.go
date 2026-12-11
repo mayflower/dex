@@ -27,6 +27,7 @@ const (
 	kindDeviceToken     = "DeviceToken"
 	kindUserIdentity    = "UserIdentity"
 	kindAuthSession     = "AuthSession"
+	kindReplayEntry     = "ReplayEntry"
 )
 
 const (
@@ -42,6 +43,7 @@ const (
 	resourceDeviceToken     = "devicetokens"
 	resourceUserIdentity    = "useridentities"
 	resourceAuthSession     = "authsessions"
+	resourceReplayEntry     = "replayentries"
 )
 
 const (
@@ -728,10 +730,35 @@ func (cli *client) GarbageCollect(ctx context.Context, now time.Time) (result st
 		}
 	}
 
+	// Replay entries are written for every replay-protected request, so they
+	// are listed in pages of gcResultLimit, following the API server's
+	// continue tokens: a backlog larger than one page is collected in one run
+	// instead of growing whenever entries expire faster than a page per run.
+	if err := listAllPages(cli, resourceReplayEntry, func(l *ReplayEntryList) string { return l.Continue }, func(l *ReplayEntryList) {
+		for _, e := range l.ReplayEntries {
+			if now.After(e.Expiry) {
+				if err := cli.delete(resourceReplayEntry, e.ObjectMeta.Name); err != nil && !errors.Is(err, storage.ErrNotFound) {
+					cli.logger.Error("failed to delete replay entry", "err", err)
+					delErr = fmt.Errorf("failed to delete replay entry: %v", err)
+				} else {
+					result.ReplayEntries++
+				}
+			}
+		}
+	}); err != nil {
+		return result, errors.Join(fmt.Errorf("failed to list replay entries: %v", err), delErr)
+	}
+
 	if delErr != nil {
 		return result, delErr
 	}
 	return result, delErr
+}
+
+// CreateReplayEntry relies on the API server rejecting a second object with
+// the same name (409 Conflict), so exactly one concurrent creator succeeds.
+func (cli *client) CreateReplayEntry(ctx context.Context, e storage.ReplayEntry) error {
+	return cli.post(resourceReplayEntry, cli.fromStorageReplayEntry(e))
 }
 
 func (cli *client) CreateDeviceRequest(ctx context.Context, d storage.DeviceRequest) error {

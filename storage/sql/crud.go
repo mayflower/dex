@@ -129,7 +129,28 @@ func (c *conn) GarbageCollect(ctc context.Context, now time.Time) (storage.GCRes
 		result.AuthSessions = n
 	}
 
+	r, err = c.Exec(`delete from replay_entry where expiry < $1`, now)
+	if err != nil {
+		return result, fmt.Errorf("gc replay_entry: %v", err)
+	}
+	if n, err := r.RowsAffected(); err == nil {
+		result.ReplayEntries = n
+	}
+
 	return result, nil
+}
+
+// CreateReplayEntry relies on the primary key: of several concurrent inserts
+// of the same ID across replicas, exactly one commits.
+func (c *conn) CreateReplayEntry(ctx context.Context, e storage.ReplayEntry) error {
+	_, err := c.Exec(`insert into replay_entry (id, expiry) values ($1, $2);`, e.ID, e.Expiry)
+	if err != nil {
+		if c.alreadyExistsCheck(err) {
+			return storage.ErrAlreadyExists
+		}
+		return fmt.Errorf("insert replay entry: %v", err)
+	}
+	return nil
 }
 
 func (c *conn) CreateAuthRequest(ctx context.Context, a storage.AuthRequest) error {

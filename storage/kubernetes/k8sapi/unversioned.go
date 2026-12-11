@@ -49,4 +49,8 @@ type ListMeta struct {
 	// Read-only.
 	// More info: http://releases.k8s.io/release-1.3/docs/devel/api-conventions.md#concurrency-control-and-consistency
 	ResourceVersion string `json:"resourceVersion,omitempty" protobuf:"bytes,2,opt,name=resourceVersion"`
+
+	// Continue is set when a limited list has more items: passing it as the
+	// continue parameter of the next list request returns the next page.
+	Continue string `json:"continue,omitempty" protobuf:"bytes,3,opt,name=continue"`
 }

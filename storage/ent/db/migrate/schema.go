@@ -235,6 +235,24 @@ var (
 		Columns:    RefreshTokensColumns,
 		PrimaryKey: []*schema.Column{RefreshTokensColumns[0]},
 	}
+	// ReplayEntriesColumns holds the columns for the "replay_entries" table.
+	ReplayEntriesColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeString, Unique: true, Size: 2147483647, SchemaType: map[string]string{"mysql": "varchar(384)", "postgres": "text", "sqlite3": "text"}},
+		{Name: "expiry", Type: field.TypeTime, SchemaType: map[string]string{"mysql": "datetime(3)", "postgres": "timestamptz", "sqlite3": "timestamp"}},
+	}
+	// ReplayEntriesTable holds the schema information for the "replay_entries" table.
+	ReplayEntriesTable = &schema.Table{
+		Name:       "replay_entries",
+		Columns:    ReplayEntriesColumns,
+		PrimaryKey: []*schema.Column{ReplayEntriesColumns[0]},
+		Indexes: []*schema.Index{
+			{
+				Name:    "replayentry_expiry",
+				Unique:  false,
+				Columns: []*schema.Column{ReplayEntriesColumns[1]},
+			},
+		},
+	}
 	// UserIdentitiesColumns holds the columns for the "user_identities" table.
 	UserIdentitiesColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeString, Unique: true, Size: 2147483647, SchemaType: map[string]string{"mysql": "varchar(384)", "postgres": "text", "sqlite3": "text"}},
@@ -272,6 +290,7 @@ var (
 		OfflineSessionsTable,
 		PasswordsTable,
 		RefreshTokensTable,
+		ReplayEntriesTable,
 		UserIdentitiesTable,
 	}
 )

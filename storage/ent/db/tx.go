@@ -34,6 +34,8 @@ type Tx struct {
 	Password *PasswordClient
 	// RefreshToken is the client for interacting with the RefreshToken builders.
 	RefreshToken *RefreshTokenClient
+	// ReplayEntry is the client for interacting with the ReplayEntry builders.
+	ReplayEntry *ReplayEntryClient
 	// UserIdentity is the client for interacting with the UserIdentity builders.
 	UserIdentity *UserIdentityClient
 
@@ -178,6 +180,7 @@ func (tx *Tx) init() {
 	tx.OfflineSession = NewOfflineSessionClient(tx.config)
 	tx.Password = NewPasswordClient(tx.config)
 	tx.RefreshToken = NewRefreshTokenClient(tx.config)
+	tx.ReplayEntry = NewReplayEntryClient(tx.config)
 	tx.UserIdentity = NewUserIdentityClient(tx.config)
 }
 

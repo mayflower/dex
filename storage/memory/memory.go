@@ -27,6 +27,7 @@ func New(logger *slog.Logger) storage.Storage {
 		connectors:      make(map[string]storage.Connector),
 		deviceRequests:  make(map[string]storage.DeviceRequest),
 		deviceTokens:    make(map[string]storage.DeviceToken),
+		replayEntries:   make(map[string]storage.ReplayEntry),
 		logger:          logger,
 	}
 }
@@ -56,6 +57,7 @@ type memStorage struct {
 	connectors      map[string]storage.Connector
 	deviceRequests  map[string]storage.DeviceRequest
 	deviceTokens    map[string]storage.DeviceToken
+	replayEntries   map[string]storage.ReplayEntry
 
 	keys storage.Keys
 
@@ -107,8 +109,27 @@ func (s *memStorage) GarbageCollect(ctx context.Context, now time.Time) (result 
 				result.AuthSessions++
 			}
 		}
+		for id, e := range s.replayEntries {
+			if now.After(e.Expiry) {
+				delete(s.replayEntries, id)
+				result.ReplayEntries++
+			}
+		}
 	})
 	return result, nil
+}
+
+// CreateReplayEntry is atomic within this process. The memory backend is
+// single-process by nature, so it protects exactly the one replica it serves.
+func (s *memStorage) CreateReplayEntry(ctx context.Context, e storage.ReplayEntry) (err error) {
+	s.tx(func() {
+		if _, ok := s.replayEntries[e.ID]; ok {
+			err = storage.ErrAlreadyExists
+			return
+		}
+		s.replayEntries[e.ID] = e
+	})
+	return
 }
 
 func (s *memStorage) CreateClient(ctx context.Context, c storage.Client) (err error) {

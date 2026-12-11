@@ -1,6 +1,7 @@
 package conformance
 
 import (
+	"errors"
 	"strconv"
 	"sync"
 	"testing"
@@ -26,7 +27,46 @@ func RunTransactionTests(t *testing.T, newStorage func(t *testing.T) storage.Sto
 		{"ClientConcurrentUpdate", testClientConcurrentUpdate},
 		{"PasswordConcurrentUpdate", testPasswordConcurrentUpdate},
 		{"KeysConcurrentUpdate", testKeysConcurrentUpdate},
+		{"ReplayEntryConcurrentCreate", testReplayEntryConcurrentCreate},
 	})
+}
+
+// testReplayEntryConcurrentCreate races many writers recording the same
+// single-use input: exactly one may succeed, and every other must see
+// ErrAlreadyExists rather than an error that a caller could mistake for
+// success or retry into acceptance.
+func testReplayEntryConcurrentCreate(t *testing.T, s storage.Storage) {
+	ctx := t.Context()
+	const writers = 16
+	for round := 0; round < 5; round++ {
+		entry := storage.ReplayEntry{ID: "race" + strconv.Itoa(round) + storage.NewID(), Expiry: time.Now().UTC().Add(time.Hour)}
+		var (
+			wg        sync.WaitGroup
+			mu        sync.Mutex
+			successes int
+			others    []error
+		)
+		start := make(chan struct{})
+		for i := 0; i < writers; i++ {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				<-start
+				err := s.CreateReplayEntry(ctx, entry)
+				mu.Lock()
+				defer mu.Unlock()
+				if err == nil {
+					successes++
+				} else if !errors.Is(err, storage.ErrAlreadyExists) {
+					others = append(others, err)
+				}
+			}()
+		}
+		close(start)
+		wg.Wait()
+		require.Empty(t, others, "duplicate inserts must report ErrAlreadyExists")
+		require.Equal(t, 1, successes, "exactly one concurrent writer may record the input")
+	}
 }
 
 // RunConcurrencyTests runs tests that verify storage implementations handle

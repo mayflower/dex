@@ -16,6 +16,7 @@ import (
 	"github.com/dexidp/dex/storage/ent/db/offlinesession"
 	"github.com/dexidp/dex/storage/ent/db/password"
 	"github.com/dexidp/dex/storage/ent/db/refreshtoken"
+	"github.com/dexidp/dex/storage/ent/db/replayentry"
 	"github.com/dexidp/dex/storage/ent/db/useridentity"
 	"github.com/dexidp/dex/storage/ent/schema"
 )
@@ -286,6 +287,12 @@ func init() {
 	refreshtokenDescID := refreshtokenFields[0].Descriptor()
 	// refreshtoken.IDValidator is a validator for the "id" field. It is called by the builders before save.
 	refreshtoken.IDValidator = refreshtokenDescID.Validators[0].(func(string) error)
+	replayentryFields := schema.ReplayEntry{}.Fields()
+	_ = replayentryFields
+	// replayentryDescID is the schema descriptor for id field.
+	replayentryDescID := replayentryFields[0].Descriptor()
+	// replayentry.IDValidator is a validator for the "id" field. It is called by the builders before save.
+	replayentry.IDValidator = replayentryDescID.Validators[0].(func(string) error)
 	useridentityFields := schema.UserIdentity{}.Fields()
 	_ = useridentityFields
 	// useridentityDescUserID is the schema descriptor for user_id field.

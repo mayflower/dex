@@ -512,4 +512,14 @@ var migrations = []migration{
 			`alter table auth_session add column connector_data bytea;`,
 		},
 	},
+	{
+		stmts: []string{
+			`
+			create table replay_entry (
+				id text not null primary key,
+				expiry timestamptz not null
+			);`,
+			`create index replay_entry_expiry_idx on replay_entry (expiry);`,
+		},
+	},
 }
