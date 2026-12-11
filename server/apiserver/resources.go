@@ -30,6 +30,9 @@ func toAPIResource(r storage.Resource) *api.Resource {
 		}
 		out.Grants = append(out.Grants, ag)
 	}
+	for _, w := range r.Workloads {
+		out.Workloads = append(out.Workloads, &api.WorkloadGrant{Issuer: w.Issuer, Tenant: w.Tenant, Subjects: w.Subjects, Scopes: w.Scopes, DefaultScopes: w.DefaultScopes})
+	}
 	return out
 }
 
@@ -64,6 +67,12 @@ func fromAPIResource(r *api.Resource) (storage.Resource, error) {
 			sg.TokenExchange = append(sg.TokenExchange, ss)
 		}
 		out.Grants = append(out.Grants, sg)
+	}
+	for _, w := range r.Workloads {
+		if w == nil {
+			return storage.Resource{}, status.Error(codes.InvalidArgument, "empty workload grant")
+		}
+		out.Workloads = append(out.Workloads, storage.WorkloadGrant{Issuer: w.Issuer, Tenant: w.Tenant, Subjects: w.Subjects, Scopes: w.Scopes, DefaultScopes: w.DefaultScopes})
 	}
 	if r.AccessTokenLifetimeSeconds < 0 {
 		return storage.Resource{}, status.Error(codes.InvalidArgument, "access_token_lifetime_seconds must not be negative")

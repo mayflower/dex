@@ -47,6 +47,9 @@ func NewIssuer(storage storage.Storage, sig signer.Signer, issuerURL url.URL, id
 	}
 }
 
+// URL returns the issuer identifier.
+func (i *Issuer) URL() string { return i.issuerURL.String() }
+
 // Issue mints the standard token set for the authorization: an access token,
 // an ID token when the openid scope was requested, and a refresh token when
 // withRefresh is true. code is the authorization code bound into the ID token's

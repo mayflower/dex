@@ -575,4 +575,10 @@ var migrations = []migration{
 			`alter table refresh_token add column resource_grant_type text not null default '';`,
 		},
 	},
+	{
+		stmts: []string{
+			// JSON array of workload grants; NULL for none.
+			`alter table oauth_resource add column workloads bytea;`,
+		},
+	},
 }

@@ -29,6 +29,10 @@ type Resource struct {
 	AccessTokenLifetime time.Duration `json:"accessTokenLifetime,omitempty"`
 	// Grants are the explicit permissions to obtain tokens for this resource.
 	Grants []ResourceGrant `json:"grants,omitempty"`
+	// Workloads are the explicit permissions of workloads without an OAuth
+	// client: Workload Authorization Grants of trusted issuers
+	// (WorkloadGrant).
+	Workloads []WorkloadGrant `json:"workloads,omitempty"`
 }
 
 // ResourceGrant permits one client to obtain access tokens for a resource
@@ -189,7 +193,7 @@ func (r Resource) Validate() error {
 			return fmt.Errorf("resource %q: grant for client %q: %w", r.ID, g.ClientID, err)
 		}
 	}
-	return nil
+	return r.validateWorkloads(defined)
 }
 
 // validateTokenExchange checks the grant's token-exchange sources: present

@@ -12,7 +12,8 @@ create table oauth_resource
     name                  text   not null,
     scopes                bytea  not null,
     access_token_lifetime bigint not null,
-    grants                bytea  not null
+    grants                bytea  not null,
+    workloads             bytea
 );
 */
 
@@ -39,6 +40,9 @@ func (OAuthResource) Fields() []ent.Field {
 			Default(0),
 		// JSON-encoded []storage.ResourceGrant.
 		field.Bytes("grants").
+			Optional(),
+		// JSON-encoded []storage.WorkloadGrant; empty for none.
+		field.Bytes("workloads").
 			Optional(),
 	}
 }

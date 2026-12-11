@@ -202,6 +202,17 @@ web:
 #           - connectorID: corp
 #             audiences: [api-gateway-upstream]
 #             scopes: [orders.read]
+#     # Agents of a trusted workload platform redeem Workload Authorization
+#     # Grants (typ oauth-wag+jwt) through the JWT bearer grant with
+#     # resource=<id>, without an OAuth client. Each WAG is accepted once; the
+#     # token lives at most 5 minutes. The issuer (and tenant, if any) must be
+#     # trusted for wag in assertionTrust below, or Dex refuses to start.
+#     workloads:
+#       - issuer: https://agents.example.com
+#         # tenant: acme                   # the trust entry's tenant partition, if it has one
+#         # subjects: [agent-1]            # only these agents (the WAG's sub)
+#         scopes: [orders.read]
+#         defaultScopes: [orders.read]    # when neither request nor WAG names a scope
 
 # Issuers whose signed JWT assertions Dex verifies, per assertion profile
 # (id_jag, wag). Trust is keyed by the exact issuer, the profiles and an

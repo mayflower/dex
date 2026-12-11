@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 	"sync/atomic"
 	"time"
 
@@ -157,6 +158,7 @@ func newServer(ctx context.Context, c Config) (*Server, error) {
 		PKCEMethods:     c.PKCE.CodeChallengeMethodsSupported,
 		SessionsEnabled: c.SessionConfig != nil,
 		IDJAGEnabled:    c.IDJAG != nil,
+		WAGAccepted:     slices.Contains(rc.grantTypes, oauth2.GrantTypeJWTBearer) && wagAccepted(&c),
 	}
 
 	if err := s.openConnectors(ctx, c); err != nil {
@@ -349,6 +351,8 @@ func (s *Server) mount(routes router.Mux, c Config, rc resolvedConfig) {
 			SupportedGrantTypes: rc.grantTypes,
 			IDJAG:               c.IDJAG,
 			IDJAGMetrics:        idJAGMetrics(c),
+			Replay:              s.replay,
+			Assertions:          s.assertions,
 		},
 		&userinfo.Handler{
 			Issuer: s.issuerURL.String(),

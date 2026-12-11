@@ -1119,3 +1119,57 @@ func TestInvalidResources(t *testing.T) {
 		})
 	}
 }
+
+func TestConfigWorkloads(t *testing.T) {
+	rawConfig := []byte(`
+assertionTrust:
+  issuers:
+  - issuer: https://agents.example.com
+    profiles: [wag]
+    principalKinds: [workload]
+    algorithms: [ES256]
+    jwksURI: https://agents.example.com/jwks
+    maxLifetime: 1m
+  - issuer: https://shared.example.com
+    profiles: [wag]
+    principalKinds: [workload]
+    algorithms: [ES256]
+    jwksURI: https://shared.example.com/jwks
+    tenant: {claim: tenant, value: acme}
+resources:
+- id: https://orders.example.com/api
+  scopes: [orders.read]
+  workloads:
+  - issuer: https://agents.example.com
+    scopes: [orders.read]
+    defaultScopes: [orders.read]
+  - issuer: https://shared.example.com
+    tenant: acme
+    subjects: [agent-1]
+    scopes: [orders.read]
+`)
+	var c Config
+	require.NoError(t, yaml.Unmarshal(rawConfig, &c))
+	resources, err := c.storageResources()
+	require.NoError(t, err)
+	require.Equal(t, []storage.WorkloadGrant{
+		{Issuer: "https://agents.example.com", Scopes: []string{"orders.read"}, DefaultScopes: []string{"orders.read"}},
+		{Issuer: "https://shared.example.com", Tenant: "acme", Subjects: []string{"agent-1"}, Scopes: []string{"orders.read"}},
+	}, resources[0].Workloads)
+
+	// A workload grant needs trust for exactly its partition.
+	c.Resources[0].Workloads[1].Tenant = ""
+	_, err = c.storageResources()
+	require.ErrorContains(t, err, "without a tenant partition")
+	c.Resources[0].Workloads[1].Tenant = "globex"
+	_, err = c.storageResources()
+	require.ErrorContains(t, err, `tenant "globex"`)
+	c.Resources[0].Workloads[1].Tenant = "acme"
+	c.AssertionTrust.Issuers[0].Profiles = []assertion.Profile{assertion.ProfileIDJAG}
+	c.AssertionTrust.Issuers[0].PrincipalKinds = []assertion.PrincipalKind{assertion.KindHuman}
+	_, err = c.storageResources()
+	require.ErrorContains(t, err, "does not trust for the wag profile")
+	c.AssertionTrust = nil
+	_, err = c.storageResources()
+	require.ErrorContains(t, err, "does not trust for the wag profile")
+}

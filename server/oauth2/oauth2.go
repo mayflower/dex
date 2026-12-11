@@ -31,6 +31,7 @@ const (
 	GrantTypeDeviceCode        = "urn:ietf:params:oauth:grant-type:device_code"
 	GrantTypeTokenExchange     = "urn:ietf:params:oauth:grant-type:token-exchange"
 	GrantTypeClientCredentials = "client_credentials"
+	GrantTypeJWTBearer         = "urn:ietf:params:oauth:grant-type:jwt-bearer"
 )
 
 // Token-exchange token types (RFC 8693 §3).

@@ -250,6 +250,7 @@ type staticResource struct {
 	Scopes              []string                `json:"scopes"`
 	AccessTokenLifetime string                  `json:"accessTokenLifetime"`
 	Grants              []storage.ResourceGrant `json:"grants"`
+	Workloads           []storage.WorkloadGrant `json:"workloads"`
 }
 
 // storageResources converts and validates the configured resources.
@@ -257,7 +258,7 @@ func (c Config) storageResources() ([]storage.Resource, error) {
 	resources := make([]storage.Resource, 0, len(c.Resources))
 	seen := map[string]bool{}
 	for _, sr := range c.Resources {
-		r := storage.Resource{ID: sr.ID, Name: sr.Name, Scopes: sr.Scopes, Grants: sr.Grants}
+		r := storage.Resource{ID: sr.ID, Name: sr.Name, Scopes: sr.Scopes, Grants: sr.Grants, Workloads: sr.Workloads}
 		if sr.AccessTokenLifetime != "" {
 			d, err := time.ParseDuration(sr.AccessTokenLifetime)
 			if err != nil {
@@ -271,6 +272,14 @@ func (c Config) storageResources() ([]storage.Resource, error) {
 		if err := r.Validate(); err != nil {
 			return nil, fmt.Errorf("resources: %w", err)
 		}
+		for _, w := range r.Workloads {
+			if !c.trustsWAG(w.Issuer, w.Tenant) {
+				if w.Tenant != "" {
+					return nil, fmt.Errorf("resources: resource %q: workload grant names issuer %q tenant %q, which assertionTrust does not trust for the wag profile with that tenant", r.ID, w.Issuer, w.Tenant)
+				}
+				return nil, fmt.Errorf("resources: resource %q: workload grant names issuer %q, which assertionTrust does not trust for the wag profile without a tenant partition", r.ID, w.Issuer)
+			}
+		}
 		if seen[r.ID] {
 			return nil, fmt.Errorf("resources: duplicate resource %q", r.ID)
 		}
@@ -278,6 +287,25 @@ func (c Config) storageResources() ([]storage.Resource, error) {
 		resources = append(resources, r)
 	}
 	return resources, nil
+}
+
+// trustsWAG reports whether assertionTrust has an entry for issuer and the
+// wag profile whose partition is exactly tenant: an entry without a tenant
+// constraint for an empty tenant, the tenant-scoped entry otherwise. A
+// workload grant for any other partition could never match.
+func (c Config) trustsWAG(issuer, tenant string) bool {
+	if c.AssertionTrust == nil {
+		return false
+	}
+	for _, e := range c.AssertionTrust.Issuers {
+		if e.Issuer != issuer || !slices.Contains(e.Profiles, assertion.ProfileWAG) {
+			continue
+		}
+		if tenant == "" && e.Tenant == nil || tenant != "" && e.Tenant != nil && e.Tenant.Value == tenant {
+			return true
+		}
+	}
+	return false
 }
 
 // staticClient is a storage.Client with config-only settings.

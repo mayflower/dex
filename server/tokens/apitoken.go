@@ -24,7 +24,10 @@ const DefaultAPIAccessTokenLifetime = 10 * time.Minute
 // apart from the ID token model (Authorization), so identity claims never leak
 // into API authority.
 type APIAuthorization struct {
-	// ClientID is the OAuth client the token is issued to.
+	// ClientID is the OAuth client the token is issued to. Empty means the
+	// authority was established without an OAuth client: only a workload
+	// token (Assertion with profile ProfileWorkload) may be clientless, and
+	// it carries no client_id at all.
 	ClientID string
 	// Subject is the token's sub, already in its principal namespace.
 	Subject string
@@ -39,7 +42,23 @@ type APIAuthorization struct {
 	// ExchangedFrom records, for a token obtained by token exchange, the
 	// Dex access tokens it was derived from (see ExchangeProvenance).
 	ExchangedFrom []ExchangeProvenance
+	// Assertion records, for a token issued on an external assertion, the
+	// verified issuer and tenant it rests on and the assertion profile.
+	Assertion *AssertionProvenance
 }
+
+// AssertionProvenance is the verified trust context of an external
+// assertion a token was issued on.
+type AssertionProvenance struct {
+	Issuer string `json:"iss"`
+	Tenant string `json:"tenant,omitempty"`
+	// Profile is ProfileWorkload for a token issued on a Workload
+	// Authorization Grant, which has no OAuth client.
+	Profile string `json:"profile,omitempty"`
+}
+
+// ProfileWorkload marks the provenance of a workload token.
+const ProfileWorkload = "wag"
 
 // ExchangeProvenance identifies a Dex access token another token was
 // derived from by token exchange: its client, resource and issue time. A
@@ -59,7 +78,8 @@ type APIAccessTokenClaims struct {
 	Issuer   string `json:"iss"`
 	Subject  string `json:"sub"`
 	Audience string `json:"aud"`
-	ClientID string `json:"client_id"`
+	// ClientID is absent from a workload token (Clientless).
+	ClientID string `json:"client_id,omitempty"`
 	Scope    string `json:"scope,omitempty"`
 	Expiry   int64  `json:"exp"`
 	IssuedAt int64  `json:"iat"`
@@ -68,6 +88,14 @@ type APIAccessTokenClaims struct {
 	AuthTime int64 `json:"auth_time,omitempty"`
 	// ExchangedFrom is the token's exchange provenance, oldest first.
 	ExchangedFrom []ExchangeProvenance `json:"exchanged_from,omitempty"`
+	// Assertion is the provenance of the external assertion the token was
+	// issued on.
+	Assertion *AssertionProvenance `json:"assertion,omitempty"`
+}
+
+// Clientless reports a workload token, issued without an OAuth client.
+func (c APIAccessTokenClaims) Clientless() bool {
+	return c.ClientID == "" && c.Assertion != nil && c.Assertion.Profile == ProfileWorkload
 }
 
 // Scopes returns the granted scopes.
@@ -75,16 +103,20 @@ func (c APIAccessTokenClaims) Scopes() []string {
 	return strings.Fields(c.Scope)
 }
 
-// ErrClientlessAPIToken is returned when an authorization without a client
-// is encoded with the client-bound RFC 9068 profile.
+// ErrClientlessAPIToken is returned when a clientless authorization is
+// encoded with the client-bound RFC 9068 profile, or a workload token names
+// a client.
 var ErrClientlessAPIToken = errors.New("RFC 9068 access tokens require a client_id")
 
 // SignAPIAccessToken mints an RFC 9068 access token (typ at+jwt) for a
 // resource with the server's signer.
 func (i *Issuer) SignAPIAccessToken(ctx context.Context, a APIAuthorization) (string, APIAccessTokenClaims, error) {
+	workload := a.Assertion != nil && a.Assertion.Profile == ProfileWorkload
 	switch {
-	case a.ClientID == "":
+	case a.ClientID == "" && !workload, a.ClientID != "" && workload:
 		return "", APIAccessTokenClaims{}, ErrClientlessAPIToken
+	case workload && len(a.ExchangedFrom) > 0:
+		return "", APIAccessTokenClaims{}, errors.New("workload tokens are never exchanged")
 	case a.Subject == "" || a.Resource == "":
 		return "", APIAccessTokenClaims{}, errors.New("API access token needs a subject and a resource")
 	case a.Lifetime <= 0:
@@ -105,6 +137,7 @@ func (i *Issuer) SignAPIAccessToken(ctx context.Context, a APIAuthorization) (st
 		return "", APIAccessTokenClaims{}, errors.New("API access token descends from too many exchanges")
 	}
 	claims.ExchangedFrom = a.ExchangedFrom
+	claims.Assertion = a.Assertion
 	if !a.AuthTime.IsZero() {
 		claims.AuthTime = a.AuthTime.Unix()
 	}
@@ -178,10 +211,14 @@ func (v *APIAccessTokenValidator) Validate(ctx context.Context, raw, resource st
 	if err := json.Unmarshal(payload, &c); err != nil {
 		return nil, fmt.Errorf("malformed claims: %w", err)
 	}
-	if c.ClientID == "" {
+	if c.ClientID == "" && !c.Clientless() {
 		// An at+jwt without client_id is an ordinary access token that Dex
-		// types at+jwt for a client with an ID-JAG policy.
+		// types at+jwt for a client with an ID-JAG policy, unless it is a
+		// workload token, which names no client.
 		return nil, ErrNotAPIAccessToken
+	}
+	if c.Clientless() && len(c.ExchangedFrom) > 0 {
+		return nil, errors.New("malformed workload token")
 	}
 	if c.Issuer != v.Issuer {
 		return nil, fmt.Errorf("unexpected issuer %q", c.Issuer)

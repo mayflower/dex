@@ -174,6 +174,12 @@ func (g *tokenExchange) verifyAccessSubject(ctx context.Context, req *Request) (
 		}
 		return nil, exchangeInvalid("The subject token is invalid or expired.")
 	}
+	// A workload token has no client whose exchange provenance could be
+	// recorded and checked; it is not a subject token.
+	if claims.Clientless() {
+		g.logger.InfoContext(ctx, "resource token exchange refused: workload subject token")
+		return nil, exchangeInvalid("Workload tokens cannot be exchanged.")
+	}
 	return claims, nil
 }
 

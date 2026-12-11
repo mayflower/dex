@@ -249,6 +249,20 @@ func normalizeConfig(c *Config) (resolvedConfig, error) {
 	}, nil
 }
 
+// wagAccepted reports whether an issuer is trusted for Workload
+// Authorization Grants, which enables the JWT bearer grant.
+func wagAccepted(c *Config) bool {
+	if c.AssertionTrust == nil {
+		return false
+	}
+	for _, e := range c.AssertionTrust.Issuers {
+		if slices.Contains(e.Profiles, assertion.ProfileWAG) {
+			return true
+		}
+	}
+	return false
+}
+
 // supportedTypes resolves the response types the server accepts and the grant
 // types it advertises. A response type enabling the implicit flow adds the
 // implicit grant; AllowedGrantTypes, when set, narrows the result to it.
@@ -278,6 +292,9 @@ func supportedTypes(c *Config) (map[string]bool, []string, error) {
 
 	if c.PasswordConnector != "" {
 		allGrants[oauth2.GrantTypePassword] = true
+	}
+	if wagAccepted(c) {
+		allGrants[oauth2.GrantTypeJWTBearer] = true
 	}
 
 	var grantTypes []string

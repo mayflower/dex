@@ -606,6 +606,30 @@ message Resource {
   int64 access_token_lifetime_seconds = 4;
   // Explicit permissions to obtain tokens for the resource.
   repeated ResourceGrant grants = 5;
+  // Permissions of workloads without an OAuth client: Workload
+  // Authorization Grants of trusted issuers (JWT bearer grant). Field 6 is
+  // left for require_dpop, proposed with DPoP.
+  repeated WorkloadGrant workloads = 7;
+}
+
+// WorkloadGrant permits WAGs of one trusted issuer (and tenant) for a
+// resource. A WAG matches when issuer and tenant are equal and, when
+// subjects are listed, its subject is one of them.
+message WorkloadGrant {
+  // The Workload Identity Provider's issuer.
+  string issuer = 1;
+  // Only WAGs verified for this tenant of the issuer; empty for an issuer
+  // without tenant partitions.
+  string tenant = 2;
+  // Only these workloads (sub), when listed.
+  repeated string subjects = 4;
+  // The resource scopes the workloads may obtain.
+  repeated string scopes = 6;
+  // Scopes granted when neither request nor WAG names one.
+  repeated string default_scopes = 7;
+  // Fields 3 and 5 are kept for account selection (aud_tenant) and claim
+  // conditions, which this version does not define.
+  reserved 3, 5;
 }
 
 // ResourceGrant permits one client to obtain tokens for a resource through

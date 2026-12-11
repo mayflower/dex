@@ -11,6 +11,7 @@ import (
 	"github.com/dexidp/dex/server/oauth2"
 	"github.com/dexidp/dex/server/router"
 	"github.com/dexidp/dex/server/signer"
+	"github.com/dexidp/dex/server/tokens"
 )
 
 // Handler serves the OIDC /userinfo endpoint.
@@ -56,13 +57,14 @@ func (h *Handler) handle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// A resource-bound access token (RFC 9068, carrying client_id) is for its
-	// resource, not for Dex's userinfo endpoint: accepting it here would
-	// widen its audience.
+	// A resource-bound access token (RFC 9068: carrying client_id, or a
+	// clientless workload token) is for its resource, not for Dex's userinfo
+	// endpoint: accepting it here would widen its audience.
 	var kind struct {
-		ClientID string `json:"client_id"`
+		ClientID  string                      `json:"client_id"`
+		Assertion *tokens.AssertionProvenance `json:"assertion"`
 	}
-	if err := json.Unmarshal(claims, &kind); err != nil || kind.ClientID != "" {
+	if err := json.Unmarshal(claims, &kind); err != nil || kind.ClientID != "" || kind.Assertion != nil && kind.Assertion.Profile == tokens.ProfileWorkload {
 		w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token"`)
 		h.writeError(w, oauth2.InvalidToken, "Invalid bearer token.", http.StatusUnauthorized)
 		return

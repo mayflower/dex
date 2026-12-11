@@ -34,6 +34,9 @@ type Handler struct {
 	PKCEMethods     []string
 	SessionsEnabled bool
 	IDJAGEnabled    bool
+	// WAGAccepted advertises redeeming Workload Authorization Grants (the
+	// JWT bearer grant, draft-carleton-workload-authz-grant-02 §8).
+	WAGAccepted bool
 
 	// Now is the clock, for tests. Defaults to time.Now.
 	Now func() time.Time
@@ -84,6 +87,10 @@ type Document struct {
 	// IdentityChainingTokenTypes advertises ID-JAG issuance
 	// (draft-ietf-oauth-identity-assertion-authz-grant §7.1).
 	IdentityChainingTokenTypes []string `json:"identity_chaining_requested_token_types_supported,omitempty"`
+	// AuthorizationGrantProfiles advertises the assertion profiles the JWT
+	// bearer grant accepts (draft-carleton-workload-authz-grant-02 §8). It
+	// names the profiles only, never the trusted issuers.
+	AuthorizationGrantProfiles []string `json:"authorization_grant_profiles_supported,omitempty"`
 }
 
 // Keys serves the JSON Web Key Set.
@@ -267,6 +274,9 @@ func (h *Handler) construct(ctx context.Context) (Document, error) {
 
 	if h.IDJAGEnabled {
 		d.IdentityChainingTokenTypes = []string{oauth2.TokenTypeIDJAG}
+	}
+	if h.WAGAccepted {
+		d.AuthorizationGrantProfiles = append(d.AuthorizationGrantProfiles, "urn:ietf:params:oauth:grant-profile:wag")
 	}
 
 	return d, err

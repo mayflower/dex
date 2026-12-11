@@ -191,6 +191,7 @@ var (
 		{Name: "scopes", Type: field.TypeJSON, Nullable: true},
 		{Name: "access_token_lifetime", Type: field.TypeInt64, Default: 0},
 		{Name: "grants", Type: field.TypeBytes, Nullable: true},
+		{Name: "workloads", Type: field.TypeBytes, Nullable: true},
 	}
 	// OauthResourcesTable holds the schema information for the "oauth_resources" table.
 	OauthResourcesTable = &schema.Table{
