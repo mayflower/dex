@@ -1,7 +1,10 @@
 package replay
 
 import (
+	gosql "database/sql"
 	"errors"
+	"fmt"
+	"log/slog"
 	"os"
 	"strconv"
 	"strings"
@@ -34,49 +37,49 @@ func sharedBackends(t *testing.T) map[string]opener {
 	backends := map[string]opener{}
 	if host := os.Getenv("DEX_POSTGRES_HOST"); host != "" {
 		backends["postgres"] = func(t *testing.T) storage.Storage {
-			s, err := (&sql.Postgres{
+			s, err := openRetry(&sql.Postgres{
 				NetworkDB: sql.NetworkDB{
 					Host: host, Port: envPort(t, "DEX_POSTGRES_PORT", 5432),
 					User: os.Getenv("DEX_POSTGRES_USER"), Password: os.Getenv("DEX_POSTGRES_PASSWORD"),
-					Database: os.Getenv("DEX_POSTGRES_DATABASE"),
+					Database: ownDatabase(t, "postgres", "DEX_POSTGRES", "dex_replay_test"),
 				},
 				SSL: sql.SSL{Mode: "disable"},
-			}).Open(discard)
+			})
 			require.NoError(t, err)
 			return s
 		}
 	}
 	if host := os.Getenv("DEX_MYSQL8_HOST"); host != "" {
 		backends["mysql8"] = func(t *testing.T) storage.Storage {
-			s, err := (&sql.MySQL{
+			s, err := openRetry(&sql.MySQL{
 				NetworkDB: sql.NetworkDB{
 					Host: host, Port: envPort(t, "DEX_MYSQL8_PORT", 3306),
 					User: os.Getenv("DEX_MYSQL8_USER"), Password: os.Getenv("DEX_MYSQL8_PASSWORD"),
-					Database: os.Getenv("DEX_MYSQL8_DATABASE"), ConnectionTimeout: 5,
+					Database: ownDatabase(t, "mysql", "DEX_MYSQL8", "dex_replay_test"), ConnectionTimeout: 5,
 				},
 				SSL: sql.SSL{Mode: "false"},
-			}).Open(discard)
+			})
 			require.NoError(t, err)
 			return s
 		}
 	}
 	if host := os.Getenv("DEX_POSTGRES_ENT_HOST"); host != "" {
 		backends["ent-postgres"] = func(t *testing.T) storage.Storage {
-			s, err := (&ent.Postgres{
+			s, err := openRetry(&ent.Postgres{
 				NetworkDB: ent.NetworkDB{
 					Host: host, Port: envPort(t, "DEX_POSTGRES_ENT_PORT", 5432),
 					User: os.Getenv("DEX_POSTGRES_ENT_USER"), Password: os.Getenv("DEX_POSTGRES_ENT_PASSWORD"),
-					Database: os.Getenv("DEX_POSTGRES_ENT_DATABASE"),
+					Database: ownDatabase(t, "postgres", "DEX_POSTGRES_ENT", "dex_replay_test_ent"),
 				},
 				SSL: ent.SSL{Mode: "disable"},
-			}).Open(discard)
+			})
 			require.NoError(t, err)
 			return s
 		}
 	}
 	if endpoints := os.Getenv("DEX_ETCD_ENDPOINTS"); endpoints != "" {
 		backends["etcd"] = func(t *testing.T) storage.Storage {
-			s, err := (&etcd.Etcd{Endpoints: strings.Split(endpoints, ","), Namespace: "replay-test/"}).Open(discard)
+			s, err := openRetry(&etcd.Etcd{Endpoints: strings.Split(endpoints, ","), Namespace: "replay-test/"})
 			require.NoError(t, err)
 			return s
 		}
@@ -162,4 +165,55 @@ func TestMultiInstanceRace(t *testing.T) {
 			}
 		})
 	}
+}
+
+// openRetry opens a shared backend, retrying for a while. Storage tests of
+// other packages run in parallel against the same databases, and two
+// concurrent schema migrations can collide (for example on postgres's
+// pg_type index); the losing migration rolls back and succeeds on retry.
+func openRetry(c interface {
+	Open(*slog.Logger) (storage.Storage, error)
+},
+) (storage.Storage, error) {
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		s, err := c.Open(discard)
+		if err == nil || time.Now().After(deadline) {
+			return s, err
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+}
+
+// ownDatabase creates the database name on the server named by the
+// environment variables with the given prefix, if it does not exist yet, and
+// returns the name. The storage conformance tests of other packages run in
+// parallel against the configured databases, dropping and recreating their
+// tables; databases of its own keep this test out of their way. The sql and
+// ent backends need different names, as their schemas differ.
+func ownDatabase(t *testing.T, driver, prefix, name string) string {
+	t.Helper()
+	host, user, password := os.Getenv(prefix+"_HOST"), os.Getenv(prefix+"_USER"), os.Getenv(prefix+"_PASSWORD")
+	var dsn, create string
+	switch driver {
+	case "postgres":
+		dsn = fmt.Sprintf("host=%s port=%d user=%s password=%s dbname=%s sslmode=disable",
+			host, envPort(t, prefix+"_PORT", 5432), user, password, os.Getenv(prefix+"_DATABASE"))
+		create = "CREATE DATABASE " + name
+	case "mysql":
+		dsn = fmt.Sprintf("%s:%s@tcp(%s:%d)/", user, password, host, envPort(t, prefix+"_PORT", 3306))
+		create = "CREATE DATABASE IF NOT EXISTS " + name
+	}
+	db, err := gosql.Open(driver, dsn)
+	require.NoError(t, err)
+	defer db.Close()
+	if _, err := db.Exec(create); err != nil {
+		// Postgres has no CREATE DATABASE IF NOT EXISTS: a database left by an
+		// earlier run is fine.
+		require.Equal(t, "postgres", driver, "create %s: %v", name, err)
+		var exists bool
+		require.NoError(t, db.QueryRow("SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = $1)", name).Scan(&exists))
+		require.True(t, exists, "create %s: %v", name, err)
+	}
+	return name
 }
