@@ -64,6 +64,10 @@ func init() {
 	authcodeDescResource := authcodeFields[18].Descriptor()
 	// authcode.DefaultResource holds the default value on creation for the resource field.
 	authcode.DefaultResource = authcodeDescResource.Default.(string)
+	// authcodeDescDpopJkt is the schema descriptor for dpop_jkt field.
+	authcodeDescDpopJkt := authcodeFields[19].Descriptor()
+	// authcode.DefaultDpopJkt holds the default value on creation for the dpop_jkt field.
+	authcode.DefaultDpopJkt = authcodeDescDpopJkt.Default.(string)
 	// authcodeDescID is the schema descriptor for id field.
 	authcodeDescID := authcodeFields[0].Descriptor()
 	// authcode.IDValidator is a validator for the "id" field. It is called by the builders before save.
@@ -98,6 +102,10 @@ func init() {
 	authrequestDescResource := authrequestFields[26].Descriptor()
 	// authrequest.DefaultResource holds the default value on creation for the resource field.
 	authrequest.DefaultResource = authrequestDescResource.Default.(string)
+	// authrequestDescDpopJkt is the schema descriptor for dpop_jkt field.
+	authrequestDescDpopJkt := authrequestFields[27].Descriptor()
+	// authrequest.DefaultDpopJkt holds the default value on creation for the dpop_jkt field.
+	authrequest.DefaultDpopJkt = authrequestDescDpopJkt.Default.(string)
 	// authrequestDescID is the schema descriptor for id field.
 	authrequestDescID := authrequestFields[0].Descriptor()
 	// authrequest.IDValidator is a validator for the "id" field. It is called by the builders before save.
@@ -322,6 +330,10 @@ func init() {
 	refreshtokenDescLastUsed := refreshtokenFields[17].Descriptor()
 	// refreshtoken.DefaultLastUsed holds the default value on creation for the last_used field.
 	refreshtoken.DefaultLastUsed = refreshtokenDescLastUsed.Default.(func() time.Time)
+	// refreshtokenDescDpopJkt is the schema descriptor for dpop_jkt field.
+	refreshtokenDescDpopJkt := refreshtokenFields[18].Descriptor()
+	// refreshtoken.DefaultDpopJkt holds the default value on creation for the dpop_jkt field.
+	refreshtoken.DefaultDpopJkt = refreshtokenDescDpopJkt.Default.(string)
 	// refreshtokenDescID is the schema descriptor for id field.
 	refreshtokenDescID := refreshtokenFields[0].Descriptor()
 	// refreshtoken.IDValidator is a validator for the "id" field. It is called by the builders before save.

@@ -28,6 +28,7 @@ func TestParseAuthorizationRequest(t *testing.T) {
 		clients                []storage.Client
 		supportedResponseTypes []string
 		pkce                   PKCEConfig
+		dpopDisabled           bool
 
 		usePOST bool
 
@@ -380,6 +381,56 @@ func TestParseAuthorizationRequest(t *testing.T) {
 				"scope":                 "openid email profile",
 			},
 		},
+		{
+			name:                   "dpop_jkt binds the code",
+			clients:                []storage.Client{{ID: "bar", RedirectURIs: []string{"https://example.com/bar"}}},
+			supportedResponseTypes: []string{"code", "id_token", "token"},
+			queryParams: map[string]string{
+				"client_id": "bar", "redirect_uri": "https://example.com/bar", "response_type": "code", "scope": "openid",
+				"dpop_jkt": "0ZcOCORZNYy-DWpqq30jZyJGHTN0d2HglBV3uiguA4I",
+			},
+		},
+		{
+			name:                   "malformed dpop_jkt",
+			clients:                []storage.Client{{ID: "bar", RedirectURIs: []string{"https://example.com/bar"}}},
+			supportedResponseTypes: []string{"code"},
+			queryParams: map[string]string{
+				"client_id": "bar", "redirect_uri": "https://example.com/bar", "response_type": "code", "scope": "openid",
+				"dpop_jkt": "0ZcOCORZNYy-DWpqq30jZyJGHTN0d2HglBV3uiguA4I=",
+			},
+			expectedError: &redirectedAuthErr{Type: oauth2.InvalidRequest},
+		},
+		{
+			name:                   "dpop_jkt with an access token from the authorization endpoint",
+			clients:                []storage.Client{{ID: "bar", RedirectURIs: []string{"https://example.com/bar"}}},
+			supportedResponseTypes: []string{"code", "id_token", "token"},
+			queryParams: map[string]string{
+				"client_id": "bar", "redirect_uri": "https://example.com/bar", "response_type": "code token", "scope": "openid", "nonce": "n",
+				"dpop_jkt": "0ZcOCORZNYy-DWpqq30jZyJGHTN0d2HglBV3uiguA4I",
+			},
+			expectedError: &redirectedAuthErr{Type: oauth2.InvalidRequest},
+		},
+		{
+			name:                   "dpop_jkt with a front-channel ID token",
+			clients:                []storage.Client{{ID: "bar", RedirectURIs: []string{"https://example.com/bar"}}},
+			supportedResponseTypes: []string{"code", "id_token", "token"},
+			queryParams: map[string]string{
+				"client_id": "bar", "redirect_uri": "https://example.com/bar", "response_type": "code id_token", "scope": "openid", "nonce": "n",
+				"dpop_jkt": "0ZcOCORZNYy-DWpqq30jZyJGHTN0d2HglBV3uiguA4I",
+			},
+			expectedError: &redirectedAuthErr{Type: oauth2.InvalidRequest},
+		},
+		{
+			name:                   "dpop_jkt with DPoP disabled",
+			clients:                []storage.Client{{ID: "bar", RedirectURIs: []string{"https://example.com/bar"}}},
+			supportedResponseTypes: []string{"code"},
+			dpopDisabled:           true,
+			queryParams: map[string]string{
+				"client_id": "bar", "redirect_uri": "https://example.com/bar", "response_type": "code", "scope": "openid",
+				"dpop_jkt": "0ZcOCORZNYy-DWpqq30jZyJGHTN0d2HglBV3uiguA4I",
+			},
+			expectedError: &redirectedAuthErr{Type: oauth2.InvalidRequest},
+		},
 	}
 
 	for _, tc := range tests {
@@ -390,6 +441,7 @@ func TestParseAuthorizationRequest(t *testing.T) {
 				if len(tc.pkce.CodeChallengeMethodsSupported) > 0 || tc.pkce.Enforce {
 					c.PKCE = tc.pkce
 				}
+				c.DPoPDisabled = tc.dpopDisabled
 			})
 			defer httpServer.Close()
 

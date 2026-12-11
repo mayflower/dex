@@ -299,6 +299,26 @@ func (_u *AuthCodeUpdate) SetNillableResource(v *string) *AuthCodeUpdate {
 	return _u
 }
 
+// SetDpopJkt sets the "dpop_jkt" field.
+func (_u *AuthCodeUpdate) SetDpopJkt(v string) *AuthCodeUpdate {
+	_u.mutation.SetDpopJkt(v)
+	return _u
+}
+
+// SetNillableDpopJkt sets the "dpop_jkt" field if the given value is not nil.
+func (_u *AuthCodeUpdate) SetNillableDpopJkt(v *string) *AuthCodeUpdate {
+	if v != nil {
+		_u.SetDpopJkt(*v)
+	}
+	return _u
+}
+
+// ClearDpopJkt clears the value of the "dpop_jkt" field.
+func (_u *AuthCodeUpdate) ClearDpopJkt() *AuthCodeUpdate {
+	_u.mutation.ClearDpopJkt()
+	return _u
+}
+
 // Mutation returns the AuthCodeMutation object of the builder.
 func (_u *AuthCodeUpdate) Mutation() *AuthCodeMutation {
 	return _u.mutation
@@ -446,6 +466,12 @@ func (_u *AuthCodeUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if value, ok := _u.mutation.Resource(); ok {
 		_spec.SetField(authcode.FieldResource, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.DpopJkt(); ok {
+		_spec.SetField(authcode.FieldDpopJkt, field.TypeString, value)
+	}
+	if _u.mutation.DpopJktCleared() {
+		_spec.ClearField(authcode.FieldDpopJkt, field.TypeString)
 	}
 	if _node, err = sqlgraph.UpdateNodes(ctx, _u.driver, _spec); err != nil {
 		if _, ok := err.(*sqlgraph.NotFoundError); ok {
@@ -737,6 +763,26 @@ func (_u *AuthCodeUpdateOne) SetNillableResource(v *string) *AuthCodeUpdateOne {
 	return _u
 }
 
+// SetDpopJkt sets the "dpop_jkt" field.
+func (_u *AuthCodeUpdateOne) SetDpopJkt(v string) *AuthCodeUpdateOne {
+	_u.mutation.SetDpopJkt(v)
+	return _u
+}
+
+// SetNillableDpopJkt sets the "dpop_jkt" field if the given value is not nil.
+func (_u *AuthCodeUpdateOne) SetNillableDpopJkt(v *string) *AuthCodeUpdateOne {
+	if v != nil {
+		_u.SetDpopJkt(*v)
+	}
+	return _u
+}
+
+// ClearDpopJkt clears the value of the "dpop_jkt" field.
+func (_u *AuthCodeUpdateOne) ClearDpopJkt() *AuthCodeUpdateOne {
+	_u.mutation.ClearDpopJkt()
+	return _u
+}
+
 // Mutation returns the AuthCodeMutation object of the builder.
 func (_u *AuthCodeUpdateOne) Mutation() *AuthCodeMutation {
 	return _u.mutation
@@ -914,6 +960,12 @@ func (_u *AuthCodeUpdateOne) sqlSave(ctx context.Context) (_node *AuthCode, err 
 	}
 	if value, ok := _u.mutation.Resource(); ok {
 		_spec.SetField(authcode.FieldResource, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.DpopJkt(); ok {
+		_spec.SetField(authcode.FieldDpopJkt, field.TypeString, value)
+	}
+	if _u.mutation.DpopJktCleared() {
+		_spec.ClearField(authcode.FieldDpopJkt, field.TypeString)
 	}
 	_node = &AuthCode{config: _u.config}
 	_spec.Assign = _node.assignValues

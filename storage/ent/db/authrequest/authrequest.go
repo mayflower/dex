@@ -63,6 +63,8 @@ const (
 	FieldAuthTime = "auth_time"
 	// FieldResource holds the string denoting the resource field in the database.
 	FieldResource = "resource"
+	// FieldDpopJkt holds the string denoting the dpop_jkt field in the database.
+	FieldDpopJkt = "dpop_jkt"
 	// Table holds the table name of the authrequest in the database.
 	Table = "auth_requests"
 )
@@ -96,6 +98,7 @@ var Columns = []string{
 	FieldMaxAge,
 	FieldAuthTime,
 	FieldResource,
+	FieldDpopJkt,
 }
 
 // ValidColumn reports if the column name is valid (part of the table columns).
@@ -123,6 +126,8 @@ var (
 	DefaultMaxAge int
 	// DefaultResource holds the default value on creation for the "resource" field.
 	DefaultResource string
+	// DefaultDpopJkt holds the default value on creation for the "dpop_jkt" field.
+	DefaultDpopJkt string
 	// IDValidator is a validator for the "id" field. It is called by the builders before save.
 	IDValidator func(string) error
 )
@@ -233,4 +238,9 @@ func ByAuthTime(opts ...sql.OrderTermOption) OrderOption {
 // ByResource orders the results by the resource field.
 func ByResource(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldResource, opts...).ToFunc()
+}
+
+// ByDpopJkt orders the results by the dpop_jkt field.
+func ByDpopJkt(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldDpopJkt, opts...).ToFunc()
 }

@@ -159,6 +159,16 @@ web:
 #     # this to false to refuse anonymous callers (401) and callers without the
 #     # permission (403). Defaults to true.
 #     allowAnonymous: false
+#
+#   # DPoP (RFC 9449) sender-constrained tokens; on by default. A client that
+#   # sends a DPoP proof to the token endpoint gets tokens bound to its key,
+#   # a client that sends none gets bearer tokens as before.
+#   dpop:
+#     disabled: false
+#     algorithms: ["ES256", "EdDSA"]   # default: all supported asymmetric ones
+#     proofLifetime: 2m                # at most 5m
+#     requireNonce: false              # demand server nonces at the token endpoint
+#     nonceLifetime: 5m                # at most 30m
 
 # Protected resources (APIs) Dex issues resource-bound access tokens for
 # (RFC 8707 resource indicators, RFC 9068 tokens). Only the listed grants give

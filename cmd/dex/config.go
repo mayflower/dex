@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -195,6 +196,10 @@ func (c Config) Validate() error {
 		}
 	}
 
+	if _, err := c.OAuth2.DPoP.serverConfig(); err != nil {
+		return err
+	}
+
 	return nil
 }
 
@@ -365,6 +370,8 @@ type OAuth2 struct {
 	PKCE PKCE `json:"pkce"`
 	// TokenExchange configuration
 	TokenExchange TokenExchange `json:"tokenExchange"`
+	// DPoP configures RFC 9449 sender-constrained tokens.
+	DPoP DPoP `json:"dpop"`
 	// Introspection configures the token introspection endpoint.
 	Introspection Introspection `json:"introspection"`
 }
@@ -382,6 +389,52 @@ type Introspection struct {
 // unless disabled explicitly.
 func (i Introspection) allowsAnonymous() bool {
 	return i.AllowAnonymous == nil || *i.AllowAnonymous
+}
+
+// DPoP configures RFC 9449 sender-constrained tokens. DPoP is on by
+// default: a client that sends a proof gets DPoP-bound tokens, a client
+// that sends none gets bearer tokens as before.
+type DPoP struct {
+	// Disabled ignores DPoP proofs; every token is a bearer token.
+	Disabled bool `json:"disabled"`
+	// Algorithms are the accepted proof algorithms (asymmetric only);
+	// empty accepts all supported ones.
+	Algorithms []string `json:"algorithms"`
+	// ProofLifetime is how long after its iat a proof is accepted (default
+	// 2m, at most 5m).
+	ProofLifetime string `json:"proofLifetime"`
+	// RequireNonce demands server-provided nonces at the token endpoint.
+	RequireNonce bool `json:"requireNonce"`
+	// NonceLifetime is how long a nonce is valid (default 5m, at most 30m).
+	NonceLifetime string `json:"nonceLifetime"`
+}
+
+func (d DPoP) serverConfig() (server.DPoPConfig, error) {
+	cfg := server.DPoPConfig{Disabled: d.Disabled, Algorithms: d.Algorithms, RequireNonce: d.RequireNonce}
+	if d.Disabled && (len(d.Algorithms) > 0 || d.ProofLifetime != "" || d.RequireNonce || d.NonceLifetime != "") {
+		return cfg, errors.New("oauth2.dpop: settings given but disabled is true")
+	}
+	for _, f := range []struct {
+		name string
+		raw  string
+		dst  *time.Duration
+	}{
+		{"proofLifetime", d.ProofLifetime, &cfg.ProofLifetime},
+		{"nonceLifetime", d.NonceLifetime, &cfg.NonceLifetime},
+	} {
+		if f.raw == "" {
+			continue
+		}
+		v, err := time.ParseDuration(f.raw)
+		if err != nil || v <= 0 {
+			return cfg, fmt.Errorf("oauth2.dpop.%s: invalid duration %q", f.name, f.raw)
+		}
+		*f.dst = v
+	}
+	if err := server.ValidateDPoPConfig(cfg); err != nil {
+		return cfg, fmt.Errorf("oauth2.%w", err)
+	}
+	return cfg, nil
 }
 
 // TokenExchange holds the token exchange (RFC 8693) configuration.

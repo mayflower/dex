@@ -240,6 +240,20 @@ func (_c *AuthRequestCreate) SetNillableResource(v *string) *AuthRequestCreate {
 	return _c
 }
 
+// SetDpopJkt sets the "dpop_jkt" field.
+func (_c *AuthRequestCreate) SetDpopJkt(v string) *AuthRequestCreate {
+	_c.mutation.SetDpopJkt(v)
+	return _c
+}
+
+// SetNillableDpopJkt sets the "dpop_jkt" field if the given value is not nil.
+func (_c *AuthRequestCreate) SetNillableDpopJkt(v *string) *AuthRequestCreate {
+	if v != nil {
+		_c.SetDpopJkt(*v)
+	}
+	return _c
+}
+
 // SetID sets the "id" field.
 func (_c *AuthRequestCreate) SetID(v string) *AuthRequestCreate {
 	_c.mutation.SetID(v)
@@ -308,6 +322,10 @@ func (_c *AuthRequestCreate) defaults() {
 	if _, ok := _c.mutation.Resource(); !ok {
 		v := authrequest.DefaultResource
 		_c.mutation.SetResource(v)
+	}
+	if _, ok := _c.mutation.DpopJkt(); !ok {
+		v := authrequest.DefaultDpopJkt
+		_c.mutation.SetDpopJkt(v)
 	}
 }
 
@@ -516,6 +534,10 @@ func (_c *AuthRequestCreate) createSpec() (*AuthRequest, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.Resource(); ok {
 		_spec.SetField(authrequest.FieldResource, field.TypeString, value)
 		_node.Resource = value
+	}
+	if value, ok := _c.mutation.DpopJkt(); ok {
+		_spec.SetField(authrequest.FieldDpopJkt, field.TypeString, value)
+		_node.DpopJkt = value
 	}
 	return _node, _spec
 }

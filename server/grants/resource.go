@@ -97,7 +97,7 @@ func issueAPIAccessToken(ctx context.Context, issuer *tokens.Issuer, a tokens.AP
 	}
 	return tokens.Response{
 		AccessToken: token,
-		TokenType:   "Bearer",
+		TokenType:   tokens.TokenTypeFor(a.DPoPJKT),
 		ExpiresIn:   int(claims.Expiry - claims.IssuedAt),
 		Scope:       claims.Scope,
 	}, nil
@@ -123,13 +123,14 @@ func issueResourceTokens(ctx context.Context, logger *slog.Logger, issuer *token
 		Scopes:   target.Scopes,
 		Lifetime: target.Lifetime(),
 		AuthTime: auth.AuthTime,
+		DPoPJKT:  auth.DPoPJKT,
 	})
 	if err != nil {
 		return fail("failed to issue API access token", err)
 	}
 	resp := tokens.Response{
 		AccessToken:  accessToken,
-		TokenType:    "Bearer",
+		TokenType:    tokens.TokenTypeFor(auth.DPoPJKT),
 		ExpiresIn:    int(claims.Expiry - claims.IssuedAt),
 		Scope:        claims.Scope,
 		RefreshToken: refreshToken,

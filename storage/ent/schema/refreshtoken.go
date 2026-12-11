@@ -93,6 +93,12 @@ func (RefreshToken) Fields() []ent.Field {
 		field.Time("last_used").
 			SchemaType(timeSchema).
 			Default(time.Now),
+		// JWK SHA-256 thumbprint of the bound DPoP key (RFC 9449); empty
+		// when unbound.
+		field.Text("dpop_jkt").
+			SchemaType(textSchema).
+			Default("").
+			Optional(),
 	}
 }
 

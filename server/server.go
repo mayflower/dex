@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -22,6 +24,7 @@ import (
 	"github.com/dexidp/dex/server/consent"
 	"github.com/dexidp/dex/server/device"
 	"github.com/dexidp/dex/server/discovery"
+	"github.com/dexidp/dex/server/dpop"
 	"github.com/dexidp/dex/server/grants"
 	"github.com/dexidp/dex/server/home"
 	"github.com/dexidp/dex/server/introspection"
@@ -40,6 +43,9 @@ import (
 // Server is the top level object.
 type Server struct {
 	issuerURL oauth2.IssuerURL
+
+	// dpop verifies DPoP proofs (RFC 9449); nil when DPoP is disabled.
+	dpop *dpop.Verifier
 
 	// In-memory cache of opened connectors.
 	connectors *connectors.Cache
@@ -138,6 +144,9 @@ func newServer(ctx context.Context, c Config) (*Server, error) {
 			return nil, fmt.Errorf("server: %w", err)
 		}
 	}
+	if s.dpop, err = dpopVerifier(c, s.issuerURL.String(), s.replay, rc.now); err != nil {
+		return nil, fmt.Errorf("server: %w", err)
+	}
 	s.connectors = connectors.NewCache(s.storage, connectors.Resolver(s.storage, s.logger, ConnectorsConfig))
 	s.backchannel = &backchannel.Notifier{
 		Storage:   s.storage,
@@ -159,6 +168,7 @@ func newServer(ctx context.Context, c Config) (*Server, error) {
 		PKCEMethods:     c.PKCE.CodeChallengeMethodsSupported,
 		SessionsEnabled: c.SessionConfig != nil,
 		IDJAGEnabled:    c.IDJAG != nil,
+		DPoP:            s.dpop,
 	}
 
 	if err := s.openConnectors(ctx, c); err != nil {
@@ -179,7 +189,7 @@ func newServer(ctx context.Context, c Config) (*Server, error) {
 		Instrument:   instrumentHandler(c.PrometheusRegistry),
 		RealIP:       router.ParseRealIP(c.RealIPHeader, c.TrustedRealIPCIDRs),
 		CORSOrigins:  c.AllowedOrigins,
-		CORSHeaders:  c.AllowedHeaders,
+		CORSHeaders:  corsHeaders(c.AllowedHeaders, s.dpop != nil),
 	}), c, rc)
 	s.mux = r
 
@@ -351,11 +361,15 @@ func (s *Server) mount(routes router.Mux, c Config, rc resolvedConfig) {
 			SupportedGrantTypes: rc.grantTypes,
 			IDJAG:               c.IDJAG,
 			IDJAGMetrics:        idJAGMetrics(c),
+			DPoP:                s.dpop,
+			TokenURL:            s.issuerURL.AbsURL("/token"),
 		},
 		&userinfo.Handler{
 			Issuer: s.issuerURL.String(),
 			Signer: c.Signer,
 			Logger: s.logger,
+			DPoP:   s.dpop,
+			URL:    s.issuerURL.AbsURL("/userinfo"),
 		},
 		&introspection.Handler{
 			Issuer:        s.issuerURL.String(),
@@ -394,6 +408,7 @@ func (s *Server) mount(routes router.Mux, c Config, rc resolvedConfig) {
 			MFAEnabled:             len(c.MFAProviders) > 0,
 			DefaultMFAChain:        c.DefaultMFAChain,
 			SkipApproval:           c.SkipApprovalScreen,
+			DPoPDisabled:           s.dpop == nil,
 		},
 		&mfa.Handler{
 			Storage:         s.storage,
@@ -503,4 +518,13 @@ func (s *Server) startGarbageCollection(ctx context.Context, frequency time.Dura
 // server still serves directly (e.g. /healthz).
 func (s *Server) renderError(r *http.Request, w http.ResponseWriter, status int, description string) {
 	templates.RenderError(s.templates, s.logger, r, w, status, description)
+}
+
+// corsHeaders adds the DPoP request header (RFC 9449 §4.1) to the allowed
+// CORS headers, so that browser clients can send proofs.
+func corsHeaders(allowed []string, dpopEnabled bool) []string {
+	if !dpopEnabled || slices.ContainsFunc(allowed, func(h string) bool { return strings.EqualFold(h, dpop.HeaderName) }) {
+		return allowed
+	}
+	return append(slices.Clone(allowed), dpop.HeaderName)
 }

@@ -39,6 +39,9 @@ type APIAuthorization struct {
 	// ExchangedFrom records, for a token obtained by token exchange, the
 	// Dex access tokens it was derived from (see ExchangeProvenance).
 	ExchangedFrom []ExchangeProvenance
+	// DPoPJKT binds the token to a DPoP key (cnf.jkt, RFC 9449), empty for
+	// a bearer token.
+	DPoPJKT string
 }
 
 // ExchangeProvenance identifies a Dex access token another token was
@@ -68,6 +71,17 @@ type APIAccessTokenClaims struct {
 	AuthTime int64 `json:"auth_time,omitempty"`
 	// ExchangedFrom is the token's exchange provenance, oldest first.
 	ExchangedFrom []ExchangeProvenance `json:"exchanged_from,omitempty"`
+	// Confirmation binds the token to a DPoP key (RFC 9449 §6.1).
+	Confirmation *Confirmation `json:"cnf,omitempty"`
+}
+
+// JKT returns the DPoP key thumbprint the token is bound to, empty for a
+// bearer token.
+func (c APIAccessTokenClaims) JKT() string {
+	if c.Confirmation == nil {
+		return ""
+	}
+	return c.Confirmation.JKT
 }
 
 // Scopes returns the granted scopes.
@@ -105,6 +119,7 @@ func (i *Issuer) SignAPIAccessToken(ctx context.Context, a APIAuthorization) (st
 		return "", APIAccessTokenClaims{}, errors.New("API access token descends from too many exchanges")
 	}
 	claims.ExchangedFrom = a.ExchangedFrom
+	claims.Confirmation = ConfirmationFor(a.DPoPJKT)
 	if !a.AuthTime.IsZero() {
 		claims.AuthTime = a.AuthTime.Unix()
 	}

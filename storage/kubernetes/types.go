@@ -467,6 +467,8 @@ type AuthRequest struct {
 	MaxAge   int       `json:"maxAge"`
 	AuthTime time.Time `json:"authTime,omitempty"`
 	Resource string    `json:"resource,omitempty"`
+
+	DPoPJKT string `json:"dpopJKT,omitempty"`
 }
 
 // AuthRequestList is a list of AuthRequests.
@@ -502,6 +504,7 @@ func toStorageAuthRequest(req AuthRequest) storage.AuthRequest {
 		MaxAge:              req.MaxAge,
 		AuthTime:            req.AuthTime,
 		Resource:            req.Resource,
+		DPoPJKT:             req.DPoPJKT,
 	}
 	return a
 }
@@ -537,6 +540,7 @@ func (cli *client) fromStorageAuthRequest(a storage.AuthRequest) AuthRequest {
 		MaxAge:              a.MaxAge,
 		AuthTime:            a.AuthTime,
 		Resource:            a.Resource,
+		DPoPJKT:             a.DPoPJKT,
 	}
 	return req
 }
@@ -630,6 +634,8 @@ type AuthCode struct {
 
 	SessionID string `json:"sessionID,omitempty"`
 	Resource  string `json:"resource,omitempty"`
+
+	DPoPJKT string `json:"dpopJKT,omitempty"`
 }
 
 // AuthCodeList is a list of AuthCodes.
@@ -662,6 +668,7 @@ func (cli *client) fromStorageAuthCode(a storage.AuthCode) AuthCode {
 		AuthTime:            a.AuthTime,
 		SessionID:           a.SessionID,
 		Resource:            a.Resource,
+		DPoPJKT:             a.DPoPJKT,
 	}
 }
 
@@ -683,6 +690,7 @@ func toStorageAuthCode(a AuthCode) storage.AuthCode {
 		AuthTime:  a.AuthTime,
 		SessionID: a.SessionID,
 		Resource:  a.Resource,
+		DPoPJKT:   a.DPoPJKT,
 	}
 }
 
@@ -710,6 +718,7 @@ type RefreshToken struct {
 	Resource string `json:"resource,omitempty"`
 
 	ResourceGrantType string `json:"resourceGrantType,omitempty"`
+	DPoPJKT           string `json:"dpopJKT,omitempty"`
 }
 
 // RefreshList is a list of refresh tokens.
@@ -735,6 +744,7 @@ func toStorageRefreshToken(r RefreshToken) storage.RefreshToken {
 
 		ResourceGrantType: r.ResourceGrantType,
 		Claims:            toStorageClaims(r.Claims),
+		DPoPJKT:           r.DPoPJKT,
 	}
 }
 
@@ -761,6 +771,7 @@ func (cli *client) fromStorageRefreshToken(r storage.RefreshToken) RefreshToken 
 
 		ResourceGrantType: r.ResourceGrantType,
 		Claims:            fromStorageClaims(r.Claims),
+		DPoPJKT:           r.DPoPJKT,
 	}
 }
 

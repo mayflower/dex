@@ -48,6 +48,9 @@ type Handler struct {
 	DefaultMFAChain []string
 	// SkipApproval disables the consent screen server-wide (see consent.Satisfied).
 	SkipApproval bool
+	// DPoPDisabled refuses dpop_jkt: with DPoP off a bound code could never
+	// be redeemed.
+	DPoPDisabled bool
 }
 
 // Mount registers the login routes. The /auth endpoint is both the entry

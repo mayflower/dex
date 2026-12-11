@@ -36,6 +36,11 @@ type Authorization struct {
 	// ResourceGrantType is the grant type that approved Resource (empty:
 	// authorization_code); its resource grant governs later refreshes.
 	ResourceGrantType string
+
+	// DPoPJKT is the thumbprint of the DPoP key (RFC 9449) the access token
+	// is bound to (cnf.jkt), and a refresh token created from this
+	// authorization; empty for bearer tokens.
+	DPoPJKT string
 }
 
 // TokenSet is what the /token endpoint returns for an Authorization.
@@ -44,6 +49,9 @@ type TokenSet struct {
 	IDToken      string
 	RefreshToken string
 	Expiry       time.Time
+	// DPoPJKT is the DPoP key the access token is bound to, empty for a
+	// bearer token.
+	DPoPJKT string
 }
 
 type Response struct {
@@ -62,11 +70,20 @@ type Response struct {
 func (ts TokenSet) Response(now time.Time) Response {
 	return Response{
 		AccessToken:  ts.AccessToken,
-		TokenType:    "bearer",
+		TokenType:    tokenType(ts.DPoPJKT),
 		ExpiresIn:    int(ts.Expiry.Sub(now).Seconds()),
 		RefreshToken: ts.RefreshToken,
 		IDToken:      ts.IDToken,
 	}
+}
+
+// tokenType keeps the historical lower-case "bearer" of the standard
+// response and reports DPoP for a bound token (RFC 9449 §5).
+func tokenType(jkt string) string {
+	if jkt != "" {
+		return TokenTypeFor(jkt)
+	}
+	return "bearer"
 }
 
 // Write marshals the response and writes it with the required OAuth2 cache

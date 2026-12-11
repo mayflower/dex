@@ -70,6 +70,7 @@ func RunTests(t *testing.T, newStorage func(t *testing.T) storage.Storage) {
 		{"ResourceCRUD", testResourceCRUD},
 		{"ResourceAuthorizationContext", testResourceAuthorizationContext},
 		{"ClientAuthentication", testClientAuthentication},
+		{"DPoPBinding", testDPoPBinding},
 	})
 }
 
@@ -2135,4 +2136,95 @@ func testResourceAuthorizationContext(t *testing.T, s storage.Storage) {
 	for _, r := range []storage.RefreshToken{refresh, legacy} {
 		require.NoError(t, s.DeleteRefresh(ctx, r.ID))
 	}
+}
+
+// testDPoPBinding checks that the DPoP key binding (RFC 9449) of auth
+// requests, auth codes and refresh tokens is persisted, survives updates and
+// reads back empty for unbound rows.
+func testDPoPBinding(t *testing.T, s storage.Storage) {
+	ctx := t.Context()
+	const jkt = "0ZcOCORZNYy-DWpqq30jZyJGHTN0d2HglBV3uiguA4I"
+	const otherJKT = "NzbLsXh8uDCcd-6MNwXF4W_7noWXFZAfHkxZsRGC9Xs"
+	claims := storage.Claims{UserID: "u1", Username: "jane", Email: "jane@example.com", EmailVerified: true}
+
+	bound := storage.AuthRequest{
+		ID: storage.NewID(), ClientID: "client1", ResponseTypes: []string{"code"},
+		Scopes: []string{"openid"}, RedirectURI: "https://localhost/cb", Expiry: neverExpire,
+		HMACKey: []byte("k"), DPoPJKT: jkt,
+	}
+	unbound := bound
+	unbound.ID, unbound.DPoPJKT = storage.NewID(), ""
+	require.NoError(t, s.CreateAuthRequest(ctx, bound))
+	require.NoError(t, s.CreateAuthRequest(ctx, unbound))
+	require.NoError(t, s.UpdateAuthRequest(ctx, bound.ID, func(a storage.AuthRequest) (storage.AuthRequest, error) {
+		a.LoggedIn, a.Claims, a.ConnectorID = true, claims, "ldap"
+		return a, nil
+	}))
+	got, err := s.GetAuthRequest(ctx, bound.ID)
+	require.NoError(t, err)
+	require.Equal(t, jkt, got.DPoPJKT, "login does not drop the DPoP binding")
+	got, err = s.GetAuthRequest(ctx, unbound.ID)
+	require.NoError(t, err)
+	require.Empty(t, got.DPoPJKT)
+
+	code := storage.AuthCode{
+		ID: storage.NewID(), ClientID: "client1", RedirectURI: "https://localhost/cb",
+		Scopes: []string{"openid"}, Expiry: neverExpire, ConnectorID: "ldap",
+		ConnectorData: []byte(`{}`), Claims: claims, DPoPJKT: jkt,
+	}
+	unboundCode := code
+	unboundCode.ID, unboundCode.DPoPJKT = storage.NewID(), ""
+	require.NoError(t, s.CreateAuthCode(ctx, code))
+	require.NoError(t, s.CreateAuthCode(ctx, unboundCode))
+	gotCode, err := s.GetAuthCode(ctx, code.ID)
+	require.NoError(t, err)
+	require.Equal(t, jkt, gotCode.DPoPJKT)
+	gotCode, err = s.GetAuthCode(ctx, unboundCode.ID)
+	require.NoError(t, err)
+	require.Empty(t, gotCode.DPoPJKT)
+
+	now := time.Now().UTC().Round(time.Millisecond)
+	refresh := storage.RefreshToken{
+		ID: storage.NewID(), Token: "t1", ClientID: "client1", ConnectorID: "ldap",
+		Scopes: []string{"openid", "offline_access"}, Claims: claims,
+		ConnectorData: []byte(`{}`), CreatedAt: now, LastUsed: now, DPoPJKT: jkt,
+	}
+	unboundRefresh := refresh
+	unboundRefresh.ID, unboundRefresh.DPoPJKT = storage.NewID(), ""
+	require.NoError(t, s.CreateRefresh(ctx, refresh))
+	require.NoError(t, s.CreateRefresh(ctx, unboundRefresh))
+	require.NoError(t, s.UpdateRefreshToken(ctx, refresh.ID, func(r storage.RefreshToken) (storage.RefreshToken, error) {
+		r.ObsoleteToken, r.Token, r.LastUsed = r.Token, "t2", now.Add(time.Minute)
+		return r, nil
+	}))
+	gotRefresh, err := s.GetRefresh(ctx, refresh.ID)
+	require.NoError(t, err)
+	require.Equal(t, "t2", gotRefresh.Token)
+	require.Equal(t, jkt, gotRefresh.DPoPJKT, "rotation keeps the DPoP binding")
+
+	// An unbound refresh token becomes bound, and a binding can be replaced
+	// and cleared again.
+	for _, want := range []string{otherJKT, ""} {
+		require.NoError(t, s.UpdateRefreshToken(ctx, unboundRefresh.ID, func(r storage.RefreshToken) (storage.RefreshToken, error) {
+			r.DPoPJKT = want
+			return r, nil
+		}))
+		gotRefresh, err = s.GetRefresh(ctx, unboundRefresh.ID)
+		require.NoError(t, err)
+		require.Equal(t, want, gotRefresh.DPoPJKT)
+	}
+	// Kubernetes storage does not implement listing refresh tokens.
+	all, err := s.ListRefreshTokens(ctx)
+	if err != nil && err.Error() == "not implemented" {
+		return
+	}
+	require.NoError(t, err)
+	found := false
+	for _, r := range all {
+		if r.ID == refresh.ID {
+			found = true
+			require.Equal(t, jkt, r.DPoPJKT, "listing reads the DPoP binding")
+		}
+	}
+	require.True(t, found)
 }

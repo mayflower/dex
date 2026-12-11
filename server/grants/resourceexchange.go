@@ -146,6 +146,7 @@ func (g *tokenExchange) exchangeResource(ctx context.Context, req *Request, clie
 		Lifetime:      lifetime,
 		AuthTime:      subject.authTime,
 		ExchangedFrom: subject.provenance,
+		DPoPJKT:       proofJKT(req),
 	})
 	if err != nil {
 		g.logger.ErrorContext(ctx, "failed to issue API access token", "err", err)
@@ -189,6 +190,12 @@ func (g *tokenExchange) accessTokenAuthority(ctx context.Context, req *Request, 
 		if claims, oerr = g.verifyAccessSubject(ctx, req); oerr != nil {
 			return nil, oerr
 		}
+	}
+	// A DPoP-bound token is useless without its key (RFC 9449); exchanging
+	// it would launder it into a token without the binding.
+	if claims.JKT() != "" {
+		g.logger.InfoContext(ctx, "resource token exchange refused: DPoP-bound subject token")
+		return nil, exchangeInvalid("DPoP-bound subject tokens cannot be exchanged.")
 	}
 	src, ok := grant.ExchangeSource(claims.Audience, "")
 	if !ok {

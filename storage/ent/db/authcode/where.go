@@ -144,6 +144,11 @@ func Resource(v string) predicate.AuthCode {
 	return predicate.AuthCode(sql.FieldEQ(FieldResource, v))
 }
 
+// DpopJkt applies equality check predicate on the "dpop_jkt" field. It's identical to DpopJktEQ.
+func DpopJkt(v string) predicate.AuthCode {
+	return predicate.AuthCode(sql.FieldEQ(FieldDpopJkt, v))
+}
+
 // ClientIDEQ applies the EQ predicate on the "client_id" field.
 func ClientIDEQ(v string) predicate.AuthCode {
 	return predicate.AuthCode(sql.FieldEQ(FieldClientID, v))
@@ -1102,6 +1107,81 @@ func ResourceEqualFold(v string) predicate.AuthCode {
 // ResourceContainsFold applies the ContainsFold predicate on the "resource" field.
 func ResourceContainsFold(v string) predicate.AuthCode {
 	return predicate.AuthCode(sql.FieldContainsFold(FieldResource, v))
+}
+
+// DpopJktEQ applies the EQ predicate on the "dpop_jkt" field.
+func DpopJktEQ(v string) predicate.AuthCode {
+	return predicate.AuthCode(sql.FieldEQ(FieldDpopJkt, v))
+}
+
+// DpopJktNEQ applies the NEQ predicate on the "dpop_jkt" field.
+func DpopJktNEQ(v string) predicate.AuthCode {
+	return predicate.AuthCode(sql.FieldNEQ(FieldDpopJkt, v))
+}
+
+// DpopJktIn applies the In predicate on the "dpop_jkt" field.
+func DpopJktIn(vs ...string) predicate.AuthCode {
+	return predicate.AuthCode(sql.FieldIn(FieldDpopJkt, vs...))
+}
+
+// DpopJktNotIn applies the NotIn predicate on the "dpop_jkt" field.
+func DpopJktNotIn(vs ...string) predicate.AuthCode {
+	return predicate.AuthCode(sql.FieldNotIn(FieldDpopJkt, vs...))
+}
+
+// DpopJktGT applies the GT predicate on the "dpop_jkt" field.
+func DpopJktGT(v string) predicate.AuthCode {
+	return predicate.AuthCode(sql.FieldGT(FieldDpopJkt, v))
+}
+
+// DpopJktGTE applies the GTE predicate on the "dpop_jkt" field.
+func DpopJktGTE(v string) predicate.AuthCode {
+	return predicate.AuthCode(sql.FieldGTE(FieldDpopJkt, v))
+}
+
+// DpopJktLT applies the LT predicate on the "dpop_jkt" field.
+func DpopJktLT(v string) predicate.AuthCode {
+	return predicate.AuthCode(sql.FieldLT(FieldDpopJkt, v))
+}
+
+// DpopJktLTE applies the LTE predicate on the "dpop_jkt" field.
+func DpopJktLTE(v string) predicate.AuthCode {
+	return predicate.AuthCode(sql.FieldLTE(FieldDpopJkt, v))
+}
+
+// DpopJktContains applies the Contains predicate on the "dpop_jkt" field.
+func DpopJktContains(v string) predicate.AuthCode {
+	return predicate.AuthCode(sql.FieldContains(FieldDpopJkt, v))
+}
+
+// DpopJktHasPrefix applies the HasPrefix predicate on the "dpop_jkt" field.
+func DpopJktHasPrefix(v string) predicate.AuthCode {
+	return predicate.AuthCode(sql.FieldHasPrefix(FieldDpopJkt, v))
+}
+
+// DpopJktHasSuffix applies the HasSuffix predicate on the "dpop_jkt" field.
+func DpopJktHasSuffix(v string) predicate.AuthCode {
+	return predicate.AuthCode(sql.FieldHasSuffix(FieldDpopJkt, v))
+}
+
+// DpopJktIsNil applies the IsNil predicate on the "dpop_jkt" field.
+func DpopJktIsNil() predicate.AuthCode {
+	return predicate.AuthCode(sql.FieldIsNull(FieldDpopJkt))
+}
+
+// DpopJktNotNil applies the NotNil predicate on the "dpop_jkt" field.
+func DpopJktNotNil() predicate.AuthCode {
+	return predicate.AuthCode(sql.FieldNotNull(FieldDpopJkt))
+}
+
+// DpopJktEqualFold applies the EqualFold predicate on the "dpop_jkt" field.
+func DpopJktEqualFold(v string) predicate.AuthCode {
+	return predicate.AuthCode(sql.FieldEqualFold(FieldDpopJkt, v))
+}
+
+// DpopJktContainsFold applies the ContainsFold predicate on the "dpop_jkt" field.
+func DpopJktContainsFold(v string) predicate.AuthCode {
+	return predicate.AuthCode(sql.FieldContainsFold(FieldDpopJkt, v))
 }
 
 // And groups predicates with the AND operator between them.

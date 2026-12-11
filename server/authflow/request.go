@@ -14,6 +14,7 @@ import (
 	"github.com/coreos/go-oidc/v3/oidc"
 
 	conns "github.com/dexidp/dex/server/connectors"
+	"github.com/dexidp/dex/server/dpop"
 	"github.com/dexidp/dex/server/oauth2"
 	"github.com/dexidp/dex/server/resources"
 	"github.com/dexidp/dex/server/signer"
@@ -371,6 +372,21 @@ func (h *Handler) parseAuthorizationRequest(r *http.Request) (*storage.AuthReque
 		}
 	}
 
+	// dpop_jkt binds the code to a DPoP key (RFC 9449 §10). Tokens returned
+	// from this endpoint cannot be bound, so a binding requires
+	// response_type=code: no implicit or hybrid access or ID token.
+	dpopJKT := q.Get("dpop_jkt")
+	if q.Has("dpop_jkt") {
+		switch {
+		case h.DPoPDisabled:
+			return nil, "", newredirectedAuthErr(oauth2.InvalidRequest, "DPoP is not supported by this server.")
+		case !dpop.ValidJKT(dpopJKT):
+			return nil, "", newredirectedAuthErr(oauth2.InvalidRequest, "Invalid dpop_jkt: a base64url SHA-256 JWK thumbprint is required.")
+		case rt.token || rt.idToken:
+			return nil, "", newredirectedAuthErr(oauth2.InvalidRequest, "dpop_jkt requires response_type=code.")
+		}
+	}
+
 	prompt, err := oauth2.ParsePrompt(q.Get("prompt"))
 	if err != nil {
 		return nil, "", newredirectedAuthErr(oauth2.InvalidRequest, "Invalid prompt parameter: %v", err)
@@ -412,6 +428,7 @@ func (h *Handler) parseAuthorizationRequest(r *http.Request) (*storage.AuthReque
 		ResponseTypes:       responseTypes,
 		Resource:            resource,
 		ConnectorID:         connectorID,
+		DPoPJKT:             dpopJKT,
 		PKCE: storage.PKCE{
 			CodeChallenge:       codeChallenge,
 			CodeChallengeMethod: codeChallengeMethod,

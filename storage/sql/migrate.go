@@ -575,4 +575,13 @@ var migrations = []migration{
 			`alter table refresh_token add column resource_grant_type text not null default '';`,
 		},
 	},
+	{
+		stmts: []string{
+			// JWK SHA-256 thumbprint of the DPoP key (RFC 9449) the row is
+			// bound to; NULL when unbound.
+			`alter table auth_request add column dpop_jkt text;`,
+			`alter table auth_code add column dpop_jkt text;`,
+			`alter table refresh_token add column dpop_jkt text;`,
+		},
+	},
 }

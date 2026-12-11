@@ -19,6 +19,8 @@ type Error struct {
 	// RetryAfter, if set, is sent in the Retry-After header, rounded down to
 	// whole seconds.
 	RetryAfter time.Duration
+	// DPoPNonce, if set, is sent in the DPoP-Nonce header (RFC 9449 §8).
+	DPoPNonce string
 }
 
 func (e *Error) Error() string {

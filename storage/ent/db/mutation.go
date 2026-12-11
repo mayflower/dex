@@ -81,6 +81,7 @@ type AuthCodeMutation struct {
 	auth_time                 *time.Time
 	session_id                *string
 	resource                  *string
+	dpop_jkt                  *string
 	clearedFields             map[string]struct{}
 	done                      bool
 	oldValue                  func(context.Context) (*AuthCode, error)
@@ -936,6 +937,55 @@ func (m *AuthCodeMutation) ResetResource() {
 	m.resource = nil
 }
 
+// SetDpopJkt sets the "dpop_jkt" field.
+func (m *AuthCodeMutation) SetDpopJkt(s string) {
+	m.dpop_jkt = &s
+}
+
+// DpopJkt returns the value of the "dpop_jkt" field in the mutation.
+func (m *AuthCodeMutation) DpopJkt() (r string, exists bool) {
+	v := m.dpop_jkt
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldDpopJkt returns the old "dpop_jkt" field's value of the AuthCode entity.
+// If the AuthCode object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AuthCodeMutation) OldDpopJkt(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldDpopJkt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldDpopJkt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldDpopJkt: %w", err)
+	}
+	return oldValue.DpopJkt, nil
+}
+
+// ClearDpopJkt clears the value of the "dpop_jkt" field.
+func (m *AuthCodeMutation) ClearDpopJkt() {
+	m.dpop_jkt = nil
+	m.clearedFields[authcode.FieldDpopJkt] = struct{}{}
+}
+
+// DpopJktCleared returns if the "dpop_jkt" field was cleared in this mutation.
+func (m *AuthCodeMutation) DpopJktCleared() bool {
+	_, ok := m.clearedFields[authcode.FieldDpopJkt]
+	return ok
+}
+
+// ResetDpopJkt resets all changes to the "dpop_jkt" field.
+func (m *AuthCodeMutation) ResetDpopJkt() {
+	m.dpop_jkt = nil
+	delete(m.clearedFields, authcode.FieldDpopJkt)
+}
+
 // Where appends a list predicates to the AuthCodeMutation builder.
 func (m *AuthCodeMutation) Where(ps ...predicate.AuthCode) {
 	m.predicates = append(m.predicates, ps...)
@@ -970,7 +1020,7 @@ func (m *AuthCodeMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *AuthCodeMutation) Fields() []string {
-	fields := make([]string, 0, 18)
+	fields := make([]string, 0, 19)
 	if m.client_id != nil {
 		fields = append(fields, authcode.FieldClientID)
 	}
@@ -1025,6 +1075,9 @@ func (m *AuthCodeMutation) Fields() []string {
 	if m.resource != nil {
 		fields = append(fields, authcode.FieldResource)
 	}
+	if m.dpop_jkt != nil {
+		fields = append(fields, authcode.FieldDpopJkt)
+	}
 	return fields
 }
 
@@ -1069,6 +1122,8 @@ func (m *AuthCodeMutation) Field(name string) (ent.Value, bool) {
 		return m.SessionID()
 	case authcode.FieldResource:
 		return m.Resource()
+	case authcode.FieldDpopJkt:
+		return m.DpopJkt()
 	}
 	return nil, false
 }
@@ -1114,6 +1169,8 @@ func (m *AuthCodeMutation) OldField(ctx context.Context, name string) (ent.Value
 		return m.OldSessionID(ctx)
 	case authcode.FieldResource:
 		return m.OldResource(ctx)
+	case authcode.FieldDpopJkt:
+		return m.OldDpopJkt(ctx)
 	}
 	return nil, fmt.Errorf("unknown AuthCode field %s", name)
 }
@@ -1249,6 +1306,13 @@ func (m *AuthCodeMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetResource(v)
 		return nil
+	case authcode.FieldDpopJkt:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetDpopJkt(v)
+		return nil
 	}
 	return fmt.Errorf("unknown AuthCode field %s", name)
 }
@@ -1294,6 +1358,9 @@ func (m *AuthCodeMutation) ClearedFields() []string {
 	if m.FieldCleared(authcode.FieldSessionID) {
 		fields = append(fields, authcode.FieldSessionID)
 	}
+	if m.FieldCleared(authcode.FieldDpopJkt) {
+		fields = append(fields, authcode.FieldDpopJkt)
+	}
 	return fields
 }
 
@@ -1322,6 +1389,9 @@ func (m *AuthCodeMutation) ClearField(name string) error {
 		return nil
 	case authcode.FieldSessionID:
 		m.ClearSessionID()
+		return nil
+	case authcode.FieldDpopJkt:
+		m.ClearDpopJkt()
 		return nil
 	}
 	return fmt.Errorf("unknown AuthCode nullable field %s", name)
@@ -1384,6 +1454,9 @@ func (m *AuthCodeMutation) ResetField(name string) error {
 		return nil
 	case authcode.FieldResource:
 		m.ResetResource()
+		return nil
+	case authcode.FieldDpopJkt:
+		m.ResetDpopJkt()
 		return nil
 	}
 	return fmt.Errorf("unknown AuthCode field %s", name)
@@ -1473,6 +1546,7 @@ type AuthRequestMutation struct {
 	addmax_age                *int
 	auth_time                 *time.Time
 	resource                  *string
+	dpop_jkt                  *string
 	clearedFields             map[string]struct{}
 	done                      bool
 	oldValue                  func(context.Context) (*AuthRequest, error)
@@ -2665,6 +2739,55 @@ func (m *AuthRequestMutation) ResetResource() {
 	m.resource = nil
 }
 
+// SetDpopJkt sets the "dpop_jkt" field.
+func (m *AuthRequestMutation) SetDpopJkt(s string) {
+	m.dpop_jkt = &s
+}
+
+// DpopJkt returns the value of the "dpop_jkt" field in the mutation.
+func (m *AuthRequestMutation) DpopJkt() (r string, exists bool) {
+	v := m.dpop_jkt
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldDpopJkt returns the old "dpop_jkt" field's value of the AuthRequest entity.
+// If the AuthRequest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AuthRequestMutation) OldDpopJkt(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldDpopJkt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldDpopJkt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldDpopJkt: %w", err)
+	}
+	return oldValue.DpopJkt, nil
+}
+
+// ClearDpopJkt clears the value of the "dpop_jkt" field.
+func (m *AuthRequestMutation) ClearDpopJkt() {
+	m.dpop_jkt = nil
+	m.clearedFields[authrequest.FieldDpopJkt] = struct{}{}
+}
+
+// DpopJktCleared returns if the "dpop_jkt" field was cleared in this mutation.
+func (m *AuthRequestMutation) DpopJktCleared() bool {
+	_, ok := m.clearedFields[authrequest.FieldDpopJkt]
+	return ok
+}
+
+// ResetDpopJkt resets all changes to the "dpop_jkt" field.
+func (m *AuthRequestMutation) ResetDpopJkt() {
+	m.dpop_jkt = nil
+	delete(m.clearedFields, authrequest.FieldDpopJkt)
+}
+
 // Where appends a list predicates to the AuthRequestMutation builder.
 func (m *AuthRequestMutation) Where(ps ...predicate.AuthRequest) {
 	m.predicates = append(m.predicates, ps...)
@@ -2699,7 +2822,7 @@ func (m *AuthRequestMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *AuthRequestMutation) Fields() []string {
-	fields := make([]string, 0, 26)
+	fields := make([]string, 0, 27)
 	if m.client_id != nil {
 		fields = append(fields, authrequest.FieldClientID)
 	}
@@ -2778,6 +2901,9 @@ func (m *AuthRequestMutation) Fields() []string {
 	if m.resource != nil {
 		fields = append(fields, authrequest.FieldResource)
 	}
+	if m.dpop_jkt != nil {
+		fields = append(fields, authrequest.FieldDpopJkt)
+	}
 	return fields
 }
 
@@ -2838,6 +2964,8 @@ func (m *AuthRequestMutation) Field(name string) (ent.Value, bool) {
 		return m.AuthTime()
 	case authrequest.FieldResource:
 		return m.Resource()
+	case authrequest.FieldDpopJkt:
+		return m.DpopJkt()
 	}
 	return nil, false
 }
@@ -2899,6 +3027,8 @@ func (m *AuthRequestMutation) OldField(ctx context.Context, name string) (ent.Va
 		return m.OldAuthTime(ctx)
 	case authrequest.FieldResource:
 		return m.OldResource(ctx)
+	case authrequest.FieldDpopJkt:
+		return m.OldDpopJkt(ctx)
 	}
 	return nil, fmt.Errorf("unknown AuthRequest field %s", name)
 }
@@ -3090,6 +3220,13 @@ func (m *AuthRequestMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetResource(v)
 		return nil
+	case authrequest.FieldDpopJkt:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetDpopJkt(v)
+		return nil
 	}
 	return fmt.Errorf("unknown AuthRequest field %s", name)
 }
@@ -3153,6 +3290,9 @@ func (m *AuthRequestMutation) ClearedFields() []string {
 	if m.FieldCleared(authrequest.FieldAuthTime) {
 		fields = append(fields, authrequest.FieldAuthTime)
 	}
+	if m.FieldCleared(authrequest.FieldDpopJkt) {
+		fields = append(fields, authrequest.FieldDpopJkt)
+	}
 	return fields
 }
 
@@ -3184,6 +3324,9 @@ func (m *AuthRequestMutation) ClearField(name string) error {
 		return nil
 	case authrequest.FieldAuthTime:
 		m.ClearAuthTime()
+		return nil
+	case authrequest.FieldDpopJkt:
+		m.ClearDpopJkt()
 		return nil
 	}
 	return fmt.Errorf("unknown AuthRequest nullable field %s", name)
@@ -3270,6 +3413,9 @@ func (m *AuthRequestMutation) ResetField(name string) error {
 		return nil
 	case authrequest.FieldResource:
 		m.ResetResource()
+		return nil
+	case authrequest.FieldDpopJkt:
+		m.ResetDpopJkt()
 		return nil
 	}
 	return fmt.Errorf("unknown AuthRequest field %s", name)
@@ -10204,6 +10350,7 @@ type RefreshTokenMutation struct {
 	resource_grant_type       *string
 	created_at                *time.Time
 	last_used                 *time.Time
+	dpop_jkt                  *string
 	clearedFields             map[string]struct{}
 	done                      bool
 	oldValue                  func(context.Context) (*RefreshToken, error)
@@ -10997,6 +11144,55 @@ func (m *RefreshTokenMutation) ResetLastUsed() {
 	m.last_used = nil
 }
 
+// SetDpopJkt sets the "dpop_jkt" field.
+func (m *RefreshTokenMutation) SetDpopJkt(s string) {
+	m.dpop_jkt = &s
+}
+
+// DpopJkt returns the value of the "dpop_jkt" field in the mutation.
+func (m *RefreshTokenMutation) DpopJkt() (r string, exists bool) {
+	v := m.dpop_jkt
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldDpopJkt returns the old "dpop_jkt" field's value of the RefreshToken entity.
+// If the RefreshToken object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *RefreshTokenMutation) OldDpopJkt(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldDpopJkt is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldDpopJkt requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldDpopJkt: %w", err)
+	}
+	return oldValue.DpopJkt, nil
+}
+
+// ClearDpopJkt clears the value of the "dpop_jkt" field.
+func (m *RefreshTokenMutation) ClearDpopJkt() {
+	m.dpop_jkt = nil
+	m.clearedFields[refreshtoken.FieldDpopJkt] = struct{}{}
+}
+
+// DpopJktCleared returns if the "dpop_jkt" field was cleared in this mutation.
+func (m *RefreshTokenMutation) DpopJktCleared() bool {
+	_, ok := m.clearedFields[refreshtoken.FieldDpopJkt]
+	return ok
+}
+
+// ResetDpopJkt resets all changes to the "dpop_jkt" field.
+func (m *RefreshTokenMutation) ResetDpopJkt() {
+	m.dpop_jkt = nil
+	delete(m.clearedFields, refreshtoken.FieldDpopJkt)
+}
+
 // Where appends a list predicates to the RefreshTokenMutation builder.
 func (m *RefreshTokenMutation) Where(ps ...predicate.RefreshToken) {
 	m.predicates = append(m.predicates, ps...)
@@ -11031,7 +11227,7 @@ func (m *RefreshTokenMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *RefreshTokenMutation) Fields() []string {
-	fields := make([]string, 0, 17)
+	fields := make([]string, 0, 18)
 	if m.client_id != nil {
 		fields = append(fields, refreshtoken.FieldClientID)
 	}
@@ -11083,6 +11279,9 @@ func (m *RefreshTokenMutation) Fields() []string {
 	if m.last_used != nil {
 		fields = append(fields, refreshtoken.FieldLastUsed)
 	}
+	if m.dpop_jkt != nil {
+		fields = append(fields, refreshtoken.FieldDpopJkt)
+	}
 	return fields
 }
 
@@ -11125,6 +11324,8 @@ func (m *RefreshTokenMutation) Field(name string) (ent.Value, bool) {
 		return m.CreatedAt()
 	case refreshtoken.FieldLastUsed:
 		return m.LastUsed()
+	case refreshtoken.FieldDpopJkt:
+		return m.DpopJkt()
 	}
 	return nil, false
 }
@@ -11168,6 +11369,8 @@ func (m *RefreshTokenMutation) OldField(ctx context.Context, name string) (ent.V
 		return m.OldCreatedAt(ctx)
 	case refreshtoken.FieldLastUsed:
 		return m.OldLastUsed(ctx)
+	case refreshtoken.FieldDpopJkt:
+		return m.OldDpopJkt(ctx)
 	}
 	return nil, fmt.Errorf("unknown RefreshToken field %s", name)
 }
@@ -11296,6 +11499,13 @@ func (m *RefreshTokenMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetLastUsed(v)
 		return nil
+	case refreshtoken.FieldDpopJkt:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetDpopJkt(v)
+		return nil
 	}
 	return fmt.Errorf("unknown RefreshToken field %s", name)
 }
@@ -11335,6 +11545,9 @@ func (m *RefreshTokenMutation) ClearedFields() []string {
 	if m.FieldCleared(refreshtoken.FieldConnectorData) {
 		fields = append(fields, refreshtoken.FieldConnectorData)
 	}
+	if m.FieldCleared(refreshtoken.FieldDpopJkt) {
+		fields = append(fields, refreshtoken.FieldDpopJkt)
+	}
 	return fields
 }
 
@@ -11357,6 +11570,9 @@ func (m *RefreshTokenMutation) ClearField(name string) error {
 		return nil
 	case refreshtoken.FieldConnectorData:
 		m.ClearConnectorData()
+		return nil
+	case refreshtoken.FieldDpopJkt:
+		m.ClearDpopJkt()
 		return nil
 	}
 	return fmt.Errorf("unknown RefreshToken nullable field %s", name)
@@ -11416,6 +11632,9 @@ func (m *RefreshTokenMutation) ResetField(name string) error {
 		return nil
 	case refreshtoken.FieldLastUsed:
 		m.ResetLastUsed()
+		return nil
+	case refreshtoken.FieldDpopJkt:
+		m.ResetDpopJkt()
 		return nil
 	}
 	return fmt.Errorf("unknown RefreshToken field %s", name)

@@ -378,6 +378,10 @@ type AuthRequest struct {
 	// WebAuthnSessionData stores temporary WebAuthn ceremony data (challenge, etc.)
 	// between Begin and Finish calls. JSON-encoded webauthn.SessionData.
 	WebAuthnSessionData []byte
+
+	// DPoPJKT is the JWK SHA-256 thumbprint of the DPoP key the client bound
+	// the authorization code to (RFC 9449 §10, dpop_jkt), or empty.
+	DPoPJKT string
 }
 
 // AuthCode represents a code which can be exchanged for an OAuth2 token response.
@@ -429,6 +433,11 @@ type AuthCode struct {
 
 	// PKCE CodeChallenge and CodeChallengeMethod
 	PKCE PKCE
+
+	// DPoPJKT is the JWK SHA-256 thumbprint of the DPoP key the code is
+	// bound to (RFC 9449 §10), or empty. Only a token request with a proof
+	// of that key redeems it.
+	DPoPJKT string
 }
 
 // RefreshToken is an OAuth2 refresh token which allows a client to request new
@@ -472,6 +481,10 @@ type RefreshToken struct {
 	// Resource and governs its refreshes: empty for authorization_code, or
 	// the device flow's grant type.
 	ResourceGrantType string
+	// DPoPJKT is the JWK SHA-256 thumbprint of the DPoP key this refresh
+	// token is bound to (RFC 9449 §5), or empty for an unbound token. Once
+	// set, the binding is kept across rotation.
+	DPoPJKT string
 }
 
 // RefreshTokenRef is a reference object that contains metadata about refresh tokens.

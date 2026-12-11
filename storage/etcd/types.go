@@ -28,6 +28,8 @@ type AuthCode struct {
 	AuthTime  time.Time `json:"auth_time"`
 	SessionID string    `json:"session_id,omitempty"`
 	Resource  string    `json:"resource,omitempty"`
+
+	DPoPJKT string `json:"dpop_jkt,omitempty"`
 }
 
 func toStorageAuthCode(a AuthCode) storage.AuthCode {
@@ -48,6 +50,7 @@ func toStorageAuthCode(a AuthCode) storage.AuthCode {
 		AuthTime:  a.AuthTime,
 		SessionID: a.SessionID,
 		Resource:  a.Resource,
+		DPoPJKT:   a.DPoPJKT,
 	}
 }
 
@@ -67,6 +70,7 @@ func fromStorageAuthCode(a storage.AuthCode) AuthCode {
 		AuthTime:            a.AuthTime,
 		SessionID:           a.SessionID,
 		Resource:            a.Resource,
+		DPoPJKT:             a.DPoPJKT,
 	}
 }
 
@@ -105,6 +109,8 @@ type AuthRequest struct {
 	MaxAge   int       `json:"max_age"`
 	AuthTime time.Time `json:"auth_time"`
 	Resource string    `json:"resource,omitempty"`
+
+	DPoPJKT string `json:"dpop_jkt,omitempty"`
 }
 
 func fromStorageAuthRequest(a storage.AuthRequest) AuthRequest {
@@ -131,6 +137,7 @@ func fromStorageAuthRequest(a storage.AuthRequest) AuthRequest {
 		MaxAge:              a.MaxAge,
 		AuthTime:            a.AuthTime,
 		Resource:            a.Resource,
+		DPoPJKT:             a.DPoPJKT,
 	}
 }
 
@@ -160,6 +167,7 @@ func toStorageAuthRequest(a AuthRequest) storage.AuthRequest {
 		MaxAge:              a.MaxAge,
 		AuthTime:            a.AuthTime,
 		Resource:            a.Resource,
+		DPoPJKT:             a.DPoPJKT,
 	}
 }
 
@@ -186,6 +194,7 @@ type RefreshToken struct {
 	Resource string `json:"resource,omitempty"`
 
 	ResourceGrantType string `json:"resource_grant_type,omitempty"`
+	DPoPJKT           string `json:"dpop_jkt,omitempty"`
 }
 
 func toStorageRefreshToken(r RefreshToken) storage.RefreshToken {
@@ -204,6 +213,7 @@ func toStorageRefreshToken(r RefreshToken) storage.RefreshToken {
 
 		ResourceGrantType: r.ResourceGrantType,
 		Claims:            toStorageClaims(r.Claims),
+		DPoPJKT:           r.DPoPJKT,
 	}
 }
 
@@ -223,6 +233,7 @@ func fromStorageRefreshToken(r storage.RefreshToken) RefreshToken {
 
 		ResourceGrantType: r.ResourceGrantType,
 		Claims:            fromStorageClaims(r.Claims),
+		DPoPJKT:           r.DPoPJKT,
 	}
 }
 

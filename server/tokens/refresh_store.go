@@ -44,6 +44,7 @@ func (rt *RefreshStore) Create(ctx context.Context, auth Authorization) (string,
 		LastUsed:      rt.now(),
 
 		ResourceGrantType: auth.ResourceGrantType,
+		DPoPJKT:           auth.DPoPJKT,
 	}
 
 	rawToken, err := internal.Marshal(&internal.RefreshToken{RefreshId: refresh.ID, Token: refresh.Token})
@@ -149,6 +150,19 @@ func ClaimsFromIdentity(identity connector.Identity) storage.Claims {
 // between the two reuses the new token. A failed resolve, finalize or offline
 // session update undoes the claim.
 func (rt *RefreshStore) Rotate(ctx context.Context, storageToken *storage.RefreshToken, requestToken *internal.RefreshToken, strategy *RefreshStrategy, freshIdentity func(context.Context) (connector.Identity, error)) (string, connector.Identity, error) {
+	return rt.RotateBound(ctx, storageToken, requestToken, "", strategy, freshIdentity)
+}
+
+// ErrRefreshTokenBoundToOtherKey is returned when a refresh token bound to a
+// DPoP key is rotated with a proof of another key, or without a proof.
+var ErrRefreshTokenBoundToOtherKey = errors.New("refresh token is bound to another DPoP key")
+
+// RotateBound is Rotate for a request with a verified DPoP proof of the key
+// dpopJKT (empty without one). The claim checks the binding on the live
+// row: a token bound to another key is refused even when a concurrent
+// request bound it after the caller read it, and an unbound token is bound
+// to dpopJKT from now on.
+func (rt *RefreshStore) RotateBound(ctx context.Context, storageToken *storage.RefreshToken, requestToken *internal.RefreshToken, dpopJKT string, strategy *RefreshStrategy, freshIdentity func(context.Context) (connector.Identity, error)) (string, connector.Identity, error) {
 	newToken := &internal.RefreshToken{
 		Token:     requestToken.Token,
 		RefreshId: requestToken.RefreshId,
@@ -159,12 +173,20 @@ func (rt *RefreshStore) Rotate(ctx context.Context, storageToken *storage.Refres
 	mint := false
 	var claimedFrom time.Time
 	var prevObsolete string
+	bound := false // this claim bound the token to dpopJKT
 
 	// Claim: decide reuse or rotation from the live row.
 	claim := func(old storage.RefreshToken) (storage.RefreshToken, error) {
 		// Reset per execution: a backend that retries the updater (kubernetes,
 		// on conflict) must not carry a stale decision from an earlier run.
-		mint = false
+		mint, bound = false, false
+
+		switch {
+		case old.DPoPJKT != "" && old.DPoPJKT != dpopJKT:
+			return old, ErrRefreshTokenBoundToOtherKey
+		case old.DPoPJKT == "" && dpopJKT != "":
+			old.DPoPJKT, bound = dpopJKT, true
+		}
 
 		rotationEnabled := strategy.RotationEnabled()
 		reusingAllowed := strategy.AllowedToReuse(old.LastUsed)
@@ -222,7 +244,7 @@ func (rt *RefreshStore) Rotate(ctx context.Context, storageToken *storage.Refres
 		var idErr error
 		ident, idErr = freshIdentity(ctx)
 		if idErr != nil {
-			rt.undoClaim(ctx, storageToken.ID, strategy.RotationEnabled(), newToken.Token, prevObsolete, lastUsed, claimedFrom)
+			rt.undoClaim(ctx, storageToken.ID, strategy.RotationEnabled(), bound, newToken.Token, prevObsolete, lastUsed, claimedFrom)
 			return "", ident, idErr
 		}
 
@@ -245,14 +267,14 @@ func (rt *RefreshStore) Rotate(ctx context.Context, storageToken *storage.Refres
 
 		if err := rt.storage.UpdateRefreshToken(ctx, storageToken.ID, finalize); err != nil {
 			rt.logger.ErrorContext(ctx, "failed to finalize refresh token rotation", "err", err)
-			rt.undoClaim(ctx, storageToken.ID, strategy.RotationEnabled(), newToken.Token, prevObsolete, lastUsed, claimedFrom)
+			rt.undoClaim(ctx, storageToken.ID, strategy.RotationEnabled(), bound, newToken.Token, prevObsolete, lastUsed, claimedFrom)
 			return "", ident, err
 		}
 	}
 
 	if err := rt.updateOfflineSession(ctx, storageToken, ident, lastUsed); err != nil {
 		if mint {
-			rt.undoClaim(ctx, storageToken.ID, strategy.RotationEnabled(), newToken.Token, prevObsolete, lastUsed, claimedFrom)
+			rt.undoClaim(ctx, storageToken.ID, strategy.RotationEnabled(), bound, newToken.Token, prevObsolete, lastUsed, claimedFrom)
 		}
 		return "", ident, err
 	}
@@ -267,8 +289,9 @@ func (rt *RefreshStore) Rotate(ctx context.Context, storageToken *storage.Refres
 
 // undoClaim rolls a claim back after a failed resolution, finalize or offline
 // session update. The guard applies only to a row still showing our own claim;
-// an undo that itself fails is logged and otherwise ignored.
-func (rt *RefreshStore) undoClaim(ctx context.Context, id string, rotate bool, mintedToken, prevObsolete string, lastUsed, claimedFrom time.Time) {
+// an undo that itself fails is logged and otherwise ignored. unbind removes a
+// DPoP binding the claim added.
+func (rt *RefreshStore) undoClaim(ctx context.Context, id string, rotate, unbind bool, mintedToken, prevObsolete string, lastUsed, claimedFrom time.Time) {
 	err := rt.storage.UpdateRefreshToken(ctx, id, func(old storage.RefreshToken) (storage.RefreshToken, error) {
 		if old.Token != mintedToken || old.LastUsed.Before(lastUsed) {
 			return old, nil
@@ -278,6 +301,9 @@ func (rt *RefreshStore) undoClaim(ctx context.Context, id string, rotate bool, m
 			old.ObsoleteToken = prevObsolete
 		}
 		old.LastUsed = claimedFrom
+		if unbind {
+			old.DPoPJKT = ""
+		}
 		return old, nil
 	})
 	if err != nil {
