@@ -28,9 +28,9 @@ This DEP proposes two layers.
    signed by external issuers through the JWT bearer grant ([RFC 7523]).
    Each trust entry names an exact issuer, the assertion **profiles** it may
    assert, an optional **tenant** partition, its keys and algorithms, and how
-   its subjects become Dex principals (**identity binding**). Verification is
-   strict and profile-typed, so trusting an issuer for one kind of assertion
-   never lets it assert another.
+   its subjects become Dex principals. Verification is strict and
+   profile-typed, so trusting an issuer for one kind of assertion never lets
+   it assert another.
 2. **The Workload Authorization Grant** ([draft-carleton-workload-authz-grant-02],
    WAG) as the first profile on top of it: an agent platform (a Workload
    Identity Provider) signs a short, single-use assertion for one agent, and
@@ -40,9 +40,7 @@ This DEP proposes two layers.
 
 Agents run by a local platform or hosted by another provider can then call
 Dex-protected APIs without an OAuth client registration per agent, while each
-agent keeps its own identity, entitlements and kill switch. The fork
-`mayflower/dex` implements both on upstream
-[`c38a23cb`](https://github.com/dexidp/dex/commit/c38a23cb687da4bbd5db3496ecdc521e53821146).
+agent keeps its own identity and entitlements.
 
 [RFC 7523]: https://www.rfc-editor.org/rfc/rfc7523.html
 [draft-carleton-workload-authz-grant-02]: https://datatracker.ietf.org/doc/html/draft-carleton-workload-authz-grant-02
@@ -62,38 +60,20 @@ agent keeps its own identity, entitlements and kill switch. The fork
 - [Resource Registry DEP](resource-registry-2026-12-10.md): the resource, its
   scopes and the RFC 9068 token that a WAG redemption issues. Workload grants
   are a new kind of grant on a resource.
-- The [Anthropic WAG acceptance guide](https://platform.claude.com/docs/en/managed-agents/accept-workload-authorization-grants)
-  is a concrete provider profile (beta). Everything provider-specific in it
-  is expressed as configuration here.
-- Fork documentation: [assertion-trust.md], [wag.md], [replay-protection.md],
-  [lifecycle.md], [interop.md]. Tracking issues: [mayflower/dex#4] (trust),
-  [mayflower/dex#11] (WAG); plan in [mayflower/dex#1].
-
-[assertion-trust.md]: https://github.com/mayflower/dex/blob/master/docs/agent-identity/assertion-trust.md
-[wag.md]: https://github.com/mayflower/dex/blob/master/docs/agent-identity/wag.md
-[replay-protection.md]: https://github.com/mayflower/dex/blob/master/docs/agent-identity/replay-protection.md
-[lifecycle.md]: https://github.com/mayflower/dex/blob/master/docs/agent-identity/lifecycle.md
-[interop.md]: https://github.com/mayflower/dex/blob/master/docs/agent-identity/interop.md
-[mayflower/dex#1]: https://github.com/mayflower/dex/issues/1
-[mayflower/dex#4]: https://github.com/mayflower/dex/issues/4
-[mayflower/dex#11]: https://github.com/mayflower/dex/issues/11
 
 ## Motivation
 
 ### Goals/Pain
 
-Upstream Dex at `c38a23cb` has no JWT bearer grant. Its token pipeline
-(`server/grants/grants.go`) asks each grant `RequiresClientAuth() bool` and
-then runs client authentication, scope checks and connector policy before
-the grant sees the request. An agent therefore has two ways to reach a
+Dex has no JWT bearer grant. An agent therefore has two ways to reach a
 Dex-protected API:
 
 - **One OAuth client per agent.** Agents are created and retired by a
   platform at a rate that does not fit static configuration, and each needs
-  a secret.
+  a secret. WAG -02 §5 says the authorization server must not require a
+  per-agent client registration.
 - **One shared platform client.** Every agent gets the platform's
-  authority; Dex cannot tell agents apart, scope one of them down or stop
-  one without stopping all.
+  authority; Dex cannot tell agents apart or scope one of them down.
 
 Token exchange through an OIDC connector (DEP #2812) treats the presented
 token as a *user* login and maps it into a connector's user namespace. A
@@ -108,27 +88,35 @@ Goals:
   only, keys only from configuration (never `jku`, `x5u` or `jwk` from the
   token), strict claim parsing, bounded lifetimes.
 - Stable principals: the same `sub` under another issuer, tenant or principal
-  kind is always a different principal; a human subject maps to a connector
-  user only through an explicit claim mapping, never by email.
+  kind is always a different principal.
 - A grant pipeline in which the selected profile declares its client
   requirement **before** the shared checks, and in which "no client" is an
   explicit state, not an empty client.
 - WAG redemption without client authentication, for one resource, with
-  entitlements on the resource (issuer, tenant, account, subjects, claim
-  conditions, scopes), single use across replicas, and a per-agent kill
-  switch that works while the platform keeps signing.
+  entitlements on the resource (issuer, tenant, subjects, scopes), single
+  use across replicas, and a bounded token lifetime.
 
 ### Non-goals
 
 - Dex issuing WAGs, scheduling agents or keeping an agent directory.
 - ID-JAG redemption (the `id_jag` profile). It reuses this trust layer and
   is a separate proposal (#5182).
-- Bound WAGs (`cnf` in the WAG), `act` in a WAG, and
-  `authorization_details` with WAGs: all are refused.
-- Refresh tokens or ID tokens for workloads (WAG -02 §6).
+- Bound WAGs (`cnf` in the WAG), `act` in a WAG and `authorization_details`
+  in a WAG: all are refused.
+- Account selection by the issuer (an `aud_tenant` claim, which WAG -02 §6.3
+  mentions only by reference to ID-JAG) and conditions on other claims: a
+  WAG with `aud_tenant` is refused. See [Future Improvements](#future-improvements).
+- Refresh tokens or ID tokens for workloads (WAG -02 §5).
 - Automatic OpenID discovery of issuer keys; operators configure `jwksURI`
   or inline `jwks`.
 - Storing trust entries in storage or managing them through gRPC.
+- Agents acting for users (an `actor_token` in token exchange): the
+  authorization rule is not standardized yet. See
+  [Future Improvements](#future-improvements).
+- Disabling a single agent while its platform keeps signing for it
+  (authorization controls). It is a follow-up; until then the operator
+  removes the agent from the workload grant's `subjects`, or the grant, or
+  the trust entry.
 
 ## Proposal
 
@@ -150,19 +138,13 @@ assertionTrust:
       principalKinds: [workload]
       algorithms: [RS256]
       jwksURI: https://shared.example.com/keys
-      tenant: {claim: org, value: acme}             # the verified claim must equal the value
+      tenant: {claim: tenant, value: acme}          # the verified claim must equal the value
 ```
-
-A human-profile entry (for ID-JAG, proposed separately) may add
-`identityBinding: {mode: connector, connectorID: ldap, subjectClaim: uid}` to
-map a named claim to a connector's user ID deliberately; the default
-(`federated`) keeps such subjects in the issuer's own namespace.
 
 Configuration validation rejects non-`https` issuers (plain HTTP only on a
 loopback host), unknown profiles, principal kinds that do not fit the
 profile, symmetric algorithms and `none`, zero or two key sources,
-non-`https` key URLs, lifetimes above the profile's replay retention,
-incomplete bindings, a connector bound by more than one issuer or tenant, and
+non-`https` key URLs, lifetimes above the profile's replay retention, and
 **ambiguous trust**: two entries for one issuer and profile are allowed only
 when both are tenant-scoped on the same claim with different values.
 
@@ -180,20 +162,16 @@ resources:
         tenant: acme
         subjects: [agent-1, agent-2]
         scopes: [orders.read]
-      - issuer: https://identity.anthropic.com/issuers/iss_abcdefghijklmnopqrstuv
-        audienceTenant: acme-prod                     # the WAG's aud_tenant: the account at this Dex
-        claims:
-          - name: workspace
-            values: [wrkspc_01]
-        scopes: [orders.read]
 ```
 
 A trusted issuer without a workload grant on the requested resource obtains
-nothing. Entries match on exact issuer and tenant, exact `aud_tenant` (empty
-matches only a WAG without one), listed subjects and listed claim conditions;
-the scopes of all matching entries add up. There are no wildcards. Static
-workload grants whose issuer and tenant have no `wag` trust entry stop Dex
-from starting.
+nothing. An entry matches a WAG when its issuer and tenant equal the
+verified ones exactly (an entry without a tenant matches only an issuer
+whose trust has no tenant partition, never every tenant of one that has),
+and, when it lists subjects, the WAG's `sub` is one of them. The scopes of
+all matching entries add up. There are no wildcards. A static workload grant
+whose issuer and tenant have no `wag` trust entry stops Dex from starting.
+The same list is managed through the gRPC API (`Resource.workloads`).
 
 #### Redemption
 
@@ -211,40 +189,44 @@ grant_type=urn:ietf:params:oauth:grant-type:jwt-bearer
 {"access_token": "eyJ...", "token_type": "Bearer", "expires_in": 300, "scope": "orders.read"}
 ```
 
-- No client authentication. Client credentials are refused
-  (`invalid_request`), not ignored.
-- `resource` is required (`invalid_target`). `scope` is optional: a
-  requested scope must be permitted and, when the WAG carries `scope`, within
-  it; without a requested scope the WAG's permitted scopes, or the
-  `defaultScopes`, are granted.
+- No client authentication. Client credentials (a secret, a client
+  assertion or a bare `client_id`) are refused with `invalid_request`, not
+  ignored: with credentials it would be ambiguous whether the workload or
+  the client is authorized.
+- `resource` is required (`invalid_target`; WAG -02 §5 permits this).
+- `scope` is optional:
+
+  | Request `scope` | WAG `scope` claim | Granted |
+  | --- | --- | --- |
+  | present | absent | the requested scopes; each must be permitted by a matching entry |
+  | present | present | the requested scopes; each must be in the claim **and** permitted |
+  | absent | present | the claim's scopes that are permitted; none permitted is an error |
+  | absent | absent | the `defaultScopes` of the matching entries; none is an error |
+
 - The response never contains a refresh token or an ID token.
 
 | Error | Cause |
 | --- | --- |
-| `invalid_grant` | verification failed; issuer, tenant or workload disabled; already redeemed; no workload grant matches |
+| `invalid_grant` | verification failed; untrusted issuer or tenant; `cnf`, `act`, `authorization_details` or `aud_tenant` in the WAG; already redeemed; no workload grant matches ("An administrator of this authorization server must grant access.") |
 | `invalid_scope` | scope beyond the WAG's `scope` claim or the entitlement; nothing left; nothing requested and no default |
-| `invalid_target` | `resource` missing or unknown |
-| `invalid_request` | client credentials or `authorization_details` sent |
+| `invalid_target` | `resource` missing, repeated or unknown |
+| `invalid_request` | `assertion` missing, or client credentials sent |
 | `server_error` | replay storage unavailable (fails closed) |
 | `503 temporarily_unavailable` | the issuer's key endpoint is failing and no cached key verifies; `Retry-After: 30` |
 
-The token is an RFC 9068 access token for the resource: `sub` is the WAG's
-`sub` encoded in a synthetic namespace of issuer and tenant (Dex's usual
-subject encoding), there is no `client_id` and no `azp`, and an `assertion`
-claim records `iss`, `tenant`, `profile: wag` and `aud_tenant`. Its lifetime is
-`min(resource accessTokenLifetime, 5 minutes)`.
+The token is an RFC 9068 access token for the resource. Its `sub` is the
+WAG's `sub` encoded in a synthetic namespace of issuer and tenant (Dex's
+usual subject encoding), there is no `client_id` and no `azp`, and an
+`assertion` claim records `iss`, `tenant` and `profile: wag`. Its lifetime
+is `min(resource accessTokenLifetime, 5 minutes)`: WAG -02 §5 says the token
+should not significantly outlive the assertion, and an agent obtains a new
+WAG per token.
 
-#### Stopping an agent
-
-```json
-{"target": {"scope": "principal", "principal_kind": "workload",
-            "issuer": "https://shared.example.com", "tenant": "acme", "subject": "agent-1"},
- "action": "AUTHORIZATION_ACTION_DISABLE"}
-```
-
-sent with `UpdateAuthorizationControl` stops one agent: fresh WAGs are
-refused and its tokens introspect as inactive; other agents of the platform
-are unaffected. Disabling the issuer stops every agent of the platform.
+Introspection reports a workload token to callers that list its resource in
+`accessTokenResources`, with `sub`, `aud`, `scope`, `exp` and the
+`assertion` object and without `client_id`; it is inactive once the resource
+is deleted. A workload token is refused at the UserInfo endpoint and as the
+subject token of a token exchange ("Workload tokens cannot be exchanged.").
 
 ### Implementation Details/Notes/Constraints
 
@@ -258,108 +240,95 @@ requirement and replay policy. Operators configure only trust:
 | Profile | `typ` | Principal | Client | Replay |
 | --- | --- | --- | --- | --- |
 | `wag` | `oauth-wag+jwt` | workload | none (clientless) | single use |
-| `id_jag` | `oauth-id-jag+jwt` | human | authenticated client | reuse permitted; `singleUse: true` per issuer |
+| `id_jag` (separate proposal) | `oauth-id-jag+jwt` | human | authenticated client | reuse permitted; `singleUse: true` per issuer |
 
 Verification order: size limit (16 KiB) and compact JWS with an allowed
 algorithm; protected `typ`; the **unverified** `iss` and tenant claim only
 select exactly one trust entry; signature with that entry's keys (`kid`,
 `alg` and `use` must match when present); then, from the **verified**
-payload, exact `iss`, expected `aud`, required `sub`, `jti`, `iat`, `exp`,
-time checks with one minute of leeway, the lifetime limit and the tenant
-value. The payload must be one JSON object with no duplicate members, and
-registered claims must have their registered types. Every rejection is
-`invalid_grant` with a stable reason for logs and audit
-(`untrusted_issuer`, `tenant_mismatch`, `unexpected_type`, …).
+payload, exact `iss`, expected `aud`, required `sub` and `jti` (strings of
+at most 256 bytes), `iat`, `exp`, `nbf` when present, time checks with one
+minute of leeway, the lifetime limit and the tenant value. The payload must
+be one JSON object with no duplicate members, and registered claims must
+have their registered types. Every rejection is `invalid_grant` with a
+stable reason for logs (`untrusted_issuer`, `tenant_mismatch`,
+`unexpected_type`, …).
 
-Key URLs use the shared key resolver of client authentication
-(`server/clientauth/keys.go`): only the configured `https` URL, no redirects,
-5 seconds, at most 64 KiB and 1 to 16 public keys, cached for 10 minutes, an
-unknown `kid` refetches at most every 30 seconds, and cached keys survive a
-failing endpoint for up to 30 minutes.
+Key URLs use the shared key resolver of `private_key_jwt` client
+authentication (`server/clientauth/keys.go`): only the configured `https`
+URL, no redirects, 5 seconds, bounded size and key count, cached, an unknown
+`kid` refetches at most every 30 seconds, and cached keys survive a failing
+endpoint for a while.
 
-**Principals.** Unbound subjects live in a synthetic namespace
-`<kind>:<digest>`, where the digest covers a length-prefixed encoding of
-kind, issuer and tenant (`assertion.PrincipalNamespace`). The namespace plays
-the role of the connector ID in Dex's subject encoding, so existing subject,
-audit and lifecycle code handles assertion principals unchanged.
+**Principals.** Subjects live in a synthetic namespace `<kind>:<digest>`,
+where the digest covers a length-prefixed encoding of kind, issuer and
+tenant (`assertion.PrincipalNamespace`). The namespace plays the role of the
+connector ID in Dex's subject encoding, so existing subject handling treats
+assertion principals unchanged.
 
 #### Grant pipeline
 
-Upstream's `RequiresClientAuth() bool` becomes `ClientAuth() ClientAuthPolicy`
-in `server/grants/grants.go` (introduced by the fork's shared client
-authentication, mayflower/dex#18), with `ClientAuthNone` (device code),
-`ClientAuthPublicAllowed`, `ClientAuthRequired`, `ClientAuthClientless` and
-(for DPoP-bound ID-JAGs) `ClientAuthBoundAssertion`. A grant whose
-requirement depends on the request implements `ProfileGrant` and selects the
-policy with `SelectProfile` before the shared phases run, reading only
-bounded routing hints. A clientless request sets `Request.Clientless`; the
-pipeline then refuses client credentials, cross-client scopes and connectors
-explicitly instead of running them against an empty client.
+In `server/grants/grants.go`, a grant whose client identification depends
+on the request implements `ProfileGrant`. Its `SelectProfile` decides,
+before the shared phases run and reading only bounded routing hints, whether
+the request is clientless (`ProfileClientless`); otherwise
+(`ProfileClientAuth`) the grant's `RequiresClientAuth` applies as for every
+other grant, and an unknown value fails closed. A clientless request sets
+`Request.Clientless`; the pipeline then refuses client credentials,
+cross-client scopes and connectors explicitly instead of running them
+against an empty client.
 
 The JWT bearer grant (`server/grants/jwtbearer.go`) routes by the
-assertion's `typ`; `server/grants/wag.go` implements the WAG profile:
-verification through the trust store, `aud` exactly Dex's issuer (a string
-or a one-element array; the token endpoint URL and second audiences are
-refused), `sub` and `jti` strings of at most 256 bytes, `nbf` when present,
-`cnf`, `act` and `authorization_details` refused, `nickname` never used.
-Then the resource's workload grants, the authorization controls, and last
-the replay consumption, so a request refused for any reason consumes
-nothing and the platform may retry the same WAG.
+assertion's `typ` and refuses every type but `oauth-wag+jwt`;
+`server/grants/wag.go` implements the WAG profile: verification through the
+trust store, `aud` exactly Dex's issuer (a string or a one-element array;
+the token endpoint URL and second audiences are refused), `cnf`, `act`,
+`authorization_details` and `aud_tenant` refused, `nickname` never used.
+Then the resource's workload grants and the scopes, and last the replay
+consumption, so a request refused for any reason consumes nothing and the
+platform may retry the same WAG.
 
-#### Replay and lifecycle
+#### Replay
 
-WAGs are single use through `server/replay`: `Prepare` is stateless during
-verification, `Consume` is one atomic insert into storage at the end of the
-authorized operation, keyed by a SHA-256 digest of namespace, issuer, tenant
-and `jti`, retained at most one hour. `ErrUnavailable` fails closed. Before
-consumption, `server/lifecycle` checks authorization controls for the issuer,
-the tenant and the workload principal against the WAG's `iat`.
-
-Replay storage (mayflower/dex#5) and authorization controls (mayflower/dex#8)
-are generic primitives the fork also uses for client assertions, DPoP and
-client revocation. They are prerequisites of this DEP, proposed as their
-own pull requests.
+WAGs are single use through `server/replay` (`ProfileWAG`): `Prepare` is
+stateless during verification, `Consume` is one atomic insert into storage
+at the end of the authorized operation, keyed by a digest of namespace,
+issuer, tenant and `jti`, retained at most one hour. `ErrUnavailable` fails
+closed. WAG -02 §9 leaves `jti` replay rejection optional; Dex enforces it.
 
 #### Storage
 
 | Entity | Change |
 | --- | --- |
-| `Resource` | `Workloads []WorkloadGrant{Issuer, Tenant, AudienceTenant, Subjects, Claims, Scopes, DefaultScopes}` (`storage/workload.go`); SQL column `workloads bytea` on `oauth_resource` (nullable); ent field; optional JSON member on etcd and Kubernetes |
-| `ReplayEntry` (prerequisite) | SQL table `replay_entry (id, expiry)` with an expiry index; ent schema; etcd prefix `replay_entry/`; Kubernetes CRD; removed by garbage collection |
-| `AuthorizationControl` (prerequisite) | SQL table `authorization_control (id, data)`; ent schema; etcd prefix `authz_control/`; Kubernetes CRD |
+| `Resource` | `Workloads []WorkloadGrant{Issuer, Tenant, Subjects, Scopes, DefaultScopes}` (`storage/workload.go`); SQL column `workloads bytea` on `oauth_resource` (nullable); ent field; JSON member on etcd and Kubernetes (`omitempty`) |
 
 Trust entries are configuration only. Workload grants are validated when
 configured: an absolute issuer URL, explicit tenants and subjects (no
-`*`), values of at most 256 bytes, no reserved claim as a condition
-(`iss`, `sub`, `aud`, `exp`, `iat`, `nbf`, `jti`, `scope`, `nickname`,
-`aud_tenant`, `cnf`, `act`), scopes and default scopes within the
+`*`), subjects of at most 256 bytes, scopes and default scopes within the
 resource's scopes.
 
 #### API, endpoints and discovery
 
-`api/v2/api.proto` adds `WorkloadGrant` and `WorkloadClaim` to `Resource`
-(`workloads`), and `principal_kind` to `AuthorizationTarget`. No new
+`api/v2/api.proto` adds `WorkloadGrant` to `Resource` (`workloads`). No new
 endpoint. With at least one `wag` trust entry and the JWT bearer grant
 enabled, discovery lists `urn:ietf:params:oauth:grant-type:jwt-bearer` in
 `grant_types_supported` and `urn:ietf:params:oauth:grant-profile:wag` in a
 new `authorization_grant_profiles_supported` (WAG -02 §8). Trusted issuers
-are never disclosed. Introspection reports workload tokens, with their
-`assertion` object and without a client, to callers that list the resource
-in `accessTokenResources`.
+are never disclosed.
 
 ### Backward Compatibility and Upgrade
 
-- Without `assertionTrust` nothing changes: the JWT bearer grant is not
+- Without a `wag` trust entry nothing changes: the JWT bearer grant is not
   served and not advertised.
-- The fork adds `urn:ietf:params:oauth:grant-type:jwt-bearer` to the default
-  `oauth2.grantTypes`; it is served only when a trust entry enables a
-  profile. Deployments with an explicit `oauth2.grantTypes` list must add it.
-- The grant pipeline change (`ClientAuthPolicy`, `ProfileGrant`) is
-  internal. `ClientAuthPolicy` itself arrives with the fork's shared client
-  authentication (mayflower/dex#18); this DEP adds only the clientless and
-  profile-selection parts.
-- Migrations are additive (one nullable column, plus the prerequisite
-  tables).
+- `urn:ietf:params:oauth:grant-type:jwt-bearer` is added to the default
+  `oauth2.grantTypes`; it is served only when a trust entry enables the
+  `wag` profile. Deployments with an explicit `oauth2.grantTypes` list must
+  add it.
+- The grant pipeline change (`ProfileGrant`, `Request.Clientless`) is
+  internal and behavior-neutral for existing grants.
+- RFC 9068 access tokens may now lack `client_id`; only workload tokens do,
+  and they are told apart by `assertion.profile: wag`.
+- The migration is additive (one nullable column).
 - On **etcd and Kubernetes** a resource updated by a replica that does not
   know `workloads` loses them, and old replicas cannot redeem WAGs at all.
   Stop old replicas before new ones start and do not roll back once workload
@@ -371,76 +340,83 @@ in `accessTokenResources`.
 ### Security Considerations
 
 - **No profile confusion.** `typ` selects the profile and must match the
-  trust entry's profiles; a WAG-only issuer cannot submit an ID-JAG even with
-  a valid signature.
+  trust entry's profiles; an issuer trusted for another profile cannot
+  submit a WAG, even with a valid signature.
 - **No key injection.** Keys come only from configuration; `jku`, `x5u` and
   `jwk` headers are ignored.
 - **No tenant crossover.** The unverified tenant claim only routes; the
   verified value must equal the entry's. A shared issuer must be partitioned
-  per tenant; an unpartitioned entry treats all its WAGs as one namespace.
-- **Account selection.** `tenant` (source partition at the issuer) and
-  `aud_tenant` (recipient account at Dex) are separate; a WAG naming an
-  account matches no entry without that account.
+  per tenant; an unpartitioned entry treats all its WAGs as one namespace,
+  so the same `sub` from two customers would be one principal.
+- **No client ambiguity.** Client credentials on a WAG redemption are
+  refused rather than ignored, so a token never carries authority of a
+  client and a workload at once.
 - **Replay.** Single use across replicas and restarts, atomically in shared
   storage; outages fail closed.
-- **A platform that keeps signing.** Short assertions do not stop it;
-  authorization controls do, per agent, tenant or issuer.
-- **Revocation latency.** A resource validating JWTs locally accepts a
-  workload token for at most five minutes after a disablement; introspection
-  reports it inactive at once.
+- **A platform that keeps signing.** Short assertions alone do not stop it.
+  Removing the agent from `subjects`, the workload grant or the trust entry
+  stops new tokens at once; issued tokens stay valid at a resource server
+  that validates them locally for at most five minutes. Per-agent controls
+  are a follow-up.
 - **Unauthenticated work.** Clientless requests trigger signature checks and
   key fetches; size limits, the refetch rate limit per URL and the key
   cache bound them.
 - **Bearer WAG.** A WAG stolen before redemption is usable once within its
-  lifetime by whoever redeems it first. Issuers should keep lifetimes short
-  (Anthropic: 45 seconds); `maxLifetime` enforces a bound.
+  lifetime by whoever redeems it first. Issuers should keep lifetimes short;
+  `maxLifetime` enforces a bound.
+
+The issuer is expected to use an `https` issuer identifier (WAG -02 §5.1),
+give each workload a unique subject that is never reassigned within the
+issuer and tenant, sign WAGs only for workloads it has authenticated, with
+`aud` set to this Dex issuer, a fresh `jti` and a short lifetime, and
+rotate keys by publishing a new key before using it.
 
 ### Testing
 
 - `server/assertion/assertion_test.go`, `statickeys_test.go`: profile
-  separation, tenants, principal separation, identity binding, algorithms,
-  key parameters.
+  separation, tenants, principal separation, algorithms, key parameters
+  (prerequisite commit).
 - `server/grants/profile_test.go`: profile selection and client
-  requirements in the pipeline.
+  requirements in the pipeline, clientless requests refusing credentials,
+  cross-client scopes and connectors.
 - `storage/workload_test.go` (`TestResourceWorkloadsValidate`,
   `TestWorkloadGrantMatches`), `cmd/dex/config_test.go`
   (`TestConfigWorkloads`), `server/apiserver/resources_test.go`
-  (`TestResourceAPI`), and storage conformance (`ResourceCRUD`,
-  `ReplayEntry`, `ReplayEntryConcurrentCreate`) on every backend.
+  (`TestResourceAPI`), and storage conformance (`ResourceCRUD`) on every
+  backend.
 - `server/server_wag_test.go`: `TestWAG` (local platform with inline JWKS,
-  remote provider with a JWKS URL, Anthropic-shaped WAG), `TestWAGRejections`,
-  `TestWAGLifecycle`, `TestWAGDPoP`, `TestWAGDiscovery`,
-  `TestWAGKeysUnavailable` and `TestInteropWAGAcrossReplicas` (eight
-  concurrent redemptions of one WAG on two replicas yield exactly one token;
-  a restarted instance refuses it).
-- [interop.md] records these rows. The Anthropic profile is tested with
-  recorded-shape fixtures (`server/testdata/agent-identity/`) only; no run
-  against real beta access has been recorded.
+  remote issuer with a JWKS URL, tenants of a shared issuer, lifetime cap,
+  introspection, UserInfo and exchange refusal), `TestWAGRejections`,
+  `TestWAGDiscovery`, `TestWAGKeysUnavailable` and
+  `TestWAGSingleUseAcrossInstances` (eight concurrent redemptions of one
+  WAG on two servers sharing storage yield exactly one token).
 
 ### Pull Request Plan
 
-1. **Replay storage** (`server/replay`, `ReplayEntry` in all backends), if
-   not already merged as its own proposal.
-2. **Shared JWKS key resolver** (`server/clientauth/keys.go`), if
-   `private_key_jwt` client authentication has not brought it.
-3. **Assertion trust**: `assertionTrust` configuration, validation,
-   `server/assertion` verification and principal resolution. Tests only; no
-   grant uses it yet, nothing is advertised.
-4. **Pipeline profiles**: `ProfileGrant`, `ClientAuthClientless`,
-   `Request.Clientless`, on top of the `ClientAuthPolicy` that the shared
-   client authentication change introduces. Behavior-neutral for existing
-   grants.
-5. **WAG redemption**: the JWT bearer grant with the `wag` profile,
-   workload grants on resources (storage, configuration, gRPC), replay
-   consumption, the workload token, introspection and discovery. Requires
-   the [Resource Registry DEP](resource-registry-2026-12-10.md).
-6. **Lifecycle checks** once authorization controls are merged. Until then,
-   removing the workload grant or the trust entry is the only way to stop an
-   agent; maintainers may prefer to wait for this step before advertising
-   the profile.
-7. **DPoP output binding** (`requireDPoP` resources) once DPoP is merged.
+1. **Replay storage** (`server/replay`, `ReplayEntry` in all backends).
+2. **Shared client authentication** with the JWKS key resolver
+   (`server/clientauth`).
+3. **Resource registry** ([Resource Registry DEP](resource-registry-2026-12-10.md)).
+4. **Assertion trust**: `assertionTrust` configuration, validation,
+   `server/assertion` verification and principal resolution. No grant uses
+   it yet, nothing is advertised.
+5. **WAG redemption** (this change): `ProfileGrant` and clientless
+   requests in the pipeline, the JWT bearer grant with the
+   `wag` profile, workload grants on resources (storage, configuration,
+   gRPC), replay consumption, the workload token, introspection and
+   discovery.
 
-ID-JAG redemption (#5182) can then be a small follow-up on steps 3 and 4.
+The pull request for step 5 is based on step 3, whose branch already carries
+steps 1 and 2 and the fixes they need, and carries the commit of step 4
+(adapted only where it meets step 3 in `server/server.go`).
+
+Follow-ups, each its own proposal or pull request:
+
+- **Authorization controls**: disable one agent, a tenant or an issuer while
+  the platform keeps signing, checked against the WAG's `iat` before the
+  `jti` is consumed, and reported at introspection.
+- **DPoP output binding** of the workload token, once DPoP is merged.
+- **ID-JAG redemption** (#5182) on steps 4 and 5.
 
 ### Risks and Mitigations
 
@@ -448,12 +424,14 @@ ID-JAG redemption (#5182) can then be a small follow-up on steps 3 and 4.
   value. The profile pins `typ` and `-02`, is opt-in, and lives behind a
   `ProfileSpec`, so a later revision is a new spec rather than a change of
   the trust layer.
-- **Provider drift.** The Anthropic rules are configuration, not code; no
-  provider detail is a requirement for other issuers.
-- **Scope of dependencies.** Replay storage, authorization controls and the
+- **Provider-specific claims.** Platforms may add claims (accounts,
+  workspaces); Dex ignores claims it does not define, except `aud_tenant`,
+  which would select an account and is refused until account mapping is
+  specified.
+- **Scope of dependencies.** Replay storage, client authentication and the
   resource registry must land first. Each has value on its own.
 - **Operator mistakes.** Ambiguous trust, unknown issuers in static
-  workload grants and reserved claims are configuration errors, not runtime
+  workload grants and wildcards are configuration errors, not runtime
   surprises.
 
 ### Alternatives
@@ -478,14 +456,26 @@ ID-JAG redemption (#5182) can then be a small follow-up on steps 3 and 4.
 
 ## Future Improvements
 
+- Authorization controls for issuers, tenants and individual workloads (see
+  the Pull Request Plan).
+- Account mapping (`aud_tenant`) and conditions on other verified claims
+  in workload grants, once their semantics are specified beyond a single
+  provider.
 - ID-JAG redemption (`id_jag` profile, #5182), reusing this trust layer.
 - Bound WAGs and a JWT-DPoP WAG profile, if the draft defines them.
 - Delegated access: a user's token plus an agent's WAG as the `actor_token`
-  of an RFC 8693 token exchange (the fork implements a local profile with
-  delegation records). RFC 8693 leaves the actor authorization to the
-  server (`may_act`, §4.4, is its only signal) and the agent-specific
-  proposals are still individual drafts, so this waits until a working
-  group adopts an approach.
+  of an RFC 8693 token exchange, issuing a token whose `sub` is the user,
+  `client_id` the application and `act` the agent (nested `act` for longer
+  chains). RFC 8693 defines the parameters and the `act` claim but leaves
+  the decision whether an actor may act for a subject to the authorization
+  server; its only in-protocol signal is the `may_act` claim (§4.4). The
+  agent-specific proposals are still individual drafts and differ: user
+  consent to a named agent during authorization (`requested_actor`,
+  draft-oauth-ai-agents-on-behalf-of-user), claim conventions for agents
+  acting for users (draft-mcguinness-oauth-actor-profile) and attenuated
+  delegation chains (draft-asor-wimse-agent-delegation-chain). Dex should
+  take this up once a working group adopts an approach, rather than define
+  its own delegation policy now.
 - OpenID discovery of issuer keys from the issuer's metadata.
 - Trust entries managed through the gRPC API.
 - CEL conditions on workload grants.
