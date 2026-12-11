@@ -82,7 +82,9 @@ Nothing from this work has been proposed to `dexidp/dex` yet. Branches for
 the candidates below are prepared in this repository as `upstream/NN-name`
 (for example `upstream/09-resources`): each starts from upstream's `master`,
 carries the commits of its prerequisites unchanged, and is ready for one
-upstream pull request. Upstream
+upstream pull request. [upstream-prs.md](upstream-prs.md) has the pull
+request descriptions, the submission order and the steps still open before
+each pull request. The DEP drafts are in [docs/enhancements](../enhancements/). Upstream
 [PR #4611](https://github.com/dexidp/dex/pull/4611), merged, provides the
 ID-JAG issuer that [#9](https://github.com/mayflower/dex/issues/9) extends.
 [PR #4842](https://github.com/dexidp/dex/pull/4842) was closed without merge
