@@ -28,17 +28,24 @@
 so that it cannot be used to scan for valid tokens or to read their
 metadata. Dex's `/token/introspect` answers anonymous callers.
 
-This DEP proposes that every introspection caller must **authenticate as a
+This DEP proposes that an introspection caller **authenticate as a
 confidential client** (`client_secret_basic`, `client_secret_post` or
 `private_key_jwt`) and hold an **explicit permission**,
 `authorization.introspection`, which also lists **whose tokens it may see**:
 access tokens and refresh tokens separately, by originating client. A token
 the caller may not see is answered exactly like an inactive one.
 
-This is a **breaking change**: anonymous introspection stops working, with
-no compatibility switch in the prepared implementation. A transition option
-is discussed under [Alternatives](#alternatives) and
-[Open Questions](#open-questions).
+To avoid breaking existing resource servers, anonymous introspection stays
+available, deprecated, through `oauth2.introspection.allowAnonymous`, which
+defaults to `true`. In that mode every caller that does not authenticate as
+a client with the permission (no credentials, credentials that fail, or no
+permission) is answered as before, about every token. Dex logs a deprecation
+warning at startup and counts these requests in
+`dex_introspection_anonymous_requests_total{reason}`. Setting
+`allowAnonymous: false` gives the protected endpoint RFC 7662 asks for:
+`401` for callers that do not authenticate, `403` for callers without the
+permission. A later release can flip the default. **There is no breaking
+change by default.**
 
 The change builds on a shared client authentication component with
 `private_key_jwt` support, summarized in
@@ -93,16 +100,18 @@ Upstream `server/introspection/introspection.go` today:
 
 Goals:
 
-- Require caller authentication with the same methods and the same code as
-  the token endpoint, including `private_key_jwt`.
+- Authenticate callers with the same methods and the same code as the token
+  endpoint, including `private_key_jwt`.
 - Separate "may call the endpoint" from "may see this token".
 - Default deny: no permission without explicit configuration, no wildcard,
   not even a caller's own tokens unless it lists itself.
 - Keep refresh-token visibility separate from access-token visibility.
-- Never reveal that a token exists to a caller that may not see it.
-- Follow RFC 6749 §3.2 request syntax (empty means omitted, no repeated
-  parameters) and mark every response `no-store`.
+- Never reveal to a permitted caller that a token it may not see exists.
+- Follow RFC 6749 §3.2 request syntax for permitted callers (empty means
+  omitted, no repeated parameters) and mark every response `no-store`.
 - Advertise the accepted methods in discovery.
+- Break no existing caller on upgrade: keep anonymous introspection as a
+  deprecated, measurable default until the operator turns it off.
 
 ### Non-goals
 
@@ -175,17 +184,31 @@ curl -u orders-api:b3JkZXJzLWFwaS1zZWNyZXQ \
   https://dex.example.com/token/introspect
 ```
 
-Responses:
+Once every caller does, the operator turns anonymous introspection off:
 
-| Situation | Response |
-|---|---|
-| no, invalid or malformed credentials; a public client identified only by `client_id` | `401 invalid_client`, `WWW-Authenticate: Basic realm="dex"` |
-| authenticated, but no `authorization.introspection` or `enabled: false` | `403 unauthorized_client` |
-| `token` missing or empty, any parameter repeated | `400 invalid_request` |
-| token unknown, expired, revoked, or issued to a client not listed for its class | `200 {"active": false}` |
-| token active and its client listed for its class | `200` with the unchanged active response |
+```yaml
+oauth2:
+  introspection:
+    # Default true (deprecated): callers that do not authenticate as a
+    # client with an introspection permission are answered as before.
+    allowAnonymous: false
+```
 
-Every response carries `Cache-Control: no-store` and `Pragma: no-cache`.
+Responses, by mode:
+
+| Situation | `allowAnonymous: true` (default) | `allowAnonymous: false` |
+|---|---|---|
+| no credentials; `client_id` alone (a public client is only identified) | answered as before, about every token; counted as `no_credentials` | `401 invalid_client` |
+| invalid or malformed credentials (wrong secret, unknown client, malformed Basic header, failed or replayed assertion, a public client's secret) | answered as before, about every token; counted as `invalid_credentials` | `401 invalid_client`, with `WWW-Authenticate: Basic realm="dex"` only if the request used Basic |
+| authenticated, but no `authorization.introspection` or `enabled: false` | answered as before, about every token; counted as `no_permission` | `403 unauthorized_client` |
+| permitted caller: `token` missing or empty, any parameter repeated | `400 invalid_request` | `400 invalid_request` |
+| permitted caller: token unknown, expired, revoked, or issued to a client not listed for its class | `200 {"active": false}` | `200 {"active": false}` |
+| permitted caller: token active and its client listed for its class | `200` with the unchanged active response | `200` with the unchanged active response |
+
+"Answered as before" means the request is read as Dex reads it today: a
+missing `token` is `400 invalid_request`, an empty one is inactive, and the
+first of repeated values counts. Every response, in both modes, carries
+`Cache-Control: no-store` and `Pragma: no-cache`.
 
 Discovery adds:
 
@@ -194,10 +217,14 @@ Discovery adds:
 "introspection_endpoint_auth_signing_alg_values_supported": ["RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "ES256", "ES384", "ES512", "EdDSA"]
 ```
 
-`none` is never listed for introspection.
+`none` is never listed for introspection. Discovery advertises the methods
+in both modes.
 
-`examples/config-dev.yaml` gives `example-app` a policy listing itself for
-both token classes, so the example app's token tool keeps working.
+`config.yaml.dist` documents `oauth2.introspection.allowAnonymous` and an
+example resource server client. `examples/config-dev.yaml` gives
+`example-app` a policy listing itself for both token classes, so the
+example app's token tool keeps working when it authenticates, also once
+anonymous introspection is turned off.
 
 ### Implementation Details/Notes/Constraints
 
@@ -206,17 +233,23 @@ both token classes, so the example app's token tool keeps working.
 ```go
 func (h *Handler) handle(w http.ResponseWriter, r *http.Request) {
     w.Header().Set("Cache-Control", "no-store"); w.Header().Set("Pragma", "no-cache")
-    // POST only; parse form; oauth2.NormalizeParams: empty = omitted, repeats = invalid_request
+    // POST only; parse form
 
-    // 1. Authenticate: clientauth.Parse + Authenticator.Authenticate(..., clientauth.Required)
-    //    -> 401 invalid_client + clientauth.Challenge on failure
-    // 2. Authorize the call: caller.CanCallIntrospection()
-    //    -> 403 unauthorized_client
-    //    Result.Finalize(ctx): consume a private_key_jwt assertion now,
-    //    before any answer (an inactive one included)
-    // 3. Inspect the token as before (signature, expiry, refresh lookup, sessions)
-    // 4. Disclose: Visible(caller.Authorization.Introspection,
-    //                      VerifiedToken{Class: tokenType, ClientID: introspect.ClientID})
+    // 1. authorizeCaller(r), on a normalized copy of the form
+    //    (oauth2.NormalizeParams: empty = omitted, repeats = invalid_request):
+    //    clientauth.Parse + Authenticator.Authenticate(..., clientauth.Required),
+    //    then caller.CanCallIntrospection(), then Result.Finalize(ctx), which
+    //    consumes a private_key_jwt assertion before any answer is given.
+    //    On success r.PostForm becomes the normalized form.
+    //    On failure:
+    //      AllowAnonymous == false -> clientauth.Challenge + 401 invalid_client
+    //                                 or 403 unauthorized_client
+    //      AllowAnonymous == true  -> count the reason, log at debug level,
+    //                                 continue with r untouched and no caller
+    // 2. Inspect the token as before (signature, expiry, refresh lookup, sessions)
+    // 3. Disclose, for a permitted caller only:
+    //    Visible(caller.Authorization.Introspection,
+    //            VerifiedToken{Class: tokenType, ClientID: introspect.ClientID})
     //    -> otherwise the same 200 {"active": false} as an unknown token
 }
 ```
@@ -225,6 +258,17 @@ func (h *Handler) handle(w http.ResponseWriter, r *http.Request) {
   with the token and device endpoints, so `private_key_jwt` assertions and
   their replay state are verified identically. If nil, a secret-only
   authenticator over the handler's storage is used.
+- `Handler.AllowAnonymous` selects the mode; `Handler.AnonymousRequests` is
+  the counter `dex_introspection_anonymous_requests_total{reason}`. The
+  reason is `no_credentials` when `clientauth.HasCredentials` finds no
+  credential (no Basic header, well-formed or not, no `client_secret`, no
+  client assertion parameter; `client_id` alone is not a credential),
+  `invalid_credentials` when credentials or the request syntax fail, and
+  `no_permission` when the caller authenticated without the permission.
+- A caller that passes authentication and the permission check is always
+  held to its permission, in both modes. Only such a caller's request is
+  read with the stricter syntax; an anonymous request is read exactly as
+  before.
 - `Visible` is default deny: the policy must be enabled and the token's
   originating client listed for the token's class (`AccessTokenClients` or
   `RefreshTokenClients`). A token without a client ID is never visible.
@@ -233,7 +277,23 @@ func (h *Handler) handle(w http.ResponseWriter, r *http.Request) {
   re-implementing caller checks.
 - The assertion is consumed only after the permission check, so an assertion
   presented by a client without permission is not used up, and before any
-  answer, so a replayed assertion never receives one.
+  answer, so a replayed assertion never receives an answer as its client. In
+  protected mode it gets `401`; in the default mode it is counted as
+  `invalid_credentials` and answered like any anonymous request.
+
+#### Configuration
+
+- `oauth2.introspection.allowAnonymous` (`*bool`): unset or `true` keeps
+  anonymous introspection, deprecated; `false` turns it off.
+- `server.Config.IntrospectionRequireAuthentication` is its inverse, so the
+  zero value keeps the current behavior for library users too.
+- While anonymous introspection is allowed, Dex logs at startup:
+  `anonymous token introspection is deprecated: callers that do not
+  authenticate as a client with an introspection permission are still
+  answered; give each caller a client with authorization.introspection,
+  watch dex_introspection_anonymous_requests_total, then set
+  oauth2.introspection.allowAnonymous to false`. The counter is registered
+  only in that mode (and only with a Prometheus registry).
 
 #### Storage
 
@@ -288,10 +348,10 @@ added; `apiVersion` stays at its current value (see
 
 ### Dependency: Shared Client Authentication and private_key_jwt
 
-Protected introspection reuses a component prepared as a separate change
-(two commits: a replay protection primitive, then shared client
-authentication). It is a prerequisite and would be proposed first. Its
-relevant parts:
+Protected introspection reuses a component prepared as a separate change:
+a replay protection primitive, two fixes of the token endpoint (each its
+own pull request), then shared client authentication. It is a
+prerequisite and would be proposed first. Its relevant parts:
 
 **Replay protection (`storage`, `server/replay`).** `storage.ReplayEntry`
 and `Storage.CreateReplayEntry`, an atomic insert that returns
@@ -308,24 +368,35 @@ decisions.
 **Shared client authentication (`server/clientauth`).**
 
 - `Parse` reads `client_secret_basic`, `client_secret_post`,
-  `private_key_jwt` or `none` (client ID only). It rejects more than one
-  method, two different client IDs, repeated credential parameters and
-  malformed Basic headers instead of resolving them by precedence.
+  `private_key_jwt` or `none` (client ID only). As before, the HTTP Basic
+  header wins over `client_id` and `client_secret` in the form, which are
+  then ignored. A client assertion is never combined with another method:
+  assertion parameters next to a secret, a `client_id` naming another
+  client than the assertion, or a repeated assertion parameter are
+  `400 invalid_request` (RFC 6749 §2.3, RFC 7521 §4.2). A malformed Basic
+  header is `401 invalid_client`.
 - `Authenticator.Authenticate(ctx, creds, Requirement)` with
   `PublicAllowed` or `Required` returns the client, the method, and whether
   the client was **authenticated**. Only a confidential client that proved
   possession of its secret or key is authenticated; a public client is only
-  identified, even with a matching secret. A confidential client without a
-  registered secret can no longer authenticate with an empty one.
+  identified, even with a matching secret. It keeps the rule of the fix
+  below: a confidential client must authenticate, and one registered
+  without a secret cannot.
 - Every failure is `401 invalid_client` with the same description;
-  `Challenge` adds `WWW-Authenticate: Basic realm="dex"`. Storage errors are
-  `server_error` and never fall back to treating the client as public.
+  `Challenge` adds `WWW-Authenticate: Basic realm="dex"` when the request
+  used the Basic scheme (RFC 6749 §5.2). `HasCredentials` reports whether a
+  request presents any credential. Storage errors are `server_error` and
+  never fall back to treating the client as public.
 - `Result.Finalize` consumes a `private_key_jwt` assertion's replay state at
   the end of the protected operation; for other methods it is a no-op.
-- At the token endpoint, grants declare `ClientAuthNone`,
-  `ClientAuthPublicAllowed` or `ClientAuthRequired` instead of
-  `RequiresClientAuth`; `client_credentials` and ID-JAG require an
-  authenticated client. `/device/code` uses the same component.
+- At the token endpoint, grants keep `RequiresClientAuth`. The shared phase
+  authenticates a confidential client or identifies a public one and
+  records the result in `Request.ClientAuth`; `client_credentials` and
+  ID-JAG issuance check that the client authenticated instead of looking
+  at its registration. A public client using `client_credentials` gets
+  `400 unauthorized_client`, as before, even with a secret that matches
+  its registration. `/device/code` uses the same component; `device_code`
+  polling is unchanged.
 
 **`private_key_jwt`.** `storage.Client.Authentication` holds the allowed
 methods, the client's keys (`jwks` inline or `jwksURI`) and optional
@@ -342,17 +413,22 @@ timeout, no redirects and a 64 KiB limit, cached for ten minutes, refetched
 for an unknown `kid` at most every 30 seconds, and dropped after 30 minutes
 of failed refetches.
 
-**Its own behavior changes** (relevant when upgrading both together):
+**Behavior changes.** The component changes nothing for clients without an
+authentication policy; its only new interpretation concerns the
+`client_assertion` and `client_assertion_type` parameters, which Dex
+ignored before. The stricter rules live in the two fix commits it builds
+on, each proposed as its own pull request:
 
-- A client registered without `public: true` and without a secret that
-  sends only `client_id` gets `401 invalid_client`.
-- Credentials in both the Basic header and the form, conflicting
-  `client_id` values, repeated parameters, and assertions next to a secret
-  are `400 invalid_request`; a malformed Basic header is
-  `401 invalid_client`.
-- A missing `grant_type` is `invalid_request`.
-- A public client with a registered secret using `client_credentials` gets
-  `401 invalid_client` instead of `400 unauthorized_client`.
+- *Follow RFC 6749 request syntax at the token endpoint*: a repeated
+  parameter other than `resource` and `audience` is `400 invalid_request`;
+  a missing `grant_type` is `invalid_request` instead of
+  `unsupported_grant_type`; a malformed Basic header is
+  `401 invalid_client` instead of falling back to form credentials; `401`
+  answers to Basic requests carry the challenge.
+- *Require confidential clients to authenticate*: a client registered
+  without `public: true` and without a secret that sends only `client_id`,
+  an empty `client_secret` or Basic with an empty password gets
+  `401 invalid_client` at `/token` and `/device/code`.
 
 **Its API and storage:** `staticClients[].authentication`;
 `Client.authentication`, `ClientInfo.authentication`,
@@ -363,19 +439,36 @@ field; discovery lists `private_key_jwt` in
 
 ### Backward Compatibility and Upgrade
 
-**Breaking change.** Anonymous introspection stops working when this is
-deployed. There is no compatibility switch in the prepared implementation.
+**No breaking change by default.** With `oauth2.introspection.allowAnonymous`
+unset or `true`, every caller that does not authenticate as a client with an
+introspection permission (no credentials, credentials that fail, or no
+permission) is answered exactly as before: its request is read as before and
+every token is visible to it. Dex logs a deprecation warning at startup and
+counts these requests in `dex_introspection_anonymous_requests_total{reason}`,
+with `reason` one of `no_credentials`, `invalid_credentials` and
+`no_permission`.
 
-Upgrade steps for each component that calls `/token/introspect`:
+Only a client that an operator gives an introspection permission is held to
+it, and it is held to it in both modes. A component that already sends
+credentials today, which Dex ignored, is restricted to the tokens it lists
+as soon as its client gets the permission.
+
+Upgrade steps to the protected mode, for each component that calls
+`/token/introspect`:
 
 1. Create a confidential client for it (a secret or `private_key_jwt`).
 2. Add `authorization.introspection` with `enabled: true` and the client IDs
    whose access tokens (and, only if needed, refresh tokens) it must see.
 3. Configure the component to send its credentials, typically HTTP Basic.
    Most introspection libraries and API gateways support this.
-4. Deploy Dex.
+4. Watch `dex_introspection_anonymous_requests_total` until it stops
+   growing. `no_credentials` points to callers that send nothing,
+   `invalid_credentials` to wrong credentials, `no_permission` to a missing
+   permission.
+5. Set `oauth2.introspection.allowAnonymous: false`.
 
-Callers that stay anonymous get `401`; callers without the permission get
+In the protected mode, callers that do not authenticate get `401`
+(challenged only when they used Basic); callers without the permission get
 `403`; callers with a permission that does not list a token's client see
 `{"active": false}`. The last case is silent by design; Dex logs
 `"introspection: token not visible to caller"` with both client IDs to help
@@ -383,54 +476,78 @@ diagnose a missing list entry.
 
 Other changes:
 
-- `token=` (empty) is now `400 invalid_request`; a repeated `token` or
-  `token_type_hint` is `400 invalid_request`.
-- Responses carry `Cache-Control: no-store`.
+- Every response carries `Cache-Control: no-store` and `Pragma: no-cache`.
+- A permitted caller's request follows RFC 6749 §3.2: `token=` (empty) is
+  `400 invalid_request`, and a repeated `token` or `token_type_hint` is
+  `400 invalid_request`. Anonymous requests are read as before.
 - Storage: SQL runs one migration adding `client.client_authorization`; ent
   adds an optional field; no Kubernetes CRD change.
-- Mixed versions: an old replica keeps answering anonymous callers. Roll out
-  completely before relying on the protection.
-- Rollback: an older version ignores the stored policy and answers
-  anonymously again.
+- Mixed versions: an old replica keeps answering anonymous callers about
+  every token. Roll out completely before setting `allowAnonymous: false`
+  and relying on the protection.
+- Rollback: an older version ignores the stored policy and the
+  `allowAnonymous` key (unless the `config_disallow_unknown_fields` feature
+  flag makes it refuse the key) and answers anonymously again.
 
 ### Security Considerations
 
-- **Token scanning** (RFC 7662 §4) requires valid client credentials, and a
-  caller can only confirm tokens of clients it is explicitly allowed to see.
-- **No existence oracle.** A token the caller may not see gets the same
-  `200 {"active": false}` with no other field as an unknown token. Error
-  responses never contain `active`.
+- **Default mode.** With `allowAnonymous: true` the endpoint is as open as
+  today; the startup warning and the counter make that visible, and the
+  protection below applies only to callers that hold a permission. The
+  protected mode is what RFC 7662 §2.1 requires.
+- **Token scanning** (RFC 7662 §4), in the protected mode, requires valid
+  client credentials, and a caller can only confirm tokens of clients it is
+  explicitly allowed to see.
+- **No existence oracle.** A token a permitted caller may not see gets the
+  same `200 {"active": false}` with no other field as an unknown token.
+  Error responses never contain `active`.
 - **Least privilege.** No wildcard, no implicit access to the caller's own
   tokens, refresh tokens only through a separate list.
-- **Uniform authentication failures.** Unknown client, wrong credential,
-  disallowed method and public client all produce the same `401` body.
+- **Uniform authentication failures.** In the protected mode, unknown
+  client, wrong credential, disallowed method and public client all produce
+  the same `401` body. In the default mode a failed authentication is
+  answered like an anonymous request.
 - **Assertion replay.** A `private_key_jwt` assertion authenticates one
   introspection request on any replica; replay-store failures fail closed.
+  A replayed assertion is never answered as its client.
 - **No secrets in logs.** `TestIntrospectionCallerAuthorization` checks that
   no caller secret or token reaches the log.
 - **Caching.** `no-store` keeps token metadata out of shared caches.
-- **CORS.** The route stays CORS-enabled. A browser can only call it with
-  credentials of a confidential client, which a browser application should
-  not hold.
+- **CORS.** The route stays CORS-enabled. A browser can only call it as a
+  permitted caller with credentials of a confidential client, which a
+  browser application should not hold.
 
 ### Testing
 
 - `server/server_introspection_test.go`:
-  `TestIntrospectionCallerAuthorization` covers anonymous callers, wrong
-  secrets, `client_id` only, public clients, authenticated callers without or
-  with a disabled permission, visible and concealed access tokens,
-  `client_secret_post`, own tokens not implicitly visible, refresh tokens
-  needing their own list, unknown tokens, malformed Basic headers, empty and
-  repeated parameters, `no-store`, the `WWW-Authenticate` challenge, and logs
-  free of secrets and tokens. The existing introspection tests now call with
-  an authorized caller.
+  - `TestIntrospectionCallerAuthorization` covers the protected mode
+    (`allowAnonymous: false`): anonymous callers, wrong secrets,
+    `client_id` only, public clients, authenticated callers without or with
+    a disabled permission, visible and concealed access tokens,
+    `client_secret_post`, own tokens not implicitly visible, refresh tokens
+    needing their own list, unknown tokens, malformed Basic headers, empty
+    and repeated parameters, `no-store`, the `WWW-Authenticate` challenge
+    only for Basic requests, and logs free of secrets and tokens.
+  - `TestIntrospectionAnonymousTransition` covers the default mode: callers
+    without credentials, with `client_id` only, a wrong secret, an unknown
+    client or no permission are answered about every token, without a
+    challenge, and counted by reason; their requests are read as before
+    (repeated and empty `token`); a permitted caller is held to its
+    permission.
+  - The existing introspection tests now call with an authorized caller.
 - `server/introspection/introspection_test.go`: `TestVisible`.
+- `server/clientauth/clientauth_test.go`: `TestHasCredentials` (what counts
+  as a credential: Basic, well-formed or not, a non-empty `client_secret`,
+  assertion parameters; not `client_id` alone, an empty secret or a Bearer
+  header).
 - `server/server_private_key_jwt_test.go`: `TestPrivateKeyJWTIntrospection`
   (assertion-authenticated callers, single use).
 - `server/server_logout_test.go`: session-bound introspection tests with a
   caller that lists itself.
 - `storage/clientauthorization_test.go` (validation),
-  `cmd/dex/config_test.go` (static client validation),
+  `cmd/dex/config_test.go` (static client validation, and
+  `TestIntrospectionAllowAnonymous`: unset and `true` allow anonymous
+  introspection, `false` turns it off),
   `server/apiserver/api_test.go` (create, update, keep and clear the policy),
   `server/discovery` tests, and the client conformance test on every backend.
 - The dependency brings `server/clientauth` unit tests,
@@ -444,37 +561,45 @@ Other changes:
 1. Replay protection primitive (`storage`, `server/replay`), wired to
    nothing.
 2. Shared client authentication and `private_key_jwt`
-   (`server/clientauth`), migrating the token and device endpoints.
-3. Protected introspection (this DEP).
-4. Optional: the transition flag described below, if maintainers want a
-   deprecation release.
+   (`server/clientauth`), migrating the token and device endpoints. It
+   builds on the two fixes above, which are proposed as separate pull
+   requests and can be merged first.
+3. Protected introspection (this DEP), with `allowAnonymous` defaulting to
+   `true`.
+4. In a later release, flip the default of `allowAnonymous` to `false`; in
+   a release after that, remove the flag and the anonymous path.
 
 ### Risks and Mitigations
 
-- **Silent breakage of resource servers.** Every anonymous caller fails
-  after the upgrade. Mitigated by the `401` challenge, release notes with
-  the upgrade steps above, and optionally a transition release.
+- **Operators never turn anonymous introspection off.** Mitigated by the
+  startup warning, the counter, release notes and the planned flip of the
+  default.
+- **Breakage when the default flips.** Mitigated by the counter, which
+  shows per reason which callers still need a client or a permission, and
+  by the explicit `allowAnonymous: true` that keeps the old behavior for
+  one more release.
+- **Callers that already send credentials** are restricted to their lists
+  once their client gets a permission. Mitigated by release notes and the
+  info log line for concealed tokens.
 - **Misconfigured visibility lists** look like inactive tokens. Mitigated by
   the info log line naming caller and token client.
 - **Operational load of `private_key_jwt`.** Key fetching is bounded and
   cached; secret authentication remains available.
-- **Breaking changes.** Anonymous introspection removed; stricter request
-  syntax; and, through the dependency, stricter client authentication at the
-  token endpoint.
+- **Stricter request syntax and client authentication at the token
+  endpoint** come from the two fix pull requests, not from this change.
 
 ### Alternatives
 
-- **Transition option: opt-in anonymous acceptance with a deprecation
-  warning.** A server-wide flag (for example
-  `oauth2.introspection.allowAnonymous: true`; the name is illustrative and
-  not implemented) would let requests without credentials through with
-  today's behavior (every token visible), log a deprecation warning per
-  request and count them in a metric, while authenticated callers are
-  already subject to their policies. It would be removed one or two releases
-  later. It eases upgrades, but keeps the scanning hole open on every
-  deployment that sets it, and splits behavior into two code paths. It is
-  not part of the prepared change and could be added on top of it without
-  changing the authenticated path.
+- **Protect immediately, without a transition.** Refusing anonymous callers
+  on upgrade, as an earlier draft proposed, would break every resource
+  server that introspects today, with no way to see beforehand which
+  callers are affected. The transition mode costs one code path and keeps
+  the scanning hole open where it is left on, which the warning, the
+  counter and the planned default flip address.
+- **Refuse failing credentials already in the default mode.** Clearer for
+  callers with a typo in their secret, but callers that send credentials
+  Dex ignored so far (some libraries always send Basic) would break on
+  upgrade. They are counted as `invalid_credentials` instead.
 - **Authentication only, no visibility lists.** Simpler, but any client with
   a secret, including every application's own client, could read every
   token's metadata.
@@ -489,13 +614,17 @@ Other changes:
 - **Separate authentication code for introspection.** Would duplicate the
   token endpoint's credential handling and its `private_key_jwt` replay
   state.
-- **Do nothing.** Dex keeps violating RFC 7662 §2.1, and any network peer
-  can validate stolen refresh tokens.
+- **Do nothing.** Dex keeps violating RFC 7662 §2.1 without a way to
+  comply, and any network peer can validate stolen refresh tokens.
 
 ### Open Questions
 
-- Should a transition release ship the opt-in anonymous flag described
-  above, and for how many releases?
+- In which release should the default of `allowAnonymous` flip to `false`,
+  and when should the flag be removed?
+- Should callers whose credentials fail be refused already in the default
+  mode, instead of being answered anonymously?
+- Should anonymous requests also be logged per request above debug level,
+  or is the counter enough?
 - `403 unauthorized_client` for an authenticated caller without permission
   is not prescribed by RFC 7662. Is it preferable to `401 invalid_client`
   (which hides that the client exists) or to `400 unauthorized_client`?
