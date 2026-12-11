@@ -232,23 +232,22 @@ func TestRefreshTokenAuthTime(t *testing.T) {
 		name               string
 		sessionConfig      *session.Config
 		createUserIdentity bool
-		wantAuthTime       bool
 		wantHTTPError      bool
 	}{
 		{
+			// OIDC Core 1.0 §12.2: the last login is not the original
+			// authentication, so it is not stated.
 			name: "sessions enabled with user identity",
 			sessionConfig: &session.Config{
 				CookieName:       "dex_session",
 				AbsoluteLifetime: 24 * time.Hour,
 			},
 			createUserIdentity: true,
-			wantAuthTime:       true,
 		},
 		{
 			name:               "sessions disabled",
 			sessionConfig:      nil,
 			createUserIdentity: false,
-			wantAuthTime:       false,
 		},
 		{
 			name: "sessions enabled but user identity missing",
@@ -325,20 +324,9 @@ func TestRefreshTokenAuthTime(t *testing.T) {
 			err = json.Unmarshal(rr.Body.Bytes(), &resp)
 			require.NoError(t, err)
 
-			accessClaims := decodeJWTClaims(t, resp.AccessToken)
-
-			if tc.wantAuthTime {
-				assert.Equal(t, float64(loginTime.Unix()), accessClaims["auth_time"],
-					"access token auth_time should match UserIdentity.LastLogin")
-			} else {
-				assert.Nil(t, accessClaims["auth_time"],
-					"access token should not have auth_time when sessions are disabled")
-			}
-
-			if tc.wantAuthTime {
-				idClaims := decodeJWTClaims(t, resp.IDToken)
-				assert.Equal(t, float64(loginTime.Unix()), idClaims["auth_time"],
-					"id token auth_time should match UserIdentity.LastLogin")
+			for name, raw := range map[string]string{"access token": resp.AccessToken, "id token": resp.IDToken} {
+				assert.NotContains(t, decodeJWTClaims(t, raw), "auth_time",
+					"%s: a refresh does not state the user's last login as auth_time", name)
 			}
 		})
 	}

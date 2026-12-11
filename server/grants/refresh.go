@@ -117,11 +117,6 @@ func (g *refresh) Authorize(ctx context.Context, req *Request, client storage.Cl
 		}
 	}
 
-	authTime := time.Time{}
-	if userIdent != nil {
-		authTime = userIdent.LastLogin
-	}
-
 	// When sessions are enabled, downstream refresh is disconnected from the
 	// upstream provider: use the claims cached in UserIdentity at the last login
 	// instead of contacting the connector (which may fail if the upstream token
@@ -158,8 +153,11 @@ func (g *refresh) Authorize(ctx context.Context, req *Request, client storage.Cl
 		Scopes:      scopes,
 		ConnectorID: refreshToken.ConnectorID,
 		Nonce:       refreshToken.Nonce,
-		AuthTime:    authTime,
-		SessionID:   sessionID,
+		// No auth_time: a refreshed token's auth_time must be the time of
+		// the original authentication (OIDC Core 1.0 §12.2), which is not
+		// stored with the refresh token. The identity's last login is a
+		// different, possibly later, login.
+		SessionID: sessionID,
 	}
 
 	accessToken, _, err := g.issuer.SignAccessToken(ctx, auth)
