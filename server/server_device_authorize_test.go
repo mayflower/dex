@@ -275,19 +275,28 @@ func TestDeviceCodeClientAuthentication(t *testing.T) {
 		{"wrong secret in form", url.Values{"client_id": {"conf"}, "client_secret": {"wrong"}}, "", "", http.StatusUnauthorized, ""},
 		{"wrong secret in basic auth", url.Values{}, "conf", "wrong", http.StatusUnauthorized, ""},
 		{"basic auth wins over form", url.Values{"client_id": {"conf"}, "client_secret": {"s3cret"}}, "conf", "wrong", http.StatusUnauthorized, ""},
+		// RFC 6749 §2.3.1, §3.2.1: a confidential client must authenticate.
+		{"confidential client without secret", url.Values{"client_id": {"conf"}}, "", "", http.StatusUnauthorized, ""},
+		{"confidential client registered without secret", url.Values{"client_id": {"no-secret"}}, "", "", http.StatusUnauthorized, ""},
+		{"confidential client registered without secret, empty secret in form", url.Values{"client_id": {"no-secret"}, "client_secret": {""}}, "", "", http.StatusUnauthorized, ""},
+		{"confidential client registered without secret, basic auth with empty password", url.Values{}, "no-secret", "", http.StatusUnauthorized, ""},
+		{"public client by client_id", url.Values{"client_id": {"public"}}, "", "", http.StatusOK, "public"},
+		{"public client with basic auth and empty password", url.Values{}, "public", "", http.StatusOK, "public"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			httpServer, s := newTestServer(t, nil)
 			defer httpServer.Close()
 
-			err := s.storage.CreateClient(t.Context(), storage.Client{
-				ID:           "conf",
-				Secret:       "s3cret",
-				RedirectURIs: []string{s.issuerURL.AbsPath("/device/callback")},
-			})
-			if err != nil {
-				t.Fatal(err)
+			for _, c := range []storage.Client{
+				{ID: "conf", Secret: "s3cret"},
+				{ID: "no-secret"},
+				{ID: "public", Public: true},
+			} {
+				c.RedirectURIs = []string{s.issuerURL.AbsPath("/device/callback")}
+				if err := s.storage.CreateClient(t.Context(), c); err != nil {
+					t.Fatal(err)
+				}
 			}
 
 			req := httptest.NewRequest(http.MethodPost, s.issuerURL.AbsPath("/device/code"), strings.NewReader(tc.form.Encode()))
