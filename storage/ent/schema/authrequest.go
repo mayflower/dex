@@ -97,6 +97,10 @@ func (AuthRequest) Fields() []ent.Field {
 		field.Int("max_age").Default(-1),
 		field.Time("auth_time").SchemaType(timeSchema).Optional(),
 		field.Text("resource").SchemaType(textSchema).Default(""),
+		// JSON-encoded []storage.AuthorizationDetail (RFC 9396); empty for
+		// none.
+		field.Bytes("authorization_details").
+			Optional(),
 	}
 }
 

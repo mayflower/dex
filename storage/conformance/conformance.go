@@ -1919,6 +1919,9 @@ func testResourceCRUD(t *testing.T, s storage.Storage) {
 		Name:                "Orders API",
 		Scopes:              []string{"orders.read", "orders.write"},
 		AccessTokenLifetime: 5 * time.Minute,
+		AuthorizationDetailTypes: []storage.AuthorizationDetailType{
+			{Type: "https://api.example.com/order", Description: "An order", Scope: "orders.write", Actions: []string{"read", "cancel"}},
+		},
 		Grants: []storage.ResourceGrant{
 			{ClientID: "svc-a", GrantTypes: []string{"client_credentials"}, Scopes: []string{"orders.read"}},
 			{ClientID: "svc-b", GrantTypes: []string{"client_credentials"}, Scopes: []string{"orders.read", "orders.write"}},
@@ -1948,6 +1951,7 @@ func testResourceCRUD(t *testing.T, s storage.Storage) {
 		old.AccessTokenLifetime = 0
 		old.Grants = old.Grants[:1]
 		old.Grants[0].Scopes = []string{"orders.read"}
+		old.AuthorizationDetailTypes = nil
 		return old, nil
 	}))
 	got, err = s.GetResource(ctx, id)
@@ -1955,6 +1959,7 @@ func testResourceCRUD(t *testing.T, s storage.Storage) {
 	require.Equal(t, "Orders", got.Name)
 	require.Zero(t, got.AccessTokenLifetime)
 	require.Equal(t, []storage.ResourceGrant{{ClientID: "svc-a", GrantTypes: []string{"client_credentials"}, Scopes: []string{"orders.read"}}}, got.Grants)
+	require.Empty(t, got.AuthorizationDetailTypes)
 
 	// A failing updater changes nothing.
 	require.Error(t, s.UpdateResource(ctx, id, func(old storage.Resource) (storage.Resource, error) {
@@ -2035,11 +2040,15 @@ func testClientAuthentication(t *testing.T, s storage.Storage) {
 func testResourceAuthorizationContext(t *testing.T, s storage.Storage) {
 	ctx := t.Context()
 	const resource = "https://crm.example.com/api"
+	details := []storage.AuthorizationDetail{
+		{Type: "https://crm.example.com/contact", Locations: []string{resource}, Actions: []string{"read", "update"}, Identifier: "contact-42"},
+		{Type: "https://crm.example.com/contact", Locations: []string{resource}, Actions: []string{"read"}, Identifier: "contact-7"},
+	}
 	req := storage.AuthRequest{
 		ID: storage.NewID(), ClientID: "client1", ResponseTypes: []string{"code"},
 		Scopes: []string{"crm.read"}, RedirectURI: "https://localhost/cb", Expiry: neverExpire,
 		PKCE: storage.PKCE{CodeChallenge: "c", CodeChallengeMethod: "S256"}, HMACKey: []byte("k"),
-		Resource: resource,
+		Resource: resource, AuthorizationDetails: details,
 	}
 	require.NoError(t, s.CreateAuthRequest(ctx, req))
 	got, err := s.GetAuthRequest(ctx, req.ID)
@@ -2053,6 +2062,7 @@ func testResourceAuthorizationContext(t *testing.T, s storage.Storage) {
 	got, err = s.GetAuthRequest(ctx, req.ID)
 	require.NoError(t, err)
 	require.Equal(t, resource, got.Resource, "login does not drop the resource")
+	require.Equal(t, details, got.AuthorizationDetails, "login does not drop the authorization details")
 	require.True(t, got.LoggedIn)
 	require.NoError(t, s.DeleteAuthRequest(ctx, req.ID))
 
@@ -2060,12 +2070,13 @@ func testResourceAuthorizationContext(t *testing.T, s storage.Storage) {
 		ID: storage.NewID(), ClientID: "client1", RedirectURI: "https://localhost/cb",
 		Scopes: []string{"openid", "crm.read"}, Expiry: neverExpire, ConnectorID: "ldap",
 		ConnectorData: []byte(`{}`), Claims: storage.Claims{UserID: "u1"}, Resource: resource,
-		PKCE: storage.PKCE{CodeChallenge: "c", CodeChallengeMethod: "S256"},
+		PKCE: storage.PKCE{CodeChallenge: "c", CodeChallengeMethod: "S256"}, AuthorizationDetails: details,
 	}
 	require.NoError(t, s.CreateAuthCode(ctx, code))
 	gotCode, err := s.GetAuthCode(ctx, code.ID)
 	require.NoError(t, err)
 	require.Equal(t, resource, gotCode.Resource)
+	require.Equal(t, details, gotCode.AuthorizationDetails)
 	require.NoError(t, s.DeleteAuthCode(ctx, code.ID))
 
 	userID := "resource-consent-" + storage.NewID()
@@ -2095,7 +2106,8 @@ func testResourceAuthorizationContext(t *testing.T, s storage.Storage) {
 		ID: storage.NewID(), Token: "t1", ClientID: "client1", ConnectorID: "conn1",
 		Scopes: []string{"openid", "offline_access", "crm.read"}, Claims: storage.Claims{UserID: userID},
 		ConnectorData: []byte(`{}`), CreatedAt: now, LastUsed: now, Resource: resource,
-		ResourceGrantType: "urn:ietf:params:oauth:grant-type:device_code",
+		ResourceGrantType:    "urn:ietf:params:oauth:grant-type:device_code",
+		AuthorizationDetails: details,
 	}
 	legacy := storage.RefreshToken{
 		ID: storage.NewID(), Token: "t2", ClientID: "client2", ConnectorID: "conn1",
@@ -2113,10 +2125,12 @@ func testResourceAuthorizationContext(t *testing.T, s storage.Storage) {
 	require.NoError(t, err)
 	require.Equal(t, resource, gotRefresh.Resource, "rotation keeps the resource")
 	require.Equal(t, refresh.ResourceGrantType, gotRefresh.ResourceGrantType, "rotation keeps the approving grant")
+	require.Equal(t, details, gotRefresh.AuthorizationDetails, "rotation keeps the approved authorization details")
 	require.Equal(t, refresh.Scopes, gotRefresh.Scopes)
 	gotLegacy, err := s.GetRefresh(ctx, legacy.ID)
 	require.NoError(t, err)
 	require.Empty(t, gotLegacy.Resource)
+	require.Empty(t, gotLegacy.AuthorizationDetails)
 
 	offline := storage.OfflineSessions{
 		UserID: userID, ConnID: "conn1",

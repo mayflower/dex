@@ -19,6 +19,8 @@ const (
 	FieldAccessTokenLifetime = "access_token_lifetime"
 	// FieldGrants holds the string denoting the grants field in the database.
 	FieldGrants = "grants"
+	// FieldAuthorizationDetailTypes holds the string denoting the authorization_detail_types field in the database.
+	FieldAuthorizationDetailTypes = "authorization_detail_types"
 	// Table holds the table name of the oauthresource in the database.
 	Table = "oauth_resources"
 )
@@ -30,6 +32,7 @@ var Columns = []string{
 	FieldScopes,
 	FieldAccessTokenLifetime,
 	FieldGrants,
+	FieldAuthorizationDetailTypes,
 }
 
 // ValidColumn reports if the column name is valid (part of the table columns).

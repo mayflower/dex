@@ -150,6 +150,12 @@ func (_c *RefreshTokenCreate) SetNillableResourceGrantType(v *string) *RefreshTo
 	return _c
 }
 
+// SetAuthorizationDetails sets the "authorization_details" field.
+func (_c *RefreshTokenCreate) SetAuthorizationDetails(v []byte) *RefreshTokenCreate {
+	_c.mutation.SetAuthorizationDetails(v)
+	return _c
+}
+
 // SetCreatedAt sets the "created_at" field.
 func (_c *RefreshTokenCreate) SetCreatedAt(v time.Time) *RefreshTokenCreate {
 	_c.mutation.SetCreatedAt(v)
@@ -407,6 +413,10 @@ func (_c *RefreshTokenCreate) createSpec() (*RefreshToken, *sqlgraph.CreateSpec)
 	if value, ok := _c.mutation.ResourceGrantType(); ok {
 		_spec.SetField(refreshtoken.FieldResourceGrantType, field.TypeString, value)
 		_node.ResourceGrantType = value
+	}
+	if value, ok := _c.mutation.AuthorizationDetails(); ok {
+		_spec.SetField(refreshtoken.FieldAuthorizationDetails, field.TypeBytes, value)
+		_node.AuthorizationDetails = value
 	}
 	if value, ok := _c.mutation.CreatedAt(); ok {
 		_spec.SetField(refreshtoken.FieldCreatedAt, field.TypeTime, value)

@@ -17,6 +17,7 @@ import (
 	"github.com/dexidp/dex/server/clientauth"
 	"github.com/dexidp/dex/server/internal"
 	"github.com/dexidp/dex/server/oauth2"
+	"github.com/dexidp/dex/server/rar"
 	"github.com/dexidp/dex/server/resources"
 	"github.com/dexidp/dex/server/router"
 	"github.com/dexidp/dex/server/session"
@@ -96,6 +97,12 @@ type Introspection struct {
 	// describes the token and grants the caller nothing: refresh-token
 	// visibility stays with refreshTokenClients.
 	Resource string `json:"resource,omitempty"`
+
+	// AuthorizationDetails are the RFC 9396 authorization details the token
+	// grants (RFC 9396 §9.2), or, for a resource-bound refresh token, the
+	// approved ones. They all name the token's own resource, so a caller
+	// that may see the token sees no other resource's details.
+	AuthorizationDetails []storage.AuthorizationDetail `json:"authorization_details,omitempty"`
 
 	// resource is the governed resource of a resource-bound access token,
 	// empty for other tokens. Visibility reads it; it is not serialized
@@ -320,15 +327,23 @@ func (h *Handler) introspectRefreshToken(ctx context.Context, token string) (*In
 		return nil, newIntrospectInternalServerError()
 	}
 
+	// A refresh token whose stored details cannot be read grants nothing
+	// (rar.Intact); it is not reported with a damaged ceiling.
+	if !rar.Intact(refresh.AuthorizationDetails) {
+		h.Logger.ErrorContext(ctx, "introspection: stored authorization details are unreadable", "client_id", refresh.ClientID)
+		return nil, newIntrospectInactiveTokenError()
+	}
+
 	// A resource-bound refresh token reports what a refresh would grant now:
 	// its stored authorization (the ceiling of every refresh) under the
 	// current resource policy, as the refresh grant applies it. When the
 	// policy no longer permits any of it, the refresh would fail, so the
 	// token is inactive.
 	var scope string
+	details := refresh.AuthorizationDetails
 	if refresh.Resource != "" {
 		identity, resourceScopes := resources.SplitScopes(refresh.Scopes)
-		target, err := resources.Permitted(ctx, h.Storage, h.Logger, refresh.Resource, refresh.ClientID, resources.RefreshGrantType(refresh), resourceScopes)
+		target, err := resources.Permitted(ctx, h.Storage, h.Logger, refresh.Resource, refresh.ClientID, resources.RefreshGrantType(refresh), resourceScopes, refresh.AuthorizationDetails)
 		if err != nil {
 			h.Logger.ErrorContext(ctx, "introspection: failed to read resource policy", "resource", refresh.Resource, "err", err)
 			return nil, newIntrospectInternalServerError()
@@ -337,6 +352,7 @@ func (h *Handler) introspectRefreshToken(ctx context.Context, token string) (*In
 			return nil, newIntrospectInactiveTokenError()
 		}
 		scope = strings.Join(append(identity, target.Scopes...), " ")
+		details = target.Details
 	}
 
 	// Without an absolute lifetime a refresh token never expires on a fixed date,
@@ -370,6 +386,8 @@ func (h *Handler) introspectRefreshToken(ctx context.Context, token string) (*In
 		TokenUse:  "refresh_token",
 		Resource:  refresh.Resource,
 		Scope:     scope,
+
+		AuthorizationDetails: details,
 	}, nil
 }
 
@@ -449,6 +467,8 @@ func (h *Handler) introspectAPIAccessToken(ctx context.Context, token string) (*
 		TokenType:  "Bearer",
 		TokenUse:   "access_token",
 		resource:   claims.Audience,
+
+		AuthorizationDetails: claims.AuthorizationDetails,
 	}, true, nil
 }
 

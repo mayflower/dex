@@ -43,6 +43,8 @@ const (
 	FieldResource = "resource"
 	// FieldResourceGrantType holds the string denoting the resource_grant_type field in the database.
 	FieldResourceGrantType = "resource_grant_type"
+	// FieldAuthorizationDetails holds the string denoting the authorization_details field in the database.
+	FieldAuthorizationDetails = "authorization_details"
 	// FieldCreatedAt holds the string denoting the created_at field in the database.
 	FieldCreatedAt = "created_at"
 	// FieldLastUsed holds the string denoting the last_used field in the database.
@@ -69,6 +71,7 @@ var Columns = []string{
 	FieldObsoleteToken,
 	FieldResource,
 	FieldResourceGrantType,
+	FieldAuthorizationDetails,
 	FieldCreatedAt,
 	FieldLastUsed,
 }

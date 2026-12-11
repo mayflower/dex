@@ -53,8 +53,10 @@ type AuthCode struct {
 	// SessionID holds the value of the "session_id" field.
 	SessionID string `json:"session_id,omitempty"`
 	// Resource holds the value of the "resource" field.
-	Resource     string `json:"resource,omitempty"`
-	selectValues sql.SelectValues
+	Resource string `json:"resource,omitempty"`
+	// AuthorizationDetails holds the value of the "authorization_details" field.
+	AuthorizationDetails []byte `json:"authorization_details,omitempty"`
+	selectValues         sql.SelectValues
 }
 
 // scanValues returns the types for scanning values from sql.Rows.
@@ -62,7 +64,7 @@ func (*AuthCode) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case authcode.FieldScopes, authcode.FieldClaimsGroups, authcode.FieldConnectorData:
+		case authcode.FieldScopes, authcode.FieldClaimsGroups, authcode.FieldConnectorData, authcode.FieldAuthorizationDetails:
 			values[i] = new([]byte)
 		case authcode.FieldClaimsEmailVerified:
 			values[i] = new(sql.NullBool)
@@ -203,6 +205,12 @@ func (_m *AuthCode) assignValues(columns []string, values []any) error {
 			} else if value.Valid {
 				_m.Resource = value.String
 			}
+		case authcode.FieldAuthorizationDetails:
+			if value, ok := values[i].(*[]byte); !ok {
+				return fmt.Errorf("unexpected type %T for field authorization_details", values[i])
+			} else if value != nil {
+				_m.AuthorizationDetails = *value
+			}
 		default:
 			_m.selectValues.Set(columns[i], values[i])
 		}
@@ -294,6 +302,9 @@ func (_m *AuthCode) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("resource=")
 	builder.WriteString(_m.Resource)
+	builder.WriteString(", ")
+	builder.WriteString("authorization_details=")
+	builder.WriteString(fmt.Sprintf("%v", _m.AuthorizationDetails))
 	builder.WriteByte(')')
 	return builder.String()
 }

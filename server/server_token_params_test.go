@@ -90,6 +90,11 @@ func TestTokenEndpointParameters(t *testing.T) {
 		{name: "missing grant_type", form: url.Values{}, authorization: basic("conf", "s3cret"), wantCode: http.StatusBadRequest, wantError: "invalid_request"},
 		{name: "empty grant_type", form: url.Values{"grant_type": {""}}, authorization: basic("conf", "s3cret"), wantCode: http.StatusBadRequest, wantError: "invalid_request"},
 		{name: "unknown grant_type", form: url.Values{"grant_type": {"bogus"}}, authorization: basic("conf", "s3cret"), wantCode: http.StatusBadRequest, wantError: "unsupported_grant_type"},
+
+		// Without a registered resource, RFC 9396 authorization_details is
+		// ignored as before; only its repetition is refused.
+		{name: "authorization_details without registered resources", form: cc(url.Values{"authorization_details": {`[{"type":"https://example.com/t"}]`}}), authorization: basic("conf", "s3cret"), wantCode: http.StatusOK},
+		{name: "repeated authorization_details", form: cc(url.Values{"authorization_details": {"[]", "[]"}}), authorization: basic("conf", "s3cret"), wantCode: http.StatusBadRequest, wantError: "invalid_request"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

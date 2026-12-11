@@ -240,6 +240,12 @@ func (_c *AuthRequestCreate) SetNillableResource(v *string) *AuthRequestCreate {
 	return _c
 }
 
+// SetAuthorizationDetails sets the "authorization_details" field.
+func (_c *AuthRequestCreate) SetAuthorizationDetails(v []byte) *AuthRequestCreate {
+	_c.mutation.SetAuthorizationDetails(v)
+	return _c
+}
+
 // SetID sets the "id" field.
 func (_c *AuthRequestCreate) SetID(v string) *AuthRequestCreate {
 	_c.mutation.SetID(v)
@@ -516,6 +522,10 @@ func (_c *AuthRequestCreate) createSpec() (*AuthRequest, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.Resource(); ok {
 		_spec.SetField(authrequest.FieldResource, field.TypeString, value)
 		_node.Resource = value
+	}
+	if value, ok := _c.mutation.AuthorizationDetails(); ok {
+		_spec.SetField(authrequest.FieldAuthorizationDetails, field.TypeBytes, value)
+		_node.AuthorizationDetails = value
 	}
 	return _node, _spec
 }

@@ -244,6 +244,8 @@ type staticResource struct {
 	Scopes              []string                `json:"scopes"`
 	AccessTokenLifetime string                  `json:"accessTokenLifetime"`
 	Grants              []storage.ResourceGrant `json:"grants"`
+	// AuthorizationDetailTypes are the RFC 9396 types the resource accepts.
+	AuthorizationDetailTypes []storage.AuthorizationDetailType `json:"authorizationDetailTypes"`
 }
 
 // storageResources converts and validates the configured resources.
@@ -251,7 +253,10 @@ func (c Config) storageResources() ([]storage.Resource, error) {
 	resources := make([]storage.Resource, 0, len(c.Resources))
 	seen := map[string]bool{}
 	for _, sr := range c.Resources {
-		r := storage.Resource{ID: sr.ID, Name: sr.Name, Scopes: sr.Scopes, Grants: sr.Grants}
+		r := storage.Resource{
+			ID: sr.ID, Name: sr.Name, Scopes: sr.Scopes, Grants: sr.Grants,
+			AuthorizationDetailTypes: sr.AuthorizationDetailTypes,
+		}
 		if sr.AccessTokenLifetime != "" {
 			d, err := time.ParseDuration(sr.AccessTokenLifetime)
 			if err != nil {

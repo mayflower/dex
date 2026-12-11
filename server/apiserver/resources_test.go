@@ -78,6 +78,21 @@ func TestResourceAPI(t *testing.T) {
 	_, err = client.UpdateResource(ctx, &api.UpdateResourceReq{Resource: r})
 	require.NoError(t, err)
 
+	// Authorization details types (RFC 9396) round-trip.
+	const orderType = "https://orders.example.com/order"
+	r.AuthorizationDetailTypes = []*api.AuthorizationDetailType{{Type: orderType, Description: "Order", Scope: "orders.write", Actions: []string{"read", "cancel"}}}
+	_, err = client.UpdateResource(ctx, &api.UpdateResourceReq{Resource: r})
+	require.NoError(t, err)
+	got, err = client.GetResource(ctx, &api.GetResourceReq{Id: r.Id})
+	require.NoError(t, err)
+	require.True(t, proto.Equal(r, got.Resource), "round trip: %v", got.Resource)
+	stored, err = s.GetResource(ctx, r.Id)
+	require.NoError(t, err)
+	require.Equal(t, []storage.AuthorizationDetailType{{Type: orderType, Description: "Order", Scope: "orders.write", Actions: []string{"read", "cancel"}}}, stored.AuthorizationDetailTypes)
+	r.AuthorizationDetailTypes = nil
+	_, err = client.UpdateResource(ctx, &api.UpdateResourceReq{Resource: r})
+	require.NoError(t, err)
+
 	// Invalid resources never reach storage.
 	for name, bad := range map[string]*api.Resource{
 		"nil":                      nil,
@@ -94,6 +109,8 @@ func TestResourceAPI(t *testing.T) {
 			ClientId: "c", GrantTypes: []string{storage.TokenExchangeGrantType}, Scopes: []string{"x"},
 			TokenExchange: []*api.TokenExchangeSource{{ConnectorId: "corp", Scopes: []string{"x"}}},
 		}}},
+		"nil detail type":         {Id: "https://a.example", Scopes: []string{"x"}, AuthorizationDetailTypes: []*api.AuthorizationDetailType{nil}},
+		"detail type of no scope": {Id: "https://a.example", Scopes: []string{"x"}, AuthorizationDetailTypes: []*api.AuthorizationDetailType{{Type: "t", Scope: "y", Actions: []string{"read"}}}},
 	} {
 		_, err := client.CreateResource(ctx, &api.CreateResourceReq{Resource: bad})
 		require.Equal(t, codes.InvalidArgument, status.Code(err), name)

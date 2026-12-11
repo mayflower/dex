@@ -47,6 +47,8 @@ const (
 	FieldSessionID = "session_id"
 	// FieldResource holds the string denoting the resource field in the database.
 	FieldResource = "resource"
+	// FieldAuthorizationDetails holds the string denoting the authorization_details field in the database.
+	FieldAuthorizationDetails = "authorization_details"
 	// Table holds the table name of the authcode in the database.
 	Table = "auth_codes"
 )
@@ -72,6 +74,7 @@ var Columns = []string{
 	FieldAuthTime,
 	FieldSessionID,
 	FieldResource,
+	FieldAuthorizationDetails,
 }
 
 // ValidColumn reports if the column name is valid (part of the table columns).

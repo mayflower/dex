@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/dexidp/dex/server/signer"
+	"github.com/dexidp/dex/storage"
 )
 
 // DefaultAPIAccessTokenLifetime is the lifetime of a resource-bound access
@@ -39,6 +40,9 @@ type APIAuthorization struct {
 	// ExchangedFrom records, for a token obtained by token exchange, the
 	// Dex access tokens it was derived from (see ExchangeProvenance).
 	ExchangedFrom []ExchangeProvenance
+	// AuthorizationDetails are the granted RFC 9396 authorization details
+	// for Resource, already validated against its contract.
+	AuthorizationDetails []storage.AuthorizationDetail
 }
 
 // ExchangeProvenance identifies a Dex access token another token was
@@ -68,6 +72,9 @@ type APIAccessTokenClaims struct {
 	AuthTime int64 `json:"auth_time,omitempty"`
 	// ExchangedFrom is the token's exchange provenance, oldest first.
 	ExchangedFrom []ExchangeProvenance `json:"exchanged_from,omitempty"`
+	// AuthorizationDetails are the granted RFC 9396 authorization details
+	// (RFC 9396 §9.1), all for this token's audience.
+	AuthorizationDetails []storage.AuthorizationDetail `json:"authorization_details,omitempty"`
 }
 
 // Scopes returns the granted scopes.
@@ -105,6 +112,12 @@ func (i *Issuer) SignAPIAccessToken(ctx context.Context, a APIAuthorization) (st
 		return "", APIAccessTokenClaims{}, errors.New("API access token descends from too many exchanges")
 	}
 	claims.ExchangedFrom = a.ExchangedFrom
+	for _, d := range a.AuthorizationDetails {
+		if len(d.Locations) != 1 || d.Locations[0] != a.Resource {
+			return "", APIAccessTokenClaims{}, errors.New("API access token authorization details must name its resource")
+		}
+	}
+	claims.AuthorizationDetails = a.AuthorizationDetails
 	if !a.AuthTime.IsZero() {
 		claims.AuthTime = a.AuthTime.Unix()
 	}

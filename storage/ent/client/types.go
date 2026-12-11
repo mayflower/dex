@@ -58,6 +58,8 @@ func toStorageAuthRequest(a *db.AuthRequest) storage.AuthRequest {
 		MaxAge:   a.MaxAge,
 		AuthTime: a.AuthTime,
 		Resource: a.Resource,
+
+		AuthorizationDetails: decodeDetails(a.AuthorizationDetails),
 	}
 }
 
@@ -86,6 +88,8 @@ func toStorageAuthCode(a *db.AuthCode) storage.AuthCode {
 		AuthTime:  a.AuthTime,
 		SessionID: a.SessionID,
 		Resource:  a.Resource,
+
+		AuthorizationDetails: decodeDetails(a.AuthorizationDetails),
 	}
 }
 
@@ -153,7 +157,8 @@ func toStorageRefreshToken(r *db.RefreshToken) storage.RefreshToken {
 		Nonce:         r.Nonce,
 		Resource:      r.Resource,
 
-		ResourceGrantType: r.ResourceGrantType,
+		ResourceGrantType:    r.ResourceGrantType,
+		AuthorizationDetails: decodeDetails(r.AuthorizationDetails),
 		Claims: storage.Claims{
 			UserID:            r.ClaimsUserID,
 			Username:          r.ClaimsUsername,

@@ -129,6 +129,11 @@ func ResourceGrantType(v string) predicate.RefreshToken {
 	return predicate.RefreshToken(sql.FieldEQ(FieldResourceGrantType, v))
 }
 
+// AuthorizationDetails applies equality check predicate on the "authorization_details" field. It's identical to AuthorizationDetailsEQ.
+func AuthorizationDetails(v []byte) predicate.RefreshToken {
+	return predicate.RefreshToken(sql.FieldEQ(FieldAuthorizationDetails, v))
+}
+
 // CreatedAt applies equality check predicate on the "created_at" field. It's identical to CreatedAtEQ.
 func CreatedAt(v time.Time) predicate.RefreshToken {
 	return predicate.RefreshToken(sql.FieldEQ(FieldCreatedAt, v))
@@ -932,6 +937,56 @@ func ResourceGrantTypeEqualFold(v string) predicate.RefreshToken {
 // ResourceGrantTypeContainsFold applies the ContainsFold predicate on the "resource_grant_type" field.
 func ResourceGrantTypeContainsFold(v string) predicate.RefreshToken {
 	return predicate.RefreshToken(sql.FieldContainsFold(FieldResourceGrantType, v))
+}
+
+// AuthorizationDetailsEQ applies the EQ predicate on the "authorization_details" field.
+func AuthorizationDetailsEQ(v []byte) predicate.RefreshToken {
+	return predicate.RefreshToken(sql.FieldEQ(FieldAuthorizationDetails, v))
+}
+
+// AuthorizationDetailsNEQ applies the NEQ predicate on the "authorization_details" field.
+func AuthorizationDetailsNEQ(v []byte) predicate.RefreshToken {
+	return predicate.RefreshToken(sql.FieldNEQ(FieldAuthorizationDetails, v))
+}
+
+// AuthorizationDetailsIn applies the In predicate on the "authorization_details" field.
+func AuthorizationDetailsIn(vs ...[]byte) predicate.RefreshToken {
+	return predicate.RefreshToken(sql.FieldIn(FieldAuthorizationDetails, vs...))
+}
+
+// AuthorizationDetailsNotIn applies the NotIn predicate on the "authorization_details" field.
+func AuthorizationDetailsNotIn(vs ...[]byte) predicate.RefreshToken {
+	return predicate.RefreshToken(sql.FieldNotIn(FieldAuthorizationDetails, vs...))
+}
+
+// AuthorizationDetailsGT applies the GT predicate on the "authorization_details" field.
+func AuthorizationDetailsGT(v []byte) predicate.RefreshToken {
+	return predicate.RefreshToken(sql.FieldGT(FieldAuthorizationDetails, v))
+}
+
+// AuthorizationDetailsGTE applies the GTE predicate on the "authorization_details" field.
+func AuthorizationDetailsGTE(v []byte) predicate.RefreshToken {
+	return predicate.RefreshToken(sql.FieldGTE(FieldAuthorizationDetails, v))
+}
+
+// AuthorizationDetailsLT applies the LT predicate on the "authorization_details" field.
+func AuthorizationDetailsLT(v []byte) predicate.RefreshToken {
+	return predicate.RefreshToken(sql.FieldLT(FieldAuthorizationDetails, v))
+}
+
+// AuthorizationDetailsLTE applies the LTE predicate on the "authorization_details" field.
+func AuthorizationDetailsLTE(v []byte) predicate.RefreshToken {
+	return predicate.RefreshToken(sql.FieldLTE(FieldAuthorizationDetails, v))
+}
+
+// AuthorizationDetailsIsNil applies the IsNil predicate on the "authorization_details" field.
+func AuthorizationDetailsIsNil() predicate.RefreshToken {
+	return predicate.RefreshToken(sql.FieldIsNull(FieldAuthorizationDetails))
+}
+
+// AuthorizationDetailsNotNil applies the NotNil predicate on the "authorization_details" field.
+func AuthorizationDetailsNotNil() predicate.RefreshToken {
+	return predicate.RefreshToken(sql.FieldNotNull(FieldAuthorizationDetails))
 }
 
 // CreatedAtEQ applies the EQ predicate on the "created_at" field.

@@ -15,11 +15,14 @@ const (
 	InvalidGrant            = "invalid_grant"
 	InvalidClient           = "invalid_client"
 	InvalidTarget           = "invalid_target"
-	InactiveToken           = "inactive_token"
-	InvalidToken            = "invalid_token"
-	LoginRequired           = "login_required"
-	InteractionRequired     = "interaction_required"
-	ConsentRequired         = "consent_required"
+	// InvalidAuthorizationDetails is the RFC 9396 §5 error for authorization
+	// details that are unknown, malformed or not permitted.
+	InvalidAuthorizationDetails = "invalid_authorization_details"
+	InactiveToken               = "inactive_token"
+	InvalidToken                = "invalid_token"
+	LoginRequired               = "login_required"
+	InteractionRequired         = "interaction_required"
+	ConsentRequired             = "consent_required"
 )
 
 // Grant types supported at the token endpoint.

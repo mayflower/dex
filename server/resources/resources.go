@@ -13,15 +13,19 @@ import (
 	"time"
 
 	"github.com/dexidp/dex/server/oauth2"
+	"github.com/dexidp/dex/server/rar"
 	"github.com/dexidp/dex/server/tokens"
 	"github.com/dexidp/dex/storage"
 )
 
 // Target is an authorized resource request: the one registered resource and
-// the requested resource scopes, each permitted by the client's grant.
+// the requested resource scopes, each permitted by the client's grant, and
+// the authorization details (RFC 9396) validated against the resource's
+// contract.
 type Target struct {
 	Resource storage.Resource
 	Scopes   []string
+	Details  []storage.AuthorizationDetail
 }
 
 // Lifetime is the access-token lifetime for the target.
@@ -123,10 +127,13 @@ func ConsentScopes(scopes []string) (identity, resource []string) {
 
 // Authorize applies the default-deny resource policy: the resource must be
 // registered, grant clientID the grant type, and permit every requested
-// resource scope; at least one scope is required. Unknown and not-permitted
-// resources are indistinguishable to the caller. It returns invalid_target,
-// invalid_scope or server_error.
-func Authorize(ctx context.Context, store storage.Storage, logger *slog.Logger, id, clientID, grantType string, scopes []string) (*Target, *oauth2.Error) {
+// resource scope. Authorization details must satisfy the resource's
+// contract, narrow only scopes the grant permits and not come with the
+// scopes they narrow (package rar). A request needs a scope or a detail.
+// Unknown and not-permitted resources are indistinguishable to the caller.
+// It returns invalid_target, invalid_scope, invalid_authorization_details or
+// server_error.
+func Authorize(ctx context.Context, store storage.Storage, logger *slog.Logger, id, clientID, grantType string, scopes []string, details []storage.AuthorizationDetail) (*Target, *oauth2.Error) {
 	notPermitted := InvalidTarget("The requested resource is unknown or not permitted for this client.")
 	resource, err := store.GetResource(ctx, id)
 	if errors.Is(err, storage.ErrNotFound) {
@@ -141,7 +148,7 @@ func Authorize(ctx context.Context, store storage.Storage, logger *slog.Logger, 
 		logger.InfoContext(ctx, "resource denied: no grant for client", "resource", id, "client_id", clientID, "grant_type", grantType)
 		return nil, notPermitted
 	}
-	if len(scopes) == 0 {
+	if len(scopes) == 0 && len(details) == 0 {
 		return nil, &oauth2.Error{Type: oauth2.InvalidScope, Description: "A scope is required for a resource.", Status: http.StatusBadRequest}
 	}
 	// A repeated scope is one scope (RFC 6749 §3.3: the scope is a set);
@@ -156,7 +163,22 @@ func Authorize(ctx context.Context, store storage.Storage, logger *slog.Logger, 
 	if len(denied) > 0 {
 		return nil, oauth2.Errorf(oauth2.InvalidScope, http.StatusBadRequest, "Scope(s) %q are not permitted for this resource.", denied)
 	}
-	return &Target{Resource: resource, Scopes: scopes}, nil
+	target := &Target{Resource: resource, Scopes: slices.Clone(scopes)}
+	if len(details) > 0 {
+		normalized, oerr := rar.Validate(resource, details)
+		if oerr != nil {
+			return nil, oerr
+		}
+		if oerr := rar.CheckScopes(resource, scopes, normalized); oerr != nil {
+			return nil, oerr
+		}
+		if oerr := rar.PermittedBy(resource, rg.Scopes, normalized); oerr != nil {
+			logger.InfoContext(ctx, "resource denied: authorization details not permitted", "resource", id, "client_id", clientID, "types", storage.DetailTypes(normalized))
+			return nil, oerr
+		}
+		target.Details = normalized
+	}
+	return target, nil
 }
 
 // unique returns scopes without repetitions, in the order of their first
@@ -182,12 +204,17 @@ func RefreshGrantType(refreshToken *storage.RefreshToken) string {
 }
 
 // Permitted applies the current policy to an existing authorization, such as
-// a refresh token's approved scopes: it returns the target with the subset of
-// scopes the resource still grants clientID through grantType. The target is
-// nil when the resource is gone, no longer grants the client, or permits none
-// of the scopes. Only a storage failure is an error. It never adds a scope,
-// so the result is at most the stored authorization.
-func Permitted(ctx context.Context, store storage.Storage, logger *slog.Logger, id, clientID, grantType string, scopes []string) (*Target, error) {
+// a refresh token's approved scopes and authorization details: it returns
+// the target with the subset of scopes, and of details (rar.Permitted), the
+// resource still grants clientID through grantType. The target is nil when
+// the resource is gone, no longer grants the client, or permits none of the
+// scopes and details. Only a storage failure is an error. It never adds a
+// scope or a detail, so the result is at most the stored authorization.
+func Permitted(ctx context.Context, store storage.Storage, logger *slog.Logger, id, clientID, grantType string, scopes []string, details []storage.AuthorizationDetail) (*Target, error) {
+	if !rar.Intact(details) {
+		logger.ErrorContext(ctx, "resource authorization lapsed: stored authorization details are unreadable", "resource", id, "client_id", clientID)
+		return nil, nil
+	}
 	resource, err := store.GetResource(ctx, id)
 	if errors.Is(err, storage.ErrNotFound) {
 		logger.InfoContext(ctx, "resource authorization lapsed: resource removed", "resource", id, "client_id", clientID)
@@ -207,9 +234,15 @@ func Permitted(ctx context.Context, store storage.Storage, logger *slog.Logger, 
 			permitted = append(permitted, s)
 		}
 	}
-	if len(permitted) == 0 {
+	permittedDetails := rar.Permitted(resource, rg.Scopes, details)
+	// Details of a type whose scope the authorization holds anyway add
+	// nothing; a token never carries both.
+	permittedDetails = slices.DeleteFunc(permittedDetails, func(d storage.AuthorizationDetail) bool {
+		return rar.CoveredByScopes(resource, d, permitted)
+	})
+	if len(permitted) == 0 && len(permittedDetails) == 0 {
 		logger.InfoContext(ctx, "resource authorization lapsed: no scope permitted", "resource", id, "client_id", clientID)
 		return nil, nil
 	}
-	return &Target{Resource: resource, Scopes: permitted}, nil
+	return &Target{Resource: resource, Scopes: permitted, Details: permittedDetails}, nil
 }

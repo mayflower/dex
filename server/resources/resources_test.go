@@ -54,7 +54,7 @@ func TestAuthorizeDeduplicatesScopes(t *testing.T) {
 	}))
 
 	target, oerr := Authorize(ctx, store, logger, "https://api.example.com", "app", "client_credentials",
-		[]string{"api.write", "api.read", "api.write", "api.read"})
+		[]string{"api.write", "api.read", "api.write", "api.read"}, nil)
 	require.Nil(t, oerr)
 	require.Equal(t, []string{"api.write", "api.read"}, target.Scopes)
 }

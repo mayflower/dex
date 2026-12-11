@@ -77,6 +77,11 @@ func Grants(v []byte) predicate.OAuthResource {
 	return predicate.OAuthResource(sql.FieldEQ(FieldGrants, v))
 }
 
+// AuthorizationDetailTypes applies equality check predicate on the "authorization_detail_types" field. It's identical to AuthorizationDetailTypesEQ.
+func AuthorizationDetailTypes(v []byte) predicate.OAuthResource {
+	return predicate.OAuthResource(sql.FieldEQ(FieldAuthorizationDetailTypes, v))
+}
+
 // NameEQ applies the EQ predicate on the "name" field.
 func NameEQ(v string) predicate.OAuthResource {
 	return predicate.OAuthResource(sql.FieldEQ(FieldName, v))
@@ -240,6 +245,56 @@ func GrantsIsNil() predicate.OAuthResource {
 // GrantsNotNil applies the NotNil predicate on the "grants" field.
 func GrantsNotNil() predicate.OAuthResource {
 	return predicate.OAuthResource(sql.FieldNotNull(FieldGrants))
+}
+
+// AuthorizationDetailTypesEQ applies the EQ predicate on the "authorization_detail_types" field.
+func AuthorizationDetailTypesEQ(v []byte) predicate.OAuthResource {
+	return predicate.OAuthResource(sql.FieldEQ(FieldAuthorizationDetailTypes, v))
+}
+
+// AuthorizationDetailTypesNEQ applies the NEQ predicate on the "authorization_detail_types" field.
+func AuthorizationDetailTypesNEQ(v []byte) predicate.OAuthResource {
+	return predicate.OAuthResource(sql.FieldNEQ(FieldAuthorizationDetailTypes, v))
+}
+
+// AuthorizationDetailTypesIn applies the In predicate on the "authorization_detail_types" field.
+func AuthorizationDetailTypesIn(vs ...[]byte) predicate.OAuthResource {
+	return predicate.OAuthResource(sql.FieldIn(FieldAuthorizationDetailTypes, vs...))
+}
+
+// AuthorizationDetailTypesNotIn applies the NotIn predicate on the "authorization_detail_types" field.
+func AuthorizationDetailTypesNotIn(vs ...[]byte) predicate.OAuthResource {
+	return predicate.OAuthResource(sql.FieldNotIn(FieldAuthorizationDetailTypes, vs...))
+}
+
+// AuthorizationDetailTypesGT applies the GT predicate on the "authorization_detail_types" field.
+func AuthorizationDetailTypesGT(v []byte) predicate.OAuthResource {
+	return predicate.OAuthResource(sql.FieldGT(FieldAuthorizationDetailTypes, v))
+}
+
+// AuthorizationDetailTypesGTE applies the GTE predicate on the "authorization_detail_types" field.
+func AuthorizationDetailTypesGTE(v []byte) predicate.OAuthResource {
+	return predicate.OAuthResource(sql.FieldGTE(FieldAuthorizationDetailTypes, v))
+}
+
+// AuthorizationDetailTypesLT applies the LT predicate on the "authorization_detail_types" field.
+func AuthorizationDetailTypesLT(v []byte) predicate.OAuthResource {
+	return predicate.OAuthResource(sql.FieldLT(FieldAuthorizationDetailTypes, v))
+}
+
+// AuthorizationDetailTypesLTE applies the LTE predicate on the "authorization_detail_types" field.
+func AuthorizationDetailTypesLTE(v []byte) predicate.OAuthResource {
+	return predicate.OAuthResource(sql.FieldLTE(FieldAuthorizationDetailTypes, v))
+}
+
+// AuthorizationDetailTypesIsNil applies the IsNil predicate on the "authorization_detail_types" field.
+func AuthorizationDetailTypesIsNil() predicate.OAuthResource {
+	return predicate.OAuthResource(sql.FieldIsNull(FieldAuthorizationDetailTypes))
+}
+
+// AuthorizationDetailTypesNotNil applies the NotNil predicate on the "authorization_detail_types" field.
+func AuthorizationDetailTypesNotNil() predicate.OAuthResource {
+	return predicate.OAuthResource(sql.FieldNotNull(FieldAuthorizationDetailTypes))
 }
 
 // And groups predicates with the AND operator between them.

@@ -11,6 +11,7 @@ import (
 	"github.com/dexidp/dex/connector"
 	"github.com/dexidp/dex/server/connectors"
 	"github.com/dexidp/dex/server/oauth2"
+	"github.com/dexidp/dex/server/rar"
 	"github.com/dexidp/dex/server/resources"
 	"github.com/dexidp/dex/server/tokens"
 	"github.com/dexidp/dex/storage"
@@ -61,6 +62,28 @@ type exchangeSubject struct {
 	// provenance is recorded in the issued token: the Dex access tokens it
 	// derives from, which must stay active for it to stay active.
 	provenance []tokens.ExchangeProvenance
+	// resource and details are the subject access token's audience and its
+	// authorization details (RFC 9396), empty for identity evidence.
+	resource string
+	details  []storage.AuthorizationDetail
+}
+
+// exchangeDetails checks the requested authorization details against the
+// subject token's authority: each must lie within one of the subject
+// token's own details for the same resource, or within a scope of the
+// ceiling that its type narrows. Details never pass from one resource to
+// another, and a detail never becomes a scope.
+func exchangeDetails(target *ResourceTarget, subject *exchangeSubject) *oauth2.Error {
+	for i, d := range target.Details {
+		if subject.resource == target.Resource.ID && rar.Covered(d, subject.details) {
+			continue
+		}
+		if rar.CoveredByScopes(target.Resource, d, subject.ceiling) {
+			continue
+		}
+		return rar.Invalid("authorization_details[%d] exceeds what the subject token permits for this resource.", i)
+	}
+	return nil
 }
 
 // exchangeResource exchanges a subject token for an RFC 9068 access token for
@@ -130,6 +153,10 @@ func (g *tokenExchange) exchangeResource(ctx context.Context, req *Request, clie
 		g.logger.InfoContext(ctx, "resource token exchange refused: scope exceeds the subject token", "client_id", client.ID, "resource", target.Resource.ID, "scopes", exceeded)
 		return nil, oauth2.Errorf(oauth2.InvalidScope, http.StatusBadRequest, "Scope(s) %q exceed what the subject token permits for this resource.", exceeded)
 	}
+	if oerr := exchangeDetails(target, subject); oerr != nil {
+		g.logger.InfoContext(ctx, "resource token exchange refused: authorization details exceed the subject token", "client_id", client.ID, "resource", target.Resource.ID)
+		return nil, oerr
+	}
 
 	lifetime := target.Lifetime()
 	if remaining := subject.notAfter.Sub(g.now()).Truncate(time.Second); remaining < lifetime {
@@ -146,6 +173,8 @@ func (g *tokenExchange) exchangeResource(ctx context.Context, req *Request, clie
 		Lifetime:      lifetime,
 		AuthTime:      subject.authTime,
 		ExchangedFrom: subject.provenance,
+
+		AuthorizationDetails: target.Details,
 	})
 	if err != nil {
 		g.logger.ErrorContext(ctx, "failed to issue API access token", "err", err)
@@ -228,6 +257,7 @@ func (g *tokenExchange) accessTokenAuthority(ctx context.Context, req *Request, 
 		userID: userID, connectorID: connID, subject: claims.Subject,
 		ceiling: ceiling, notAfter: time.Unix(claims.Expiry, 0), authTime: authTime,
 		provenance: sources,
+		resource:   claims.Audience, details: claims.AuthorizationDetails,
 	}, nil
 }
 

@@ -22,7 +22,50 @@ func toStorageResource(r *db.OAuthResource) (storage.Resource, error) {
 			return storage.Resource{}, fmt.Errorf("decode resource grants: %w", err)
 		}
 	}
+	if len(r.AuthorizationDetailTypes) > 0 {
+		if err := json.Unmarshal(r.AuthorizationDetailTypes, &res.AuthorizationDetailTypes); err != nil {
+			return storage.Resource{}, fmt.Errorf("decode resource authorization details types: %w", err)
+		}
+	}
 	return res, nil
+}
+
+func encodeDetailTypes(types []storage.AuthorizationDetailType) ([]byte, error) {
+	if len(types) == 0 {
+		return nil, nil
+	}
+	b, err := json.Marshal(types)
+	if err != nil {
+		return nil, fmt.Errorf("encode resource authorization details types: %w", err)
+	}
+	return b, nil
+}
+
+// encodeDetails stores authorization details as JSON, nil for none.
+func encodeDetails(details []storage.AuthorizationDetail) []byte {
+	if len(details) == 0 {
+		return nil
+	}
+	b, err := json.Marshal(details)
+	if err != nil {
+		// A slice of plain strings always marshals.
+		panic(err)
+	}
+	return b
+}
+
+// decodeDetails reads stored authorization details. A value that does not
+// decode yields one empty detail, which no resource contract accepts, so
+// the authorization fails instead of losing its restrictions.
+func decodeDetails(b []byte) []storage.AuthorizationDetail {
+	if len(b) == 0 {
+		return nil
+	}
+	var details []storage.AuthorizationDetail
+	if err := json.Unmarshal(b, &details); err != nil {
+		return []storage.AuthorizationDetail{{}}
+	}
+	return details
 }
 
 func encodeGrants(grants []storage.ResourceGrant) ([]byte, error) {
@@ -42,12 +85,17 @@ func (d *Database) CreateResource(ctx context.Context, r storage.Resource) error
 	if err != nil {
 		return err
 	}
+	types, err := encodeDetailTypes(r.AuthorizationDetailTypes)
+	if err != nil {
+		return err
+	}
 	_, err = d.client.OAuthResource.Create().
 		SetID(r.ID).
 		SetName(r.Name).
 		SetScopes(r.Scopes).
 		SetAccessTokenLifetime(int64(r.AccessTokenLifetime)).
 		SetGrants(grants).
+		SetAuthorizationDetailTypes(types).
 		Save(ctx)
 	if err != nil {
 		return convertDBError("create resource: %w", err)
@@ -111,11 +159,16 @@ func (d *Database) UpdateResource(ctx context.Context, id string, updater func(o
 	if err != nil {
 		return rollback(tx, "update resource encoding: %w", err)
 	}
+	types, err := encodeDetailTypes(updated.AuthorizationDetailTypes)
+	if err != nil {
+		return rollback(tx, "update resource encoding: %w", err)
+	}
 	_, err = tx.OAuthResource.UpdateOneID(id).
 		SetName(updated.Name).
 		SetScopes(updated.Scopes).
 		SetAccessTokenLifetime(int64(updated.AccessTokenLifetime)).
 		SetGrants(grants).
+		SetAuthorizationDetailTypes(types).
 		Save(ctx)
 	if err != nil {
 		return rollback(tx, "update resource uploading: %w", err)

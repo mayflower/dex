@@ -328,6 +328,10 @@ type AuthRequest struct {
 	// API scopes next to any identity scopes.
 	Resource string
 
+	// AuthorizationDetails are the requested RFC 9396 authorization details
+	// for Resource, validated against its contract.
+	AuthorizationDetails []AuthorizationDetail
+
 	Nonce string
 	State string
 
@@ -411,6 +415,10 @@ type AuthCode struct {
 	// empty. Redemption can never select another resource.
 	Resource string
 
+	// AuthorizationDetails are the approved RFC 9396 authorization details
+	// for Resource: the ceiling of the token request.
+	AuthorizationDetails []AuthorizationDetail
+
 	// Authentication data provided by an upstream source.
 	ConnectorID   string
 	ConnectorData []byte
@@ -472,6 +480,10 @@ type RefreshToken struct {
 	// Resource and governs its refreshes: empty for authorization_code, or
 	// the device flow's grant type.
 	ResourceGrantType string
+
+	// AuthorizationDetails are the approved RFC 9396 authorization details
+	// for Resource: the ceiling of every refresh, never changed by one.
+	AuthorizationDetails []AuthorizationDetail
 }
 
 // RefreshTokenRef is a reference object that contains metadata about refresh tokens.

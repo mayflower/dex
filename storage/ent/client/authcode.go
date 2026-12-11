@@ -29,6 +29,7 @@ func (d *Database) CreateAuthCode(ctx context.Context, code storage.AuthCode) er
 		SetNillableAuthTime(nonZeroTime(code.AuthTime)).
 		SetSessionID(code.SessionID).
 		SetResource(code.Resource).
+		SetAuthorizationDetails(encodeDetails(code.AuthorizationDetails)).
 		Save(ctx)
 	if err != nil {
 		return convertDBError("create auth code: %w", err)

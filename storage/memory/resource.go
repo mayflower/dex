@@ -36,6 +36,14 @@ func copyResource(r storage.Resource) storage.Resource {
 		}
 		r.Grants = grants
 	}
+	if r.AuthorizationDetailTypes != nil {
+		types := make([]storage.AuthorizationDetailType, 0, len(r.AuthorizationDetailTypes))
+		for _, t := range r.AuthorizationDetailTypes {
+			t.Actions = slices.Clone(t.Actions)
+			types = append(types, t)
+		}
+		r.AuthorizationDetailTypes = types
+	}
 	return r
 }
 

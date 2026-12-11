@@ -86,6 +86,10 @@ func (RefreshToken) Fields() []ent.Field {
 		field.Text("resource_grant_type").
 			SchemaType(textSchema).
 			Default(""),
+		// JSON-encoded []storage.AuthorizationDetail (RFC 9396); empty for
+		// none.
+		field.Bytes("authorization_details").
+			Optional(),
 
 		field.Time("created_at").
 			SchemaType(timeSchema).

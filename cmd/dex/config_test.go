@@ -976,6 +976,11 @@ resources:
   name: Orders API
   scopes: [orders.read, orders.write]
   accessTokenLifetime: 5m
+  authorizationDetailTypes:
+  - type: https://orders.example.com/order
+    description: Order
+    scope: orders.write
+    actions: [read, cancel]
   grants:
   - clientID: billing-service
     grantTypes: [client_credentials]
@@ -995,8 +1000,9 @@ staticClients:
 	require.NoError(t, err)
 	require.Equal(t, []storage.Resource{{
 		ID: "https://orders.example.com/api", Name: "Orders API", Scopes: []string{"orders.read", "orders.write"},
-		AccessTokenLifetime: 5 * time.Minute,
-		Grants:              []storage.ResourceGrant{{ClientID: "billing-service", GrantTypes: []string{"client_credentials"}, Scopes: []string{"orders.read"}}},
+		AccessTokenLifetime:      5 * time.Minute,
+		AuthorizationDetailTypes: []storage.AuthorizationDetailType{{Type: "https://orders.example.com/order", Description: "Order", Scope: "orders.write", Actions: []string{"read", "cancel"}}},
+		Grants:                   []storage.ResourceGrant{{ClientID: "billing-service", GrantTypes: []string{"client_credentials"}, Scopes: []string{"orders.read"}}},
 	}}, resources)
 	require.Equal(t, []string{"https://orders.example.com/api"}, c.StaticClients[0].Authorization.Introspection.AccessTokenResources)
 }
@@ -1053,6 +1059,7 @@ func TestInvalidResources(t *testing.T) {
 		"bad lifetime":     {base(staticResource{ID: "https://a.example", AccessTokenLifetime: "soon"}), "invalid accessTokenLifetime"},
 		"negative":         {base(staticResource{ID: "https://a.example", AccessTokenLifetime: "-5m"}), "must be positive"},
 		"fragment":         {base(staticResource{ID: "https://a.example#x"}), "absolute URI without a fragment"},
+		"detail type":      {base(staticResource{ID: "https://a.example", Scopes: []string{"x"}, AuthorizationDetailTypes: []storage.AuthorizationDetailType{{Type: "t", Scope: "y", Actions: []string{"read"}}}}), "is not a scope of the resource"},
 		"unsupported type": {base(staticResource{ID: "https://a.example", Scopes: []string{"x"}, Grants: []storage.ResourceGrant{{ClientID: "c", GrantTypes: []string{"password"}, Scopes: []string{"x"}}}}), "cannot issue resource-bound tokens"},
 	} {
 		t.Run(name, func(t *testing.T) {

@@ -9,6 +9,7 @@ import (
 
 	"github.com/dexidp/dex/server/internal"
 	"github.com/dexidp/dex/server/oauth2"
+	"github.com/dexidp/dex/server/rar"
 	"github.com/dexidp/dex/server/resources"
 	"github.com/dexidp/dex/server/router"
 	"github.com/dexidp/dex/server/session"
@@ -57,12 +58,17 @@ func (h *Handler) buildApprovedURL(authReq storage.AuthRequest) string {
 // function so the /auth dispatcher can decide consent from state without holding
 // the consent Handler.
 //
+// A request with RFC 9396 authorization details is never exempt: the user
+// approves each task grant as requested. Earlier consent to a scope, even the
+// broad scope the details narrow, does not approve them, and details are not
+// recorded as consent.
+//
 // A request for an API resource is not exempt from the approval page by
 // skipApprovalScreen: the user approves the resource and its permissions
 // (resource-specific consent), and remembered consent for that resource
 // still skips the page.
 func Satisfied(ctx context.Context, store storage.Storage, skipApproval bool, authReq *storage.AuthRequest) bool {
-	if authReq.ForceApprovalPrompt {
+	if authReq.ForceApprovalPrompt || len(authReq.AuthorizationDetails) > 0 {
 		return false
 	}
 	if skipApproval && authReq.Resource == "" {
@@ -136,6 +142,9 @@ func (h *Handler) handleApproval(w http.ResponseWriter, r *http.Request) {
 			offline := slices.Contains(scopes, tokens.ScopeOfflineAccess)
 			scopes = slices.DeleteFunc(scopes, func(s string) bool { return s == tokens.ScopeOfflineAccess })
 			api = &templates.ApprovalResource{ID: resource.ID, Name: resource.Name, Scopes: resourceScopes, Offline: offline}
+			for _, d := range rar.Describe(resource, authReq.AuthorizationDetails) {
+				api.Details = append(api.Details, templates.ApprovalDetail{Type: d.Type, Actions: d.Actions, Identifier: d.Identifier})
+			}
 		}
 		if err := h.Templates.Approval(r, w, authReq.ID, authReq.Claims.Username, client.Name, scopes, api); err != nil {
 			h.Logger.ErrorContext(ctx, "server template error", "err", err)
@@ -174,6 +183,17 @@ func (h *Handler) handleApproval(w http.ResponseWriter, r *http.Request) {
 				}
 				if old.ResourceConsents[authReq.ClientID] == nil {
 					old.ResourceConsents[authReq.ClientID] = make(map[string][]string)
+				}
+				if len(authReq.AuthorizationDetails) > 0 {
+					// The details are approved for this request only; the
+					// scopes approved with them add to the remembered
+					// consent instead of replacing it.
+					for _, s := range resourceScopes {
+						if !slices.Contains(old.ResourceConsents[authReq.ClientID][authReq.Resource], s) {
+							old.ResourceConsents[authReq.ClientID][authReq.Resource] = append(old.ResourceConsents[authReq.ClientID][authReq.Resource], s)
+						}
+					}
+					return old, nil
 				}
 				old.ResourceConsents[authReq.ClientID][authReq.Resource] = resourceScopes
 				return old, nil

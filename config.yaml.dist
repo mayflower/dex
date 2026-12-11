@@ -168,6 +168,14 @@ web:
 #     name: Orders API
 #     scopes: [orders.read, orders.write]
 #     accessTokenLifetime: 5m               # 1m to 24h; default 10m
+#     # RFC 9396 authorization details: an order detail grants actions on one
+#     # order and narrows orders.write. A request for orders.write together
+#     # with an order detail is refused; details are always shown for approval.
+#     authorizationDetailTypes:
+#       - type: https://orders.example.com/order
+#         description: Order            # shown on the approval page
+#         scope: orders.write
+#         actions: [read, cancel]
 #     grants:
 #       - clientID: billing-service         # exactly one client, no wildcards
 #         grantTypes: [client_credentials]

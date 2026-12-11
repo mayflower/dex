@@ -30,6 +30,9 @@ func toAPIResource(r storage.Resource) *api.Resource {
 		}
 		out.Grants = append(out.Grants, ag)
 	}
+	for _, t := range r.AuthorizationDetailTypes {
+		out.AuthorizationDetailTypes = append(out.AuthorizationDetailTypes, &api.AuthorizationDetailType{Type: t.Type, Description: t.Description, Scope: t.Scope, Actions: t.Actions})
+	}
 	return out
 }
 
@@ -64,6 +67,12 @@ func fromAPIResource(r *api.Resource) (storage.Resource, error) {
 			sg.TokenExchange = append(sg.TokenExchange, ss)
 		}
 		out.Grants = append(out.Grants, sg)
+	}
+	for _, t := range r.AuthorizationDetailTypes {
+		if t == nil {
+			return storage.Resource{}, status.Error(codes.InvalidArgument, "empty authorization details type")
+		}
+		out.AuthorizationDetailTypes = append(out.AuthorizationDetailTypes, storage.AuthorizationDetailType{Type: t.Type, Description: t.Description, Scope: t.Scope, Actions: t.Actions})
 	}
 	if r.AccessTokenLifetimeSeconds < 0 {
 		return storage.Resource{}, status.Error(codes.InvalidArgument, "access_token_lifetime_seconds must not be negative")

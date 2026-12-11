@@ -63,6 +63,8 @@ const (
 	FieldAuthTime = "auth_time"
 	// FieldResource holds the string denoting the resource field in the database.
 	FieldResource = "resource"
+	// FieldAuthorizationDetails holds the string denoting the authorization_details field in the database.
+	FieldAuthorizationDetails = "authorization_details"
 	// Table holds the table name of the authrequest in the database.
 	Table = "auth_requests"
 )
@@ -96,6 +98,7 @@ var Columns = []string{
 	FieldMaxAge,
 	FieldAuthTime,
 	FieldResource,
+	FieldAuthorizationDetails,
 }
 
 // ValidColumn reports if the column name is valid (part of the table columns).

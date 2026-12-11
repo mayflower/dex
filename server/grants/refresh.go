@@ -85,6 +85,9 @@ func (g *refresh) Authorize(ctx context.Context, req *Request, client storage.Cl
 		scopes, target, oerr = g.resourceScopes(ctx, req, client, refreshToken)
 	} else {
 		scopes, oerr = g.refreshScopes(req, refreshToken)
+		if oerr == nil {
+			oerr = refuseDetails(req, "The refresh token was not issued with authorization details.")
+		}
 	}
 	if oerr != nil {
 		return nil, oerr
@@ -257,6 +260,10 @@ func sessionEndedError() *oauth2.Error {
 	}
 }
 
+// HonorsAuthorizationDetails: a refresh request may narrow the authorization
+// details the refresh token was approved with (RFC 9396 §6.2).
+func (g *refresh) HonorsAuthorizationDetails() {}
+
 // ResourceMode lets a refresh request name the resource its refresh token is
 // bound to (RFC 8707 §2.2); the token fixes the resource.
 func (g *refresh) ResourceMode(*Request) ResourceMode {
@@ -294,17 +301,22 @@ func (g *refresh) resourceScopes(ctx context.Context, req *Request, client stora
 		requested = req.Scopes
 	}
 	identity, resourceScopes := resources.SplitScopes(requested)
-	if len(resourceScopes) == 0 {
+	if len(resourceScopes) == 0 && len(refreshToken.AuthorizationDetails) == 0 {
 		return nil, nil, &oauth2.Error{Type: oauth2.InvalidScope, Description: "A resource scope is required.", Status: http.StatusBadRequest}
 	}
 
-	target, err := resources.Permitted(ctx, g.storage, g.logger, refreshToken.Resource, client.ID, resources.RefreshGrantType(refreshToken), resourceScopes)
+	// The stored details are the ceiling, under the current policy; the
+	// request may narrow them. The stored token keeps them unchanged.
+	target, err := resources.Permitted(ctx, g.storage, g.logger, refreshToken.Resource, client.ID, resources.RefreshGrantType(refreshToken), resourceScopes, refreshToken.AuthorizationDetails)
 	if err != nil {
 		g.logger.ErrorContext(ctx, "failed to read resource policy", "resource", refreshToken.Resource, "err", err)
 		return nil, nil, &oauth2.Error{Type: oauth2.ServerError, Status: http.StatusInternalServerError}
 	}
 	if target == nil {
 		return nil, nil, &oauth2.Error{Type: oauth2.InvalidGrant, Description: "The authorization for this resource is no longer permitted.", Status: http.StatusBadRequest}
+	}
+	if oerr := narrowTarget(target, req.Details); oerr != nil {
+		return nil, nil, oerr
 	}
 	return identity, target, nil
 }

@@ -29,6 +29,10 @@ type Resource struct {
 	AccessTokenLifetime time.Duration `json:"accessTokenLifetime,omitempty"`
 	// Grants are the explicit permissions to obtain tokens for this resource.
 	Grants []ResourceGrant `json:"grants,omitempty"`
+	// AuthorizationDetailTypes are the RFC 9396 authorization details types
+	// the resource accepts, each with its contract. Without any, requests
+	// with authorization_details for the resource are refused.
+	AuthorizationDetailTypes []AuthorizationDetailType `json:"authorizationDetailTypes,omitempty"`
 }
 
 // ResourceGrant permits one client to obtain access tokens for a resource
@@ -189,7 +193,7 @@ func (r Resource) Validate() error {
 			return fmt.Errorf("resource %q: grant for client %q: %w", r.ID, g.ClientID, err)
 		}
 	}
-	return nil
+	return r.validateDetailTypes(defined)
 }
 
 // validateTokenExchange checks the grant's token-exchange sources: present

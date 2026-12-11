@@ -245,6 +245,18 @@ func (_u *RefreshTokenUpdate) SetNillableResourceGrantType(v *string) *RefreshTo
 	return _u
 }
 
+// SetAuthorizationDetails sets the "authorization_details" field.
+func (_u *RefreshTokenUpdate) SetAuthorizationDetails(v []byte) *RefreshTokenUpdate {
+	_u.mutation.SetAuthorizationDetails(v)
+	return _u
+}
+
+// ClearAuthorizationDetails clears the value of the "authorization_details" field.
+func (_u *RefreshTokenUpdate) ClearAuthorizationDetails() *RefreshTokenUpdate {
+	_u.mutation.ClearAuthorizationDetails()
+	return _u
+}
+
 // SetCreatedAt sets the "created_at" field.
 func (_u *RefreshTokenUpdate) SetCreatedAt(v time.Time) *RefreshTokenUpdate {
 	_u.mutation.SetCreatedAt(v)
@@ -400,6 +412,12 @@ func (_u *RefreshTokenUpdate) sqlSave(ctx context.Context) (_node int, err error
 	}
 	if value, ok := _u.mutation.ResourceGrantType(); ok {
 		_spec.SetField(refreshtoken.FieldResourceGrantType, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.AuthorizationDetails(); ok {
+		_spec.SetField(refreshtoken.FieldAuthorizationDetails, field.TypeBytes, value)
+	}
+	if _u.mutation.AuthorizationDetailsCleared() {
+		_spec.ClearField(refreshtoken.FieldAuthorizationDetails, field.TypeBytes)
 	}
 	if value, ok := _u.mutation.CreatedAt(); ok {
 		_spec.SetField(refreshtoken.FieldCreatedAt, field.TypeTime, value)
@@ -643,6 +661,18 @@ func (_u *RefreshTokenUpdateOne) SetNillableResourceGrantType(v *string) *Refres
 	return _u
 }
 
+// SetAuthorizationDetails sets the "authorization_details" field.
+func (_u *RefreshTokenUpdateOne) SetAuthorizationDetails(v []byte) *RefreshTokenUpdateOne {
+	_u.mutation.SetAuthorizationDetails(v)
+	return _u
+}
+
+// ClearAuthorizationDetails clears the value of the "authorization_details" field.
+func (_u *RefreshTokenUpdateOne) ClearAuthorizationDetails() *RefreshTokenUpdateOne {
+	_u.mutation.ClearAuthorizationDetails()
+	return _u
+}
+
 // SetCreatedAt sets the "created_at" field.
 func (_u *RefreshTokenUpdateOne) SetCreatedAt(v time.Time) *RefreshTokenUpdateOne {
 	_u.mutation.SetCreatedAt(v)
@@ -828,6 +858,12 @@ func (_u *RefreshTokenUpdateOne) sqlSave(ctx context.Context) (_node *RefreshTok
 	}
 	if value, ok := _u.mutation.ResourceGrantType(); ok {
 		_spec.SetField(refreshtoken.FieldResourceGrantType, field.TypeString, value)
+	}
+	if value, ok := _u.mutation.AuthorizationDetails(); ok {
+		_spec.SetField(refreshtoken.FieldAuthorizationDetails, field.TypeBytes, value)
+	}
+	if _u.mutation.AuthorizationDetailsCleared() {
+		_spec.ClearField(refreshtoken.FieldAuthorizationDetails, field.TypeBytes)
 	}
 	if value, ok := _u.mutation.CreatedAt(); ok {
 		_spec.SetField(refreshtoken.FieldCreatedAt, field.TypeTime, value)

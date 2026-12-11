@@ -606,6 +606,23 @@ message Resource {
   int64 access_token_lifetime_seconds = 4;
   // Explicit permissions to obtain tokens for the resource.
   repeated ResourceGrant grants = 5;
+  // RFC 9396 authorization details types the resource accepts, each with
+  // its contract; none refuses authorization_details for the resource.
+  repeated AuthorizationDetailType authorization_detail_types = 8;
+}
+
+// AuthorizationDetailType is a resource's contract for one RFC 9396
+// authorization details type: a detail grants its actions on one object,
+// narrowing the scope the type names.
+message AuthorizationDetailType {
+  // The type identifier.
+  string type = 1;
+  // Shown on the consent screen.
+  string description = 2;
+  // The resource scope the type narrows.
+  string scope = 3;
+  // The actions a detail of the type may name.
+  repeated string actions = 4;
 }
 
 // ResourceGrant permits one client to obtain tokens for a resource through

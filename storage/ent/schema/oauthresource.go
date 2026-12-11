@@ -40,6 +40,10 @@ func (OAuthResource) Fields() []ent.Field {
 		// JSON-encoded []storage.ResourceGrant.
 		field.Bytes("grants").
 			Optional(),
+		// JSON-encoded []storage.AuthorizationDetailType (RFC 9396); empty
+		// for none.
+		field.Bytes("authorization_detail_types").
+			Optional(),
 	}
 }
 

@@ -28,6 +28,8 @@ type AuthCode struct {
 	AuthTime  time.Time `json:"auth_time"`
 	SessionID string    `json:"session_id,omitempty"`
 	Resource  string    `json:"resource,omitempty"`
+
+	AuthorizationDetails []storage.AuthorizationDetail `json:"authorization_details,omitempty"`
 }
 
 func toStorageAuthCode(a AuthCode) storage.AuthCode {
@@ -48,6 +50,8 @@ func toStorageAuthCode(a AuthCode) storage.AuthCode {
 		AuthTime:  a.AuthTime,
 		SessionID: a.SessionID,
 		Resource:  a.Resource,
+
+		AuthorizationDetails: a.AuthorizationDetails,
 	}
 }
 
@@ -67,6 +71,8 @@ func fromStorageAuthCode(a storage.AuthCode) AuthCode {
 		AuthTime:            a.AuthTime,
 		SessionID:           a.SessionID,
 		Resource:            a.Resource,
+
+		AuthorizationDetails: a.AuthorizationDetails,
 	}
 }
 
@@ -105,6 +111,8 @@ type AuthRequest struct {
 	MaxAge   int       `json:"max_age"`
 	AuthTime time.Time `json:"auth_time"`
 	Resource string    `json:"resource,omitempty"`
+
+	AuthorizationDetails []storage.AuthorizationDetail `json:"authorization_details,omitempty"`
 }
 
 func fromStorageAuthRequest(a storage.AuthRequest) AuthRequest {
@@ -131,6 +139,8 @@ func fromStorageAuthRequest(a storage.AuthRequest) AuthRequest {
 		MaxAge:              a.MaxAge,
 		AuthTime:            a.AuthTime,
 		Resource:            a.Resource,
+
+		AuthorizationDetails: a.AuthorizationDetails,
 	}
 }
 
@@ -160,6 +170,8 @@ func toStorageAuthRequest(a AuthRequest) storage.AuthRequest {
 		MaxAge:              a.MaxAge,
 		AuthTime:            a.AuthTime,
 		Resource:            a.Resource,
+
+		AuthorizationDetails: a.AuthorizationDetails,
 	}
 }
 
@@ -185,6 +197,8 @@ type RefreshToken struct {
 
 	Resource string `json:"resource,omitempty"`
 
+	AuthorizationDetails []storage.AuthorizationDetail `json:"authorization_details,omitempty"`
+
 	ResourceGrantType string `json:"resource_grant_type,omitempty"`
 }
 
@@ -201,6 +215,8 @@ func toStorageRefreshToken(r RefreshToken) storage.RefreshToken {
 		Scopes:        r.Scopes,
 		Nonce:         r.Nonce,
 		Resource:      r.Resource,
+
+		AuthorizationDetails: r.AuthorizationDetails,
 
 		ResourceGrantType: r.ResourceGrantType,
 		Claims:            toStorageClaims(r.Claims),
@@ -220,6 +236,8 @@ func fromStorageRefreshToken(r storage.RefreshToken) RefreshToken {
 		Scopes:        r.Scopes,
 		Nonce:         r.Nonce,
 		Resource:      r.Resource,
+
+		AuthorizationDetails: r.AuthorizationDetails,
 
 		ResourceGrantType: r.ResourceGrantType,
 		Claims:            fromStorageClaims(r.Claims),

@@ -286,6 +286,9 @@ func TestTokenExchangeIDJAGRejected(t *testing.T) {
 		modify    func(vals url.Values, subject func(clientID, connID string, scopes ...string) string)
 		wantCode  int
 		wantError string
+		// registry registers an API resource first, which turns on RFC 8707
+		// and RFC 9396 handling.
+		registry bool
 	}{
 		{
 			name: "public client",
@@ -410,12 +413,26 @@ func TestTokenExchangeIDJAGRejected(t *testing.T) {
 			wantCode:  http.StatusBadRequest,
 			wantError: oauth2.InvalidScope,
 		},
+		{
+			// An ID-JAG does not carry RFC 9396 authorization details;
+			// they are refused rather than dropped.
+			name: "authorization details",
+			modify: func(vals url.Values, _ func(string, string, ...string) string) {
+				vals.Set("authorization_details", `[{"type":"https://chat.example/room","actions":["read"],"identifier":"r-1"}]`)
+			},
+			wantCode:  http.StatusBadRequest,
+			wantError: oauth2.InvalidAuthorizationDetails,
+			registry:  true,
+		},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			httpServer, s := newIDJAGTestServer(t, policies, nil)
 			defer httpServer.Close()
+			if tc.registry {
+				require.NoError(t, s.storage.CreateResource(t.Context(), storage.Resource{ID: "https://registered.example/api", Scopes: []string{"api.read"}}))
+			}
 
 			subject := func(clientID, connID string, scopes ...string) string {
 				return signSubjectToken(t, s, clientID, connID, true, scopes...)

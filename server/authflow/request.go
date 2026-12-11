@@ -15,6 +15,7 @@ import (
 
 	conns "github.com/dexidp/dex/server/connectors"
 	"github.com/dexidp/dex/server/oauth2"
+	"github.com/dexidp/dex/server/rar"
 	"github.com/dexidp/dex/server/resources"
 	"github.com/dexidp/dex/server/signer"
 	"github.com/dexidp/dex/server/tokens"
@@ -262,6 +263,32 @@ func (h *Handler) parseAuthorizationRequest(r *http.Request) (*storage.AuthReque
 	if oerr != nil {
 		return nil, "", newredirectedAuthErr(oerr.Type, "%s", oerr.Description)
 	}
+	// RFC 9396 authorization details narrow what a resource request
+	// grants; they are checked against the resource's contract below. While
+	// no resource is registered they are ignored, like the resource
+	// indicator.
+	var details []storage.AuthorizationDetail
+	if q.Has("authorization_details") {
+		registered, oerr := resources.Registered(ctx, h.Storage, h.Logger)
+		if oerr != nil {
+			return nil, "", newDisplayedErr(http.StatusInternalServerError, "Database error.")
+		}
+		if registered {
+			switch {
+			case len(q["authorization_details"]) > 1:
+				return nil, "", newredirectedAuthErr(oauth2.InvalidAuthorizationDetails, "authorization_details must be sent once.")
+			case resource == "":
+				return nil, "", newredirectedAuthErr(oauth2.InvalidAuthorizationDetails, "authorization_details requires a resource indicator.")
+			case isDeviceCallback(redirectURI):
+				return nil, "", newredirectedAuthErr(oauth2.InvalidAuthorizationDetails, "authorization_details is not supported for the device flow.")
+			case q.Get("authorization_details") == "":
+				return nil, "", newredirectedAuthErr(oauth2.InvalidAuthorizationDetails, "authorization_details is empty.")
+			}
+			if details, oerr = rar.Parse(q.Get("authorization_details")); oerr != nil {
+				return nil, "", newredirectedAuthErr(oerr.Type, "%s", oerr.Description)
+			}
+		}
+	}
 
 	if codeChallenge != "" && !slices.Contains(h.PKCE.CodeChallengeMethodsSupported, codeChallengeMethod) {
 		return nil, "", newredirectedAuthErr(oauth2.InvalidRequest, "Unsupported PKCE challenge method (%q).", codeChallengeMethod)
@@ -366,9 +393,11 @@ func (h *Handler) parseAuthorizationRequest(r *http.Request) (*storage.AuthReque
 		if isDeviceCallback(redirectURI) {
 			grantType = oauth2.GrantTypeDeviceCode
 		}
-		if oerr := h.validateResourceRequest(ctx, client.ID, grantType, resource, scopes, responseTypes, codeChallenge, codeChallengeMethod); oerr != nil {
+		target, oerr := h.validateResourceRequest(ctx, client.ID, grantType, resource, scopes, details, responseTypes, codeChallenge, codeChallengeMethod)
+		if oerr != nil {
 			return nil, "", newredirectedAuthErr(oerr.Type, "%s", oerr.Description)
 		}
+		details = target.Details
 	}
 
 	prompt, err := oauth2.ParsePrompt(q.Get("prompt"))
@@ -400,18 +429,19 @@ func (h *Handler) parseAuthorizationRequest(r *http.Request) (*storage.AuthReque
 	}
 
 	return &storage.AuthRequest{
-		ID:                  storage.NewID(),
-		ClientID:            client.ID,
-		State:               state,
-		Nonce:               nonce,
-		ForceApprovalPrompt: forceApproval,
-		Prompt:              prompt.String(),
-		MaxAge:              maxAge,
-		Scopes:              scopes,
-		RedirectURI:         redirectURI,
-		ResponseTypes:       responseTypes,
-		Resource:            resource,
-		ConnectorID:         connectorID,
+		ID:                   storage.NewID(),
+		ClientID:             client.ID,
+		State:                state,
+		Nonce:                nonce,
+		ForceApprovalPrompt:  forceApproval,
+		Prompt:               prompt.String(),
+		MaxAge:               maxAge,
+		Scopes:               scopes,
+		RedirectURI:          redirectURI,
+		ResponseTypes:        responseTypes,
+		Resource:             resource,
+		AuthorizationDetails: details,
+		ConnectorID:          connectorID,
 		PKCE: storage.PKCE{
 			CodeChallenge:       codeChallenge,
 			CodeChallengeMethod: codeChallengeMethod,
@@ -425,23 +455,24 @@ func (h *Handler) parseAuthorizationRequest(r *http.Request) (*storage.AuthReque
 // client the requested resource scopes through the code flow. A resource
 // request is a code-flow request with S256 PKCE. Identity scopes need openid;
 // offline_access does not, since it asks for a resource-bound refresh token.
-func (h *Handler) validateResourceRequest(ctx context.Context, clientID, grantType, resource string, scopes, responseTypes []string, codeChallenge, codeChallengeMethod string) *oauth2.Error {
+// Authorization details must satisfy the resource's contract (package rar);
+// the target carries them normalized.
+func (h *Handler) validateResourceRequest(ctx context.Context, clientID, grantType, resource string, scopes []string, details []storage.AuthorizationDetail, responseTypes []string, codeChallenge, codeChallengeMethod string) (*resources.Target, *oauth2.Error) {
 	invalid := func(typ, desc string) *oauth2.Error {
 		return &oauth2.Error{Type: typ, Description: desc, Status: http.StatusBadRequest}
 	}
 	if len(responseTypes) != 1 || responseTypes[0] != oauth2.ResponseTypeCode {
-		return invalid(oauth2.InvalidRequest, "Resource indicators require response_type=code.")
+		return nil, invalid(oauth2.InvalidRequest, "Resource indicators require response_type=code.")
 	}
 	if codeChallenge == "" || codeChallengeMethod != oauth2.PKCEMethodS256 {
-		return invalid(oauth2.InvalidRequest, "Resource indicators require PKCE with code_challenge_method=S256.")
+		return nil, invalid(oauth2.InvalidRequest, "Resource indicators require PKCE with code_challenge_method=S256.")
 	}
 	identity, resourceScopes := resources.SplitScopes(scopes)
 	identity = slices.DeleteFunc(identity, func(s string) bool { return s == tokens.ScopeOfflineAccess })
 	if len(identity) > 0 && !tokens.HasOpenID(identity) {
-		return invalid(oauth2.InvalidScope, "Identity scopes require the openid scope.")
+		return nil, invalid(oauth2.InvalidScope, "Identity scopes require the openid scope.")
 	}
-	_, oerr := resources.Authorize(ctx, h.Storage, h.Logger, resource, clientID, grantType, resourceScopes)
-	return oerr
+	return resources.Authorize(ctx, h.Storage, h.Logger, resource, clientID, grantType, resourceScopes, details)
 }
 
 // isDeviceCallback recognizes a redirect to the device callback the way the

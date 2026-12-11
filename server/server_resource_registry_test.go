@@ -78,7 +78,7 @@ func TestResourceIndicatorsWithoutRegisteredResources(t *testing.T) {
 	})
 
 	t.Run("device authorization", func(t *testing.T) {
-		code, body := post(t, "/device/code", url.Values{"client_id": {"web"}, "client_secret": {"web-secret"}, "scope": {"openid"}, "resource": {resourceA}}, "", "")
+		code, body := post(t, "/device/code", url.Values{"client_id": {"web"}, "client_secret": {"web-secret"}, "scope": {"openid"}, "resource": {resourceA}, "authorization_details": {"[]"}}, "", "")
 		require.Equal(t, http.StatusOK, code, body)
 		require.NotEmpty(t, body["device_code"])
 	})
@@ -91,6 +91,8 @@ func TestResourceIndicatorsWithoutRegisteredResources(t *testing.T) {
 			"scope":         {"openid"},
 			"state":         {"st"},
 			"resource":      {resourceA},
+			// RFC 9396 details are ignored as well.
+			"authorization_details": {`[{"type":"https://example.com/t"}]`},
 		}
 		req := httptest.NewRequest(http.MethodGet, "/auth?"+q.Encode(), nil)
 		rr := httptest.NewRecorder()

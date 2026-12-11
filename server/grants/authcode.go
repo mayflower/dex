@@ -8,6 +8,7 @@ import (
 
 	"github.com/dexidp/dex/server/connectors"
 	"github.com/dexidp/dex/server/oauth2"
+	"github.com/dexidp/dex/server/rar"
 	"github.com/dexidp/dex/server/resources"
 	"github.com/dexidp/dex/server/tokens"
 	"github.com/dexidp/dex/storage"
@@ -83,6 +84,10 @@ func (g *authorizationCode) deps() codeDeps {
 	return codeDeps{issuer: g.issuer, storage: g.storage, connectors: g.connectors, logger: g.logger}
 }
 
+// HonorsAuthorizationDetails: a token request may narrow the authorization
+// details the code was approved with (RFC 9396 §6.1).
+func (g *authorizationCode) HonorsAuthorizationDetails() {}
+
 // ResourceMode lets a token request name the resource its code was
 // authorized for (RFC 8707 §2.2); the code fixes the resource.
 func (g *authorizationCode) ResourceMode(*Request) ResourceMode {
@@ -104,6 +109,9 @@ type codeDeps struct {
 func redeemCode(ctx context.Context, d codeDeps, grantType string, req *Request, client storage.Client, authCode storage.AuthCode) (Responder, error) {
 	if authCode.Resource != "" || len(req.Resource) > 0 {
 		return redeemResource(ctx, d, grantType, req, client, authCode)
+	}
+	if oerr := refuseDetails(req, "The code was not authorized with authorization details."); oerr != nil {
+		return nil, oerr
 	}
 	auth, withRefresh, err := ExchangeAuthCode(ctx, d.storage, d.connectors, d.logger, authCode, client)
 	if err != nil {
@@ -127,13 +135,23 @@ func redeemResource(ctx context.Context, d codeDeps, grantType string, req *Requ
 	}
 
 	identity, resourceScopes := resources.SplitScopes(authCode.Scopes)
-	target, oerr := resources.Authorize(ctx, d.storage, d.logger, authCode.Resource, client.ID, grantType, resourceScopes)
+	target, oerr := resources.Authorize(ctx, d.storage, d.logger, authCode.Resource, client.ID, grantType, resourceScopes, authCode.AuthorizationDetails)
+	if oerr == nil && !rar.Equal(target.Details, authCode.AuthorizationDetails) {
+		// The resource's contract changed since the approval.
+		oerr = rar.Invalid("The approved authorization details changed.")
+	}
 	if oerr != nil {
 		if oerr.Type == oauth2.ServerError {
 			return nil, oerr
 		}
 		d.logger.InfoContext(ctx, "resource authorization no longer permitted at redemption", "resource", authCode.Resource, "client_id", client.ID, "reason", oerr.Type)
 		return nil, &oauth2.Error{Type: oauth2.InvalidGrant, Description: "The authorization is no longer permitted.", Status: http.StatusBadRequest}
+	}
+	// The token request may narrow the approved details, never add to
+	// them; the refresh token keeps the approved ones.
+	approved := target.Details
+	if oerr := narrowTarget(target, req.Details); oerr != nil {
+		return nil, oerr
 	}
 
 	auth, withRefresh, err := ExchangeAuthCode(ctx, d.storage, d.connectors, d.logger, authCode, client)
@@ -146,6 +164,7 @@ func redeemResource(ctx context.Context, d codeDeps, grantType string, req *Requ
 		// ceiling of every later refresh.
 		refreshAuth := auth
 		refreshAuth.Resource = target.Resource.ID
+		refreshAuth.AuthorizationDetails = approved
 		if grantType != oauth2.GrantTypeAuthorizationCode {
 			refreshAuth.ResourceGrantType = grantType
 		}

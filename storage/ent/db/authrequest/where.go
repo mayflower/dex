@@ -179,6 +179,11 @@ func Resource(v string) predicate.AuthRequest {
 	return predicate.AuthRequest(sql.FieldEQ(FieldResource, v))
 }
 
+// AuthorizationDetails applies equality check predicate on the "authorization_details" field. It's identical to AuthorizationDetailsEQ.
+func AuthorizationDetails(v []byte) predicate.AuthRequest {
+	return predicate.AuthRequest(sql.FieldEQ(FieldAuthorizationDetails, v))
+}
+
 // ClientIDEQ applies the EQ predicate on the "client_id" field.
 func ClientIDEQ(v string) predicate.AuthRequest {
 	return predicate.AuthRequest(sql.FieldEQ(FieldClientID, v))
@@ -1362,6 +1367,56 @@ func ResourceEqualFold(v string) predicate.AuthRequest {
 // ResourceContainsFold applies the ContainsFold predicate on the "resource" field.
 func ResourceContainsFold(v string) predicate.AuthRequest {
 	return predicate.AuthRequest(sql.FieldContainsFold(FieldResource, v))
+}
+
+// AuthorizationDetailsEQ applies the EQ predicate on the "authorization_details" field.
+func AuthorizationDetailsEQ(v []byte) predicate.AuthRequest {
+	return predicate.AuthRequest(sql.FieldEQ(FieldAuthorizationDetails, v))
+}
+
+// AuthorizationDetailsNEQ applies the NEQ predicate on the "authorization_details" field.
+func AuthorizationDetailsNEQ(v []byte) predicate.AuthRequest {
+	return predicate.AuthRequest(sql.FieldNEQ(FieldAuthorizationDetails, v))
+}
+
+// AuthorizationDetailsIn applies the In predicate on the "authorization_details" field.
+func AuthorizationDetailsIn(vs ...[]byte) predicate.AuthRequest {
+	return predicate.AuthRequest(sql.FieldIn(FieldAuthorizationDetails, vs...))
+}
+
+// AuthorizationDetailsNotIn applies the NotIn predicate on the "authorization_details" field.
+func AuthorizationDetailsNotIn(vs ...[]byte) predicate.AuthRequest {
+	return predicate.AuthRequest(sql.FieldNotIn(FieldAuthorizationDetails, vs...))
+}
+
+// AuthorizationDetailsGT applies the GT predicate on the "authorization_details" field.
+func AuthorizationDetailsGT(v []byte) predicate.AuthRequest {
+	return predicate.AuthRequest(sql.FieldGT(FieldAuthorizationDetails, v))
+}
+
+// AuthorizationDetailsGTE applies the GTE predicate on the "authorization_details" field.
+func AuthorizationDetailsGTE(v []byte) predicate.AuthRequest {
+	return predicate.AuthRequest(sql.FieldGTE(FieldAuthorizationDetails, v))
+}
+
+// AuthorizationDetailsLT applies the LT predicate on the "authorization_details" field.
+func AuthorizationDetailsLT(v []byte) predicate.AuthRequest {
+	return predicate.AuthRequest(sql.FieldLT(FieldAuthorizationDetails, v))
+}
+
+// AuthorizationDetailsLTE applies the LTE predicate on the "authorization_details" field.
+func AuthorizationDetailsLTE(v []byte) predicate.AuthRequest {
+	return predicate.AuthRequest(sql.FieldLTE(FieldAuthorizationDetails, v))
+}
+
+// AuthorizationDetailsIsNil applies the IsNil predicate on the "authorization_details" field.
+func AuthorizationDetailsIsNil() predicate.AuthRequest {
+	return predicate.AuthRequest(sql.FieldIsNull(FieldAuthorizationDetails))
+}
+
+// AuthorizationDetailsNotNil applies the NotNil predicate on the "authorization_details" field.
+func AuthorizationDetailsNotNil() predicate.AuthRequest {
+	return predicate.AuthRequest(sql.FieldNotNull(FieldAuthorizationDetails))
 }
 
 // And groups predicates with the AND operator between them.

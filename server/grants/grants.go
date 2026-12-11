@@ -15,6 +15,8 @@ import (
 	"github.com/dexidp/dex/server/connectors"
 	"github.com/dexidp/dex/server/internal"
 	"github.com/dexidp/dex/server/oauth2"
+	"github.com/dexidp/dex/server/rar"
+	"github.com/dexidp/dex/server/resources"
 	"github.com/dexidp/dex/server/router"
 	"github.com/dexidp/dex/server/session"
 	"github.com/dexidp/dex/server/tokens"
@@ -53,6 +55,16 @@ type Request struct {
 	Resource           []string
 	ActorToken         string
 	ActorTokenType     string
+
+	// AuthorizationDetails marks a RAR request (RFC 9396). Only a grant
+	// that honors it (DetailsGrant) is given the parsed Details; any other
+	// grant refuses the request rather than issue an unconstrained grant.
+	AuthorizationDetails bool
+	// Details are the request's parsed authorization details, set by the
+	// shared phase for a DetailsGrant. They are checked for syntax only: the
+	// grant validates them against the resource's contract.
+	Details    []storage.AuthorizationDetail
+	rawDetails []string
 
 	// refresh holds the refresh token the refresh grant looks up while resolving
 	// the connector, so it is fetched and decoded once and reused in Authorize.
@@ -98,6 +110,9 @@ func parseRequest(r *http.Request) (*Request, *oauth2.Error) {
 		Resource:           r.PostForm["resource"],
 		ActorToken:         r.PostFormValue("actor_token"),
 		ActorTokenType:     r.PostFormValue("actor_token_type"),
+
+		AuthorizationDetails: r.PostForm.Has("authorization_details"),
+		rawDetails:           r.PostForm["authorization_details"],
 	}
 
 	var oerr *oauth2.Error
@@ -146,6 +161,16 @@ type Grant interface {
 	// it with the shared issueTokens helper; a grant with a non-standard response
 	// builds its own. Returning an *oauth2.Error makes the endpoint write it.
 	Authorize(ctx context.Context, req *Request, client storage.Client, conn connectors.Connector) (Responder, error)
+}
+
+// DetailsGrant is a grant that honors RFC 9396 authorization details. The
+// endpoint parses a request's authorization_details for it before anything
+// is authorized. A request with authorization_details for any other grant is
+// refused: serving it without them would issue a broader grant than the one
+// requested. A DetailsGrant refuses details on the paths it cannot honor.
+type DetailsGrant interface {
+	Grant
+	HonorsAuthorizationDetails()
 }
 
 // ScopePolicy configures the shared scope-validation phase for a grant. It is
@@ -231,8 +256,9 @@ func (h *Handler) handleToken(w http.ResponseWriter, r *http.Request) {
 
 	// RFC 6749 §3.1, §3.2: an empty parameter counts as omitted, and a
 	// parameter must not be repeated, except the RFC 8707 resource and the
-	// RFC 8693 audience parameters.
-	if oerr := oauth2.NormalizeParams(r.PostForm, "resource", "audience"); oerr != nil {
+	// RFC 8693 audience parameters. Repeated authorization_details are
+	// refused with the RFC 9396 error by parseDetails.
+	if oerr := oauth2.NormalizeParams(r.PostForm, "resource", "audience", "authorization_details"); oerr != nil {
 		h.writeError(ctx, w, oerr)
 		return
 	}
@@ -272,6 +298,12 @@ func (h *Handler) dispatch(w http.ResponseWriter, r *http.Request, grantType str
 		if !ok {
 			return true
 		}
+	}
+
+	// 1b. Parse authorization details for a grant that honors them.
+	if oerr := h.parseDetails(ctx, grant, req); oerr != nil {
+		h.writeError(ctx, w, oerr)
+		return true
 	}
 
 	// 2. Authorize the requested resource (RFC 8707) and its scopes, or
@@ -321,6 +353,54 @@ func (h *Handler) dispatch(w http.ResponseWriter, r *http.Request, grantType str
 		h.Logger.ErrorContext(ctx, "failed to write token response", "err", err)
 	}
 	return true
+}
+
+// parseDetails parses the request's authorization_details (RFC 9396) for a
+// grant that honors them and refuses them for any other.
+func (h *Handler) parseDetails(ctx context.Context, grant Grant, req *Request) *oauth2.Error {
+	if !req.AuthorizationDetails {
+		return nil
+	}
+	// While no resource is registered, authorization_details is ignored like
+	// the resource indicator, as before; only its repetition is refused, as
+	// for any other parameter (RFC 6749 §3.2).
+	registered, oerr := resources.Registered(ctx, h.Storage, h.Logger)
+	if oerr != nil {
+		return oerr
+	}
+	if !registered {
+		if len(req.rawDetails) > 1 {
+			return &oauth2.Error{Type: oauth2.InvalidRequest, Description: "Parameter authorization_details must not be repeated.", Status: http.StatusBadRequest}
+		}
+		req.AuthorizationDetails, req.rawDetails = false, nil
+		return nil
+	}
+	if _, ok := grant.(DetailsGrant); !ok {
+		// RFC 9396 §6: details the grant cannot honor are
+		// invalid_authorization_details.
+		return rar.Invalid("authorization_details is not supported for this grant type.")
+	}
+	switch {
+	case len(req.rawDetails) > 1:
+		return rar.Invalid("authorization_details must be sent once.")
+	case len(req.rawDetails) == 0 || req.rawDetails[0] == "":
+		return rar.Invalid("authorization_details is empty.")
+	}
+	details, oerr := rar.Parse(req.rawDetails[0])
+	if oerr != nil {
+		return oerr
+	}
+	req.Details = details
+	return nil
+}
+
+// refuseDetails refuses authorization details on a path of a DetailsGrant
+// that cannot honor them.
+func refuseDetails(req *Request, desc string) *oauth2.Error {
+	if !req.AuthorizationDetails {
+		return nil
+	}
+	return rar.Invalid("%s", desc)
 }
 
 // validateScopes validates the requested scopes per the grant's policy: it

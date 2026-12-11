@@ -315,11 +315,11 @@ func init() {
 	// refreshtoken.DefaultResourceGrantType holds the default value on creation for the resource_grant_type field.
 	refreshtoken.DefaultResourceGrantType = refreshtokenDescResourceGrantType.Default.(string)
 	// refreshtokenDescCreatedAt is the schema descriptor for created_at field.
-	refreshtokenDescCreatedAt := refreshtokenFields[16].Descriptor()
+	refreshtokenDescCreatedAt := refreshtokenFields[17].Descriptor()
 	// refreshtoken.DefaultCreatedAt holds the default value on creation for the created_at field.
 	refreshtoken.DefaultCreatedAt = refreshtokenDescCreatedAt.Default.(func() time.Time)
 	// refreshtokenDescLastUsed is the schema descriptor for last_used field.
-	refreshtokenDescLastUsed := refreshtokenFields[17].Descriptor()
+	refreshtokenDescLastUsed := refreshtokenFields[18].Descriptor()
 	// refreshtoken.DefaultLastUsed holds the default value on creation for the last_used field.
 	refreshtoken.DefaultLastUsed = refreshtokenDescLastUsed.Default.(func() time.Time)
 	// refreshtokenDescID is the schema descriptor for id field.

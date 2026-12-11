@@ -177,6 +177,8 @@ func (h *Handler) issueCode(ctx context.Context, w http.ResponseWriter, r *http.
 		ConnectorData: authReq.ConnectorData,
 		PKCE:          authReq.PKCE,
 		AuthTime:      authReq.AuthTime,
+
+		AuthorizationDetails: authReq.AuthorizationDetails,
 	}
 	if err := h.Storage.CreateAuthCode(ctx, resp.code); err != nil {
 		h.Logger.ErrorContext(r.Context(), "Failed to create auth code", "err", err)

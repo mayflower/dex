@@ -174,6 +174,22 @@ func (h *Handler) parseDeviceCodeRequest(r *http.Request) (deviceCodeRequest, *d
 	if oerr != nil {
 		return deviceCodeRequest{}, oauth2FlowError(oerr)
 	}
+	// RFC 9396 authorization details are not supported for the device
+	// flow; once a resource is registered, ignoring them would authorize
+	// more than was requested. Before, they are ignored as they always were.
+	if r.Form.Has("authorization_details") {
+		registered, oerr := resources.Registered(r.Context(), h.Storage, h.Logger)
+		if oerr != nil {
+			return deviceCodeRequest{}, oauth2FlowError(oerr)
+		}
+		if registered {
+			return deviceCodeRequest{}, &deviceFlowError{
+				status:  http.StatusBadRequest,
+				code:    oauth2.InvalidAuthorizationDetails,
+				message: "authorization_details is not supported for the device flow.",
+			}
+		}
+	}
 
 	scopes := strings.Fields(r.Form.Get("scope"))
 	if len(scopes) == 0 && resource == "" {
@@ -312,7 +328,7 @@ func (h *Handler) authorizeResource(ctx context.Context, clientID, resource stri
 	if len(identity) > 0 && !tokens.HasOpenID(identity) {
 		return &oauth2.Error{Type: oauth2.InvalidScope, Description: "Identity scopes require the openid scope.", Status: http.StatusBadRequest}
 	}
-	_, oerr := resources.Authorize(ctx, h.Storage, h.Logger, resource, clientID, oauth2.GrantTypeDeviceCode, resourceScopes)
+	_, oerr := resources.Authorize(ctx, h.Storage, h.Logger, resource, clientID, oauth2.GrantTypeDeviceCode, resourceScopes, nil)
 	return oerr
 }
 

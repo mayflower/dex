@@ -81,6 +81,7 @@ type AuthCodeMutation struct {
 	auth_time                 *time.Time
 	session_id                *string
 	resource                  *string
+	authorization_details     *[]byte
 	clearedFields             map[string]struct{}
 	done                      bool
 	oldValue                  func(context.Context) (*AuthCode, error)
@@ -936,6 +937,55 @@ func (m *AuthCodeMutation) ResetResource() {
 	m.resource = nil
 }
 
+// SetAuthorizationDetails sets the "authorization_details" field.
+func (m *AuthCodeMutation) SetAuthorizationDetails(b []byte) {
+	m.authorization_details = &b
+}
+
+// AuthorizationDetails returns the value of the "authorization_details" field in the mutation.
+func (m *AuthCodeMutation) AuthorizationDetails() (r []byte, exists bool) {
+	v := m.authorization_details
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAuthorizationDetails returns the old "authorization_details" field's value of the AuthCode entity.
+// If the AuthCode object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AuthCodeMutation) OldAuthorizationDetails(ctx context.Context) (v []byte, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAuthorizationDetails is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAuthorizationDetails requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAuthorizationDetails: %w", err)
+	}
+	return oldValue.AuthorizationDetails, nil
+}
+
+// ClearAuthorizationDetails clears the value of the "authorization_details" field.
+func (m *AuthCodeMutation) ClearAuthorizationDetails() {
+	m.authorization_details = nil
+	m.clearedFields[authcode.FieldAuthorizationDetails] = struct{}{}
+}
+
+// AuthorizationDetailsCleared returns if the "authorization_details" field was cleared in this mutation.
+func (m *AuthCodeMutation) AuthorizationDetailsCleared() bool {
+	_, ok := m.clearedFields[authcode.FieldAuthorizationDetails]
+	return ok
+}
+
+// ResetAuthorizationDetails resets all changes to the "authorization_details" field.
+func (m *AuthCodeMutation) ResetAuthorizationDetails() {
+	m.authorization_details = nil
+	delete(m.clearedFields, authcode.FieldAuthorizationDetails)
+}
+
 // Where appends a list predicates to the AuthCodeMutation builder.
 func (m *AuthCodeMutation) Where(ps ...predicate.AuthCode) {
 	m.predicates = append(m.predicates, ps...)
@@ -970,7 +1020,7 @@ func (m *AuthCodeMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *AuthCodeMutation) Fields() []string {
-	fields := make([]string, 0, 18)
+	fields := make([]string, 0, 19)
 	if m.client_id != nil {
 		fields = append(fields, authcode.FieldClientID)
 	}
@@ -1025,6 +1075,9 @@ func (m *AuthCodeMutation) Fields() []string {
 	if m.resource != nil {
 		fields = append(fields, authcode.FieldResource)
 	}
+	if m.authorization_details != nil {
+		fields = append(fields, authcode.FieldAuthorizationDetails)
+	}
 	return fields
 }
 
@@ -1069,6 +1122,8 @@ func (m *AuthCodeMutation) Field(name string) (ent.Value, bool) {
 		return m.SessionID()
 	case authcode.FieldResource:
 		return m.Resource()
+	case authcode.FieldAuthorizationDetails:
+		return m.AuthorizationDetails()
 	}
 	return nil, false
 }
@@ -1114,6 +1169,8 @@ func (m *AuthCodeMutation) OldField(ctx context.Context, name string) (ent.Value
 		return m.OldSessionID(ctx)
 	case authcode.FieldResource:
 		return m.OldResource(ctx)
+	case authcode.FieldAuthorizationDetails:
+		return m.OldAuthorizationDetails(ctx)
 	}
 	return nil, fmt.Errorf("unknown AuthCode field %s", name)
 }
@@ -1249,6 +1306,13 @@ func (m *AuthCodeMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetResource(v)
 		return nil
+	case authcode.FieldAuthorizationDetails:
+		v, ok := value.([]byte)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAuthorizationDetails(v)
+		return nil
 	}
 	return fmt.Errorf("unknown AuthCode field %s", name)
 }
@@ -1294,6 +1358,9 @@ func (m *AuthCodeMutation) ClearedFields() []string {
 	if m.FieldCleared(authcode.FieldSessionID) {
 		fields = append(fields, authcode.FieldSessionID)
 	}
+	if m.FieldCleared(authcode.FieldAuthorizationDetails) {
+		fields = append(fields, authcode.FieldAuthorizationDetails)
+	}
 	return fields
 }
 
@@ -1322,6 +1389,9 @@ func (m *AuthCodeMutation) ClearField(name string) error {
 		return nil
 	case authcode.FieldSessionID:
 		m.ClearSessionID()
+		return nil
+	case authcode.FieldAuthorizationDetails:
+		m.ClearAuthorizationDetails()
 		return nil
 	}
 	return fmt.Errorf("unknown AuthCode nullable field %s", name)
@@ -1384,6 +1454,9 @@ func (m *AuthCodeMutation) ResetField(name string) error {
 		return nil
 	case authcode.FieldResource:
 		m.ResetResource()
+		return nil
+	case authcode.FieldAuthorizationDetails:
+		m.ResetAuthorizationDetails()
 		return nil
 	}
 	return fmt.Errorf("unknown AuthCode field %s", name)
@@ -1473,6 +1546,7 @@ type AuthRequestMutation struct {
 	addmax_age                *int
 	auth_time                 *time.Time
 	resource                  *string
+	authorization_details     *[]byte
 	clearedFields             map[string]struct{}
 	done                      bool
 	oldValue                  func(context.Context) (*AuthRequest, error)
@@ -2665,6 +2739,55 @@ func (m *AuthRequestMutation) ResetResource() {
 	m.resource = nil
 }
 
+// SetAuthorizationDetails sets the "authorization_details" field.
+func (m *AuthRequestMutation) SetAuthorizationDetails(b []byte) {
+	m.authorization_details = &b
+}
+
+// AuthorizationDetails returns the value of the "authorization_details" field in the mutation.
+func (m *AuthRequestMutation) AuthorizationDetails() (r []byte, exists bool) {
+	v := m.authorization_details
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAuthorizationDetails returns the old "authorization_details" field's value of the AuthRequest entity.
+// If the AuthRequest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AuthRequestMutation) OldAuthorizationDetails(ctx context.Context) (v []byte, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAuthorizationDetails is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAuthorizationDetails requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAuthorizationDetails: %w", err)
+	}
+	return oldValue.AuthorizationDetails, nil
+}
+
+// ClearAuthorizationDetails clears the value of the "authorization_details" field.
+func (m *AuthRequestMutation) ClearAuthorizationDetails() {
+	m.authorization_details = nil
+	m.clearedFields[authrequest.FieldAuthorizationDetails] = struct{}{}
+}
+
+// AuthorizationDetailsCleared returns if the "authorization_details" field was cleared in this mutation.
+func (m *AuthRequestMutation) AuthorizationDetailsCleared() bool {
+	_, ok := m.clearedFields[authrequest.FieldAuthorizationDetails]
+	return ok
+}
+
+// ResetAuthorizationDetails resets all changes to the "authorization_details" field.
+func (m *AuthRequestMutation) ResetAuthorizationDetails() {
+	m.authorization_details = nil
+	delete(m.clearedFields, authrequest.FieldAuthorizationDetails)
+}
+
 // Where appends a list predicates to the AuthRequestMutation builder.
 func (m *AuthRequestMutation) Where(ps ...predicate.AuthRequest) {
 	m.predicates = append(m.predicates, ps...)
@@ -2699,7 +2822,7 @@ func (m *AuthRequestMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *AuthRequestMutation) Fields() []string {
-	fields := make([]string, 0, 26)
+	fields := make([]string, 0, 27)
 	if m.client_id != nil {
 		fields = append(fields, authrequest.FieldClientID)
 	}
@@ -2778,6 +2901,9 @@ func (m *AuthRequestMutation) Fields() []string {
 	if m.resource != nil {
 		fields = append(fields, authrequest.FieldResource)
 	}
+	if m.authorization_details != nil {
+		fields = append(fields, authrequest.FieldAuthorizationDetails)
+	}
 	return fields
 }
 
@@ -2838,6 +2964,8 @@ func (m *AuthRequestMutation) Field(name string) (ent.Value, bool) {
 		return m.AuthTime()
 	case authrequest.FieldResource:
 		return m.Resource()
+	case authrequest.FieldAuthorizationDetails:
+		return m.AuthorizationDetails()
 	}
 	return nil, false
 }
@@ -2899,6 +3027,8 @@ func (m *AuthRequestMutation) OldField(ctx context.Context, name string) (ent.Va
 		return m.OldAuthTime(ctx)
 	case authrequest.FieldResource:
 		return m.OldResource(ctx)
+	case authrequest.FieldAuthorizationDetails:
+		return m.OldAuthorizationDetails(ctx)
 	}
 	return nil, fmt.Errorf("unknown AuthRequest field %s", name)
 }
@@ -3090,6 +3220,13 @@ func (m *AuthRequestMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetResource(v)
 		return nil
+	case authrequest.FieldAuthorizationDetails:
+		v, ok := value.([]byte)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAuthorizationDetails(v)
+		return nil
 	}
 	return fmt.Errorf("unknown AuthRequest field %s", name)
 }
@@ -3153,6 +3290,9 @@ func (m *AuthRequestMutation) ClearedFields() []string {
 	if m.FieldCleared(authrequest.FieldAuthTime) {
 		fields = append(fields, authrequest.FieldAuthTime)
 	}
+	if m.FieldCleared(authrequest.FieldAuthorizationDetails) {
+		fields = append(fields, authrequest.FieldAuthorizationDetails)
+	}
 	return fields
 }
 
@@ -3184,6 +3324,9 @@ func (m *AuthRequestMutation) ClearField(name string) error {
 		return nil
 	case authrequest.FieldAuthTime:
 		m.ClearAuthTime()
+		return nil
+	case authrequest.FieldAuthorizationDetails:
+		m.ClearAuthorizationDetails()
 		return nil
 	}
 	return fmt.Errorf("unknown AuthRequest nullable field %s", name)
@@ -3270,6 +3413,9 @@ func (m *AuthRequestMutation) ResetField(name string) error {
 		return nil
 	case authrequest.FieldResource:
 		m.ResetResource()
+		return nil
+	case authrequest.FieldAuthorizationDetails:
+		m.ResetAuthorizationDetails()
 		return nil
 	}
 	return fmt.Errorf("unknown AuthRequest field %s", name)
@@ -8316,19 +8462,20 @@ func (m *OAuth2ClientMutation) ResetEdge(name string) error {
 // OAuthResourceMutation represents an operation that mutates the OAuthResource nodes in the graph.
 type OAuthResourceMutation struct {
 	config
-	op                       Op
-	typ                      string
-	id                       *string
-	name                     *string
-	scopes                   *[]string
-	appendscopes             []string
-	access_token_lifetime    *int64
-	addaccess_token_lifetime *int64
-	grants                   *[]byte
-	clearedFields            map[string]struct{}
-	done                     bool
-	oldValue                 func(context.Context) (*OAuthResource, error)
-	predicates               []predicate.OAuthResource
+	op                         Op
+	typ                        string
+	id                         *string
+	name                       *string
+	scopes                     *[]string
+	appendscopes               []string
+	access_token_lifetime      *int64
+	addaccess_token_lifetime   *int64
+	grants                     *[]byte
+	authorization_detail_types *[]byte
+	clearedFields              map[string]struct{}
+	done                       bool
+	oldValue                   func(context.Context) (*OAuthResource, error)
+	predicates                 []predicate.OAuthResource
 }
 
 var _ ent.Mutation = (*OAuthResourceMutation)(nil)
@@ -8641,6 +8788,55 @@ func (m *OAuthResourceMutation) ResetGrants() {
 	delete(m.clearedFields, oauthresource.FieldGrants)
 }
 
+// SetAuthorizationDetailTypes sets the "authorization_detail_types" field.
+func (m *OAuthResourceMutation) SetAuthorizationDetailTypes(b []byte) {
+	m.authorization_detail_types = &b
+}
+
+// AuthorizationDetailTypes returns the value of the "authorization_detail_types" field in the mutation.
+func (m *OAuthResourceMutation) AuthorizationDetailTypes() (r []byte, exists bool) {
+	v := m.authorization_detail_types
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAuthorizationDetailTypes returns the old "authorization_detail_types" field's value of the OAuthResource entity.
+// If the OAuthResource object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *OAuthResourceMutation) OldAuthorizationDetailTypes(ctx context.Context) (v []byte, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAuthorizationDetailTypes is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAuthorizationDetailTypes requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAuthorizationDetailTypes: %w", err)
+	}
+	return oldValue.AuthorizationDetailTypes, nil
+}
+
+// ClearAuthorizationDetailTypes clears the value of the "authorization_detail_types" field.
+func (m *OAuthResourceMutation) ClearAuthorizationDetailTypes() {
+	m.authorization_detail_types = nil
+	m.clearedFields[oauthresource.FieldAuthorizationDetailTypes] = struct{}{}
+}
+
+// AuthorizationDetailTypesCleared returns if the "authorization_detail_types" field was cleared in this mutation.
+func (m *OAuthResourceMutation) AuthorizationDetailTypesCleared() bool {
+	_, ok := m.clearedFields[oauthresource.FieldAuthorizationDetailTypes]
+	return ok
+}
+
+// ResetAuthorizationDetailTypes resets all changes to the "authorization_detail_types" field.
+func (m *OAuthResourceMutation) ResetAuthorizationDetailTypes() {
+	m.authorization_detail_types = nil
+	delete(m.clearedFields, oauthresource.FieldAuthorizationDetailTypes)
+}
+
 // Where appends a list predicates to the OAuthResourceMutation builder.
 func (m *OAuthResourceMutation) Where(ps ...predicate.OAuthResource) {
 	m.predicates = append(m.predicates, ps...)
@@ -8675,7 +8871,7 @@ func (m *OAuthResourceMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *OAuthResourceMutation) Fields() []string {
-	fields := make([]string, 0, 4)
+	fields := make([]string, 0, 5)
 	if m.name != nil {
 		fields = append(fields, oauthresource.FieldName)
 	}
@@ -8687,6 +8883,9 @@ func (m *OAuthResourceMutation) Fields() []string {
 	}
 	if m.grants != nil {
 		fields = append(fields, oauthresource.FieldGrants)
+	}
+	if m.authorization_detail_types != nil {
+		fields = append(fields, oauthresource.FieldAuthorizationDetailTypes)
 	}
 	return fields
 }
@@ -8704,6 +8903,8 @@ func (m *OAuthResourceMutation) Field(name string) (ent.Value, bool) {
 		return m.AccessTokenLifetime()
 	case oauthresource.FieldGrants:
 		return m.Grants()
+	case oauthresource.FieldAuthorizationDetailTypes:
+		return m.AuthorizationDetailTypes()
 	}
 	return nil, false
 }
@@ -8721,6 +8922,8 @@ func (m *OAuthResourceMutation) OldField(ctx context.Context, name string) (ent.
 		return m.OldAccessTokenLifetime(ctx)
 	case oauthresource.FieldGrants:
 		return m.OldGrants(ctx)
+	case oauthresource.FieldAuthorizationDetailTypes:
+		return m.OldAuthorizationDetailTypes(ctx)
 	}
 	return nil, fmt.Errorf("unknown OAuthResource field %s", name)
 }
@@ -8757,6 +8960,13 @@ func (m *OAuthResourceMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetGrants(v)
+		return nil
+	case oauthresource.FieldAuthorizationDetailTypes:
+		v, ok := value.([]byte)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAuthorizationDetailTypes(v)
 		return nil
 	}
 	return fmt.Errorf("unknown OAuthResource field %s", name)
@@ -8809,6 +9019,9 @@ func (m *OAuthResourceMutation) ClearedFields() []string {
 	if m.FieldCleared(oauthresource.FieldGrants) {
 		fields = append(fields, oauthresource.FieldGrants)
 	}
+	if m.FieldCleared(oauthresource.FieldAuthorizationDetailTypes) {
+		fields = append(fields, oauthresource.FieldAuthorizationDetailTypes)
+	}
 	return fields
 }
 
@@ -8829,6 +9042,9 @@ func (m *OAuthResourceMutation) ClearField(name string) error {
 	case oauthresource.FieldGrants:
 		m.ClearGrants()
 		return nil
+	case oauthresource.FieldAuthorizationDetailTypes:
+		m.ClearAuthorizationDetailTypes()
+		return nil
 	}
 	return fmt.Errorf("unknown OAuthResource nullable field %s", name)
 }
@@ -8848,6 +9064,9 @@ func (m *OAuthResourceMutation) ResetField(name string) error {
 		return nil
 	case oauthresource.FieldGrants:
 		m.ResetGrants()
+		return nil
+	case oauthresource.FieldAuthorizationDetailTypes:
+		m.ResetAuthorizationDetailTypes()
 		return nil
 	}
 	return fmt.Errorf("unknown OAuthResource field %s", name)
@@ -10202,6 +10421,7 @@ type RefreshTokenMutation struct {
 	obsolete_token            *string
 	resource                  *string
 	resource_grant_type       *string
+	authorization_details     *[]byte
 	created_at                *time.Time
 	last_used                 *time.Time
 	clearedFields             map[string]struct{}
@@ -10925,6 +11145,55 @@ func (m *RefreshTokenMutation) ResetResourceGrantType() {
 	m.resource_grant_type = nil
 }
 
+// SetAuthorizationDetails sets the "authorization_details" field.
+func (m *RefreshTokenMutation) SetAuthorizationDetails(b []byte) {
+	m.authorization_details = &b
+}
+
+// AuthorizationDetails returns the value of the "authorization_details" field in the mutation.
+func (m *RefreshTokenMutation) AuthorizationDetails() (r []byte, exists bool) {
+	v := m.authorization_details
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldAuthorizationDetails returns the old "authorization_details" field's value of the RefreshToken entity.
+// If the RefreshToken object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *RefreshTokenMutation) OldAuthorizationDetails(ctx context.Context) (v []byte, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldAuthorizationDetails is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldAuthorizationDetails requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldAuthorizationDetails: %w", err)
+	}
+	return oldValue.AuthorizationDetails, nil
+}
+
+// ClearAuthorizationDetails clears the value of the "authorization_details" field.
+func (m *RefreshTokenMutation) ClearAuthorizationDetails() {
+	m.authorization_details = nil
+	m.clearedFields[refreshtoken.FieldAuthorizationDetails] = struct{}{}
+}
+
+// AuthorizationDetailsCleared returns if the "authorization_details" field was cleared in this mutation.
+func (m *RefreshTokenMutation) AuthorizationDetailsCleared() bool {
+	_, ok := m.clearedFields[refreshtoken.FieldAuthorizationDetails]
+	return ok
+}
+
+// ResetAuthorizationDetails resets all changes to the "authorization_details" field.
+func (m *RefreshTokenMutation) ResetAuthorizationDetails() {
+	m.authorization_details = nil
+	delete(m.clearedFields, refreshtoken.FieldAuthorizationDetails)
+}
+
 // SetCreatedAt sets the "created_at" field.
 func (m *RefreshTokenMutation) SetCreatedAt(t time.Time) {
 	m.created_at = &t
@@ -11031,7 +11300,7 @@ func (m *RefreshTokenMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *RefreshTokenMutation) Fields() []string {
-	fields := make([]string, 0, 17)
+	fields := make([]string, 0, 18)
 	if m.client_id != nil {
 		fields = append(fields, refreshtoken.FieldClientID)
 	}
@@ -11077,6 +11346,9 @@ func (m *RefreshTokenMutation) Fields() []string {
 	if m.resource_grant_type != nil {
 		fields = append(fields, refreshtoken.FieldResourceGrantType)
 	}
+	if m.authorization_details != nil {
+		fields = append(fields, refreshtoken.FieldAuthorizationDetails)
+	}
 	if m.created_at != nil {
 		fields = append(fields, refreshtoken.FieldCreatedAt)
 	}
@@ -11121,6 +11393,8 @@ func (m *RefreshTokenMutation) Field(name string) (ent.Value, bool) {
 		return m.Resource()
 	case refreshtoken.FieldResourceGrantType:
 		return m.ResourceGrantType()
+	case refreshtoken.FieldAuthorizationDetails:
+		return m.AuthorizationDetails()
 	case refreshtoken.FieldCreatedAt:
 		return m.CreatedAt()
 	case refreshtoken.FieldLastUsed:
@@ -11164,6 +11438,8 @@ func (m *RefreshTokenMutation) OldField(ctx context.Context, name string) (ent.V
 		return m.OldResource(ctx)
 	case refreshtoken.FieldResourceGrantType:
 		return m.OldResourceGrantType(ctx)
+	case refreshtoken.FieldAuthorizationDetails:
+		return m.OldAuthorizationDetails(ctx)
 	case refreshtoken.FieldCreatedAt:
 		return m.OldCreatedAt(ctx)
 	case refreshtoken.FieldLastUsed:
@@ -11282,6 +11558,13 @@ func (m *RefreshTokenMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetResourceGrantType(v)
 		return nil
+	case refreshtoken.FieldAuthorizationDetails:
+		v, ok := value.([]byte)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetAuthorizationDetails(v)
+		return nil
 	case refreshtoken.FieldCreatedAt:
 		v, ok := value.(time.Time)
 		if !ok {
@@ -11335,6 +11618,9 @@ func (m *RefreshTokenMutation) ClearedFields() []string {
 	if m.FieldCleared(refreshtoken.FieldConnectorData) {
 		fields = append(fields, refreshtoken.FieldConnectorData)
 	}
+	if m.FieldCleared(refreshtoken.FieldAuthorizationDetails) {
+		fields = append(fields, refreshtoken.FieldAuthorizationDetails)
+	}
 	return fields
 }
 
@@ -11357,6 +11643,9 @@ func (m *RefreshTokenMutation) ClearField(name string) error {
 		return nil
 	case refreshtoken.FieldConnectorData:
 		m.ClearConnectorData()
+		return nil
+	case refreshtoken.FieldAuthorizationDetails:
+		m.ClearAuthorizationDetails()
 		return nil
 	}
 	return fmt.Errorf("unknown RefreshToken nullable field %s", name)
@@ -11410,6 +11699,9 @@ func (m *RefreshTokenMutation) ResetField(name string) error {
 		return nil
 	case refreshtoken.FieldResourceGrantType:
 		m.ResetResourceGrantType()
+		return nil
+	case refreshtoken.FieldAuthorizationDetails:
+		m.ResetAuthorizationDetails()
 		return nil
 	case refreshtoken.FieldCreatedAt:
 		m.ResetCreatedAt()

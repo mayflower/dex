@@ -146,6 +146,7 @@ func newServer(ctx context.Context, c Config) (*Server, error) {
 		PKCEMethods:     c.PKCE.CodeChallengeMethodsSupported,
 		SessionsEnabled: c.SessionConfig != nil,
 		IDJAGEnabled:    c.IDJAG != nil,
+		Storage:         c.Storage,
 	}
 
 	if err := s.openConnectors(ctx, c); err != nil {
