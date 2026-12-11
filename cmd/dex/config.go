@@ -17,6 +17,7 @@ import (
 
 	"github.com/dexidp/dex/pkg/featureflags"
 	"github.com/dexidp/dex/server"
+	"github.com/dexidp/dex/server/assertion"
 	"github.com/dexidp/dex/server/connectors"
 	"github.com/dexidp/dex/server/oauth2"
 	"github.com/dexidp/dex/server/signer"
@@ -60,6 +61,11 @@ type Config struct {
 	// StaticClients cause the server to use this list of clients rather than
 	// querying the storage. Write operations, like creating a client, will fail.
 	StaticClients []staticClient `json:"staticClients"`
+
+	// AssertionTrust lists the external issuers whose signed JWT assertions
+	// Dex verifies, per assertion profile. It is validated at startup; the
+	// grants that accept a profile use it.
+	AssertionTrust *assertion.Config `json:"assertionTrust"`
 
 	// If enabled, the server will maintain a list of passwords which can be used
 	// to identify a user.

@@ -149,6 +149,42 @@ web:
 #       - urn:ietf:params:oauth:token-type:id_token
 #       - urn:ietf:params:oauth:token-type:id-jag
 
+# Issuers whose signed JWT assertions Dex verifies, per assertion profile
+# (id_jag, wag). Trust is keyed by the exact issuer, the profiles and an
+# optional tenant; keys come only from the configured jwks or jwksURI.
+# The section is validated at startup. Trust alone grants nothing: the grants
+# that accept a profile decide what a verified assertion may yield.
+# assertionTrust:
+#   issuers:
+#     - issuer: https://idp.example.com
+#       profiles: [id_jag]
+#       principalKinds: [human]
+#       algorithms: [RS256, ES256]      # asymmetric only
+#       jwksURI: https://idp.example.com/jwks
+#       maxLifetime: 10m                # default 10m, at most 1h
+#       # singleUse: true               # accept each assertion once (default: reuse within its lifetime)
+#     - issuer: https://agents.example.com
+#       profiles: [wag]
+#       principalKinds: [workload]
+#       algorithms: [ES256]
+#       jwksURI: https://agents.example.com/jwks
+#       maxLifetime: 1m
+#     # A multi-tenant issuer: one entry per tenant, selected and verified on
+#     # its tenant claim. The identity binding maps the asserted subject to a
+#     # user of the acme-sso connector, so assertions act for the same user as
+#     # that connector's logins. A connector may be bound by only one issuer
+#     # and tenant.
+#     - issuer: https://tenants.example.com
+#       profiles: [id_jag]
+#       principalKinds: [human]
+#       algorithms: [ES256]
+#       jwksURI: https://tenants.example.com/jwks
+#       tenant: {claim: tenant, value: acme}
+#       identityBinding:
+#         mode: connector
+#         connectorID: acme-sso
+#         subjectClaim: sub
+
 # Static clients registered in Dex by default.
 #
 # Alternatively, clients may be added through the gRPC API.

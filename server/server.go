@@ -14,6 +14,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 
 	"github.com/dexidp/dex/pkg/featureflags"
+	"github.com/dexidp/dex/server/assertion"
 	"github.com/dexidp/dex/server/authflow"
 	"github.com/dexidp/dex/server/backchannel"
 	"github.com/dexidp/dex/server/clientauth"
@@ -70,6 +71,10 @@ type Server struct {
 	// private_key_jwt client assertions. It is backed by the configured
 	// storage, so every replica sharing it sees the same state.
 	replay *replay.Guard
+
+	// assertions is the trust store for external JWT assertions, nil when
+	// no assertion trust is configured.
+	assertions *assertion.Store
 }
 
 // Connectors is the server's connector cache. The gRPC API needs it to
@@ -121,6 +126,12 @@ func newServer(ctx context.Context, c Config) (*Server, error) {
 		}
 	}
 	s.replay = replay.New(s.storage, s.logger, registerer(c.PrometheusRegistry), rc.now)
+	if c.AssertionTrust != nil {
+		specs := []assertion.ProfileSpec{assertion.IDJAGSpec, assertion.WAGSpec}
+		if s.assertions, err = assertion.NewStore(ctx, *c.AssertionTrust, specs, s.replay, rc.now, assertion.WithLogger(s.logger)); err != nil {
+			return nil, fmt.Errorf("server: %w", err)
+		}
+	}
 	s.connectors = connectors.NewCache(s.storage, connectors.Resolver(s.storage, s.logger, ConnectorsConfig))
 	s.backchannel = &backchannel.Notifier{
 		Storage:   s.storage,

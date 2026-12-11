@@ -427,6 +427,10 @@ func runServe(options serveOptions) error {
 		logger.Info("config device requests", "valid_for", deviceRequests)
 		serverConfig.DeviceRequestsValidFor = deviceRequests
 	}
+	if c.AssertionTrust != nil {
+		serverConfig.AssertionTrust = c.AssertionTrust
+		logger.Info("config assertion trust", "issuers", len(c.AssertionTrust.Issuers))
+	}
 	if c.OAuth2.TokenExchange.idJAGEnabled() {
 		serverConfig.IDJAG = &grants.IDJAGConfig{Policies: idJAGPolicies}
 		if c.Expiry.IDJAGTokens != "" {
