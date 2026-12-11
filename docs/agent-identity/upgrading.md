@@ -3,7 +3,7 @@
 This fork is based on upstream `dexidp/dex` at
 [c38a23cb](https://github.com/dexidp/dex/commit/c38a23cb687da4bbd5db3496ecdc521e53821146).
 This page lists what an operator must know when replacing upstream Dex, or an
-earlier build of this fork, with the current `master`.
+earlier build of this fork, with the current `production` branch.
 
 New features stay off until they are configured. DPoP is the exception: it
 is on by default, but only a client that sends a DPoP proof is affected. The

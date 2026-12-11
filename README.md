@@ -27,9 +27,9 @@ upstream behavior changes without any configuration.
 Container images of the `production` branch are published to
 `ghcr.io/mayflower/dex` once its tests and linter pass: `production` follows
 the branch, `production-<short sha>` names one commit, and both have
-`-alpine` and `-distroless` variants (the untagged suffix is Alpine). Pushes
-to `master` publish `master` images the same way, without waiting for the
-tests.
+`-alpine` and `-distroless` variants (the untagged suffix is Alpine).
+`production` is this fork's branch; `master` mirrors upstream `master`, and
+its images are upstream code.
 
 ## ID Tokens
 

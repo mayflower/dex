@@ -52,7 +52,7 @@ and authorization server. The plan and its work packages are tracked in
 ## Status and limitations
 
 All work packages of [#1](https://github.com/mayflower/dex/issues/1) are
-implemented on `master`, based on upstream `dexidp/dex` at
+implemented on the `production` branch, based on upstream `dexidp/dex` at
 [c38a23cb](https://github.com/dexidp/dex/commit/c38a23cb687da4bbd5db3496ecdc521e53821146).
 [interop.md](interop.md) pins the protocol versions and lists the evidence
 for each role. Where a row names independent clients or resources, they
