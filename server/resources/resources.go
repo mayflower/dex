@@ -82,6 +82,32 @@ func Indicator(ctx context.Context, store storage.Storage, logger *slog.Logger, 
 	return ParseIndicator(values)
 }
 
+// IsIdentityScope reports whether scope is an OIDC identity or Dex-specific
+// scope, which a resource never defines.
+func IsIdentityScope(scope string) bool {
+	switch scope {
+	case tokens.ScopeOpenID, tokens.ScopeProfile, tokens.ScopeEmail, tokens.ScopeGroups,
+		tokens.ScopeOfflineAccess, tokens.ScopeFederatedID:
+		return true
+	}
+	_, ok := tokens.ParseCrossClientScope(scope)
+	return ok
+}
+
+// SplitScopes separates identity scopes from resource scopes. Resource
+// validation forbids identity scopes as resource scopes, so the split is
+// unambiguous.
+func SplitScopes(scopes []string) (identity, resource []string) {
+	for _, s := range scopes {
+		if IsIdentityScope(s) {
+			identity = append(identity, s)
+		} else {
+			resource = append(resource, s)
+		}
+	}
+	return identity, resource
+}
+
 // Authorize applies the default-deny resource policy: the resource must be
 // registered, grant clientID the grant type, and permit every requested
 // resource scope; at least one scope is required. Unknown and not-permitted

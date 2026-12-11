@@ -170,6 +170,7 @@ func (h *Handler) issueCode(ctx context.Context, w http.ResponseWriter, r *http.
 		ConnectorID:   authReq.ConnectorID,
 		Nonce:         authReq.Nonce,
 		Scopes:        authReq.Scopes,
+		Resource:      authReq.Resource,
 		Claims:        authReq.Claims,
 		Expiry:        h.Now().Add(time.Minute * 30),
 		RedirectURI:   authReq.RedirectURI,

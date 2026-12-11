@@ -492,10 +492,13 @@ func (h *Handler) completeDeviceAuthorization(r *http.Request) (string, *deviceF
 	// against another client's device code. The redirect is matched on its
 	// parsed path suffix, mirroring how the auth flow recognizes the device
 	// callback: the issuer path prefix does not matter, and a
-	// "/device/callback" in the query string can not spoof it.
+	// "/device/callback" in the query string can not spoof it. A code
+	// authorized for a resource is never recorded: the device flow does not
+	// issue resource-bound tokens (the authorization endpoint refuses such a
+	// request already).
 	redirectURL, err := url.Parse(authCode.RedirectURI)
 	validRedirect := err == nil && strings.HasSuffix(redirectURL.Path, oauth2.DeviceCallbackURI)
-	if authCode.ClientID != binding.ClientID || !validRedirect ||
+	if authCode.ClientID != binding.ClientID || !validRedirect || authCode.Resource != "" ||
 		!sameScopes(authCode.Scopes, binding.Scopes) || !h.isApprovalRequest(binding, authCode.PKCE) {
 		h.Logger.ErrorContext(ctx, "device callback: auth code does not match the device request",
 			"auth_code_client_id", authCode.ClientID, "device_client_id", binding.ClientID)

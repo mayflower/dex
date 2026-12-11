@@ -392,6 +392,20 @@ func (_u *AuthRequestUpdate) ClearAuthTime() *AuthRequestUpdate {
 	return _u
 }
 
+// SetResource sets the "resource" field.
+func (_u *AuthRequestUpdate) SetResource(v string) *AuthRequestUpdate {
+	_u.mutation.SetResource(v)
+	return _u
+}
+
+// SetNillableResource sets the "resource" field if the given value is not nil.
+func (_u *AuthRequestUpdate) SetNillableResource(v *string) *AuthRequestUpdate {
+	if v != nil {
+		_u.SetResource(*v)
+	}
+	return _u
+}
+
 // Mutation returns the AuthRequestMutation object of the builder.
 func (_u *AuthRequestUpdate) Mutation() *AuthRequestMutation {
 	return _u.mutation
@@ -543,6 +557,9 @@ func (_u *AuthRequestUpdate) sqlSave(ctx context.Context) (_node int, err error)
 	}
 	if _u.mutation.AuthTimeCleared() {
 		_spec.ClearField(authrequest.FieldAuthTime, field.TypeTime)
+	}
+	if value, ok := _u.mutation.Resource(); ok {
+		_spec.SetField(authrequest.FieldResource, field.TypeString, value)
 	}
 	if _node, err = sqlgraph.UpdateNodes(ctx, _u.driver, _spec); err != nil {
 		if _, ok := err.(*sqlgraph.NotFoundError); ok {
@@ -927,6 +944,20 @@ func (_u *AuthRequestUpdateOne) ClearAuthTime() *AuthRequestUpdateOne {
 	return _u
 }
 
+// SetResource sets the "resource" field.
+func (_u *AuthRequestUpdateOne) SetResource(v string) *AuthRequestUpdateOne {
+	_u.mutation.SetResource(v)
+	return _u
+}
+
+// SetNillableResource sets the "resource" field if the given value is not nil.
+func (_u *AuthRequestUpdateOne) SetNillableResource(v *string) *AuthRequestUpdateOne {
+	if v != nil {
+		_u.SetResource(*v)
+	}
+	return _u
+}
+
 // Mutation returns the AuthRequestMutation object of the builder.
 func (_u *AuthRequestUpdateOne) Mutation() *AuthRequestMutation {
 	return _u.mutation
@@ -1108,6 +1139,9 @@ func (_u *AuthRequestUpdateOne) sqlSave(ctx context.Context) (_node *AuthRequest
 	}
 	if _u.mutation.AuthTimeCleared() {
 		_spec.ClearField(authrequest.FieldAuthTime, field.TypeTime)
+	}
+	if value, ok := _u.mutation.Resource(); ok {
+		_spec.SetField(authrequest.FieldResource, field.TypeString, value)
 	}
 	_node = &AuthRequest{config: _u.config}
 	_spec.Assign = _node.assignValues

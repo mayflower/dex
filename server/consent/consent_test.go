@@ -1,9 +1,14 @@
 package consent
 
 import (
+	"io"
+	"log/slog"
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/dexidp/dex/storage"
+	"github.com/dexidp/dex/storage/memory"
 )
 
 func TestScopesCoveredByConsent(t *testing.T) {
@@ -77,4 +82,29 @@ func TestConsentIsolatedBetweenClients(t *testing.T) {
 	// client-a should have consent.
 	require.True(t, scopesCoveredByConsent(approvedForA["client-a"], []string{"openid", "email"}),
 		"consent for client-a should cover client-a's requested scopes")
+}
+
+// TestSatisfiedResourceNotSkipped: skipApprovalScreen does not skip the
+// approval of an API resource; the user approves it once.
+func TestSatisfiedResourceNotSkipped(t *testing.T) {
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	store := memory.New(logger)
+	ctx := t.Context()
+	require.NoError(t, store.CreateUserIdentity(ctx, storage.UserIdentity{UserID: "u", ConnectorID: "c", Consents: map[string][]string{}}))
+	req := &storage.AuthRequest{ClientID: "app", RedirectURI: "https://app.example.com/cb", Scopes: []string{"crm.write"}, Resource: "https://crm.example.com/api", Claims: storage.Claims{UserID: "u"}, ConnectorID: "c"}
+	require.False(t, Satisfied(ctx, store, true, req))
+	plain := *req
+	plain.Resource = ""
+	require.True(t, Satisfied(ctx, store, true, &plain), "an OIDC request keeps the server-wide skip")
+
+	// Remembered consent for the resource skips the page.
+	require.NoError(t, store.UpdateUserIdentity(ctx, "u", "c", func(u storage.UserIdentity) (storage.UserIdentity, error) {
+		u.ResourceConsents = map[string]map[string][]string{"app": {"https://crm.example.com/api": {"crm.write"}}}
+		return u, nil
+	}))
+	require.True(t, Satisfied(ctx, store, true, req))
+	require.True(t, Satisfied(ctx, store, false, req))
+	other := *req
+	other.Resource = "https://billing.example.com/api"
+	require.False(t, Satisfied(ctx, store, false, &other), "consent for one resource does not cover another")
 }

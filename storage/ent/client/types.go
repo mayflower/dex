@@ -57,6 +57,7 @@ func toStorageAuthRequest(a *db.AuthRequest) storage.AuthRequest {
 		Prompt:   a.Prompt,
 		MaxAge:   a.MaxAge,
 		AuthTime: a.AuthTime,
+		Resource: a.Resource,
 	}
 }
 
@@ -84,6 +85,7 @@ func toStorageAuthCode(a *db.AuthCode) storage.AuthCode {
 		},
 		AuthTime:  a.AuthTime,
 		SessionID: a.SessionID,
+		Resource:  a.Resource,
 	}
 }
 
@@ -212,6 +214,13 @@ func toStorageUserIdentity(u *db.UserIdentity) storage.UserIdentity {
 	} else {
 		// Server code assumes this will be non-nil.
 		s.Consents = make(map[string][]string)
+	}
+
+	if len(u.ResourceConsents) > 0 {
+		if err := json.Unmarshal(u.ResourceConsents, &s.ResourceConsents); err != nil {
+			// Correctness of json structure is guaranteed on uploading
+			panic(err)
+		}
 	}
 
 	if u.MfaSecrets != nil {

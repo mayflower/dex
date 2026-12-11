@@ -442,7 +442,17 @@ func (t *Templates) Password(r *http.Request, w http.ResponseWriter, postURL, la
 	return renderTemplate(w, t.passwordTmpl, data)
 }
 
-func (t *Templates) Approval(r *http.Request, w http.ResponseWriter, authReqID, username, clientName string, scopes []string) error {
+// ApprovalResource is the API a consent request grants access to.
+type ApprovalResource struct {
+	ID     string
+	Name   string
+	Scopes []string
+}
+
+// Approval renders the consent screen. scopes are identity scopes, shown with
+// their descriptions; resource, when set, lists the API and its requested
+// permissions.
+func (t *Templates) Approval(r *http.Request, w http.ResponseWriter, authReqID, username, clientName string, scopes []string, resource *ApprovalResource) error {
 	accesses := []string{}
 	for _, scope := range scopes {
 		access, ok := scopeDescriptions[scope]
@@ -456,8 +466,9 @@ func (t *Templates) Approval(r *http.Request, w http.ResponseWriter, authReqID, 
 		Client    string
 		AuthReqID string
 		Scopes    []string
+		Resource  *ApprovalResource
 		ReqPath   string
-	}{username, clientName, authReqID, accesses, r.URL.Path}
+	}{username, clientName, authReqID, accesses, resource, r.URL.Path}
 	return renderTemplate(w, t.approvalTmpl, data)
 }
 

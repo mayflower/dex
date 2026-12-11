@@ -466,6 +466,7 @@ type AuthRequest struct {
 	Prompt   string    `json:"prompt,omitempty"`
 	MaxAge   int       `json:"maxAge"`
 	AuthTime time.Time `json:"authTime,omitempty"`
+	Resource string    `json:"resource,omitempty"`
 }
 
 // AuthRequestList is a list of AuthRequests.
@@ -500,6 +501,7 @@ func toStorageAuthRequest(req AuthRequest) storage.AuthRequest {
 		Prompt:              req.Prompt,
 		MaxAge:              req.MaxAge,
 		AuthTime:            req.AuthTime,
+		Resource:            req.Resource,
 	}
 	return a
 }
@@ -534,6 +536,7 @@ func (cli *client) fromStorageAuthRequest(a storage.AuthRequest) AuthRequest {
 		Prompt:              a.Prompt,
 		MaxAge:              a.MaxAge,
 		AuthTime:            a.AuthTime,
+		Resource:            a.Resource,
 	}
 	return req
 }
@@ -626,6 +629,7 @@ type AuthCode struct {
 	AuthTime time.Time `json:"authTime,omitempty"`
 
 	SessionID string `json:"sessionID,omitempty"`
+	Resource  string `json:"resource,omitempty"`
 }
 
 // AuthCodeList is a list of AuthCodes.
@@ -657,6 +661,7 @@ func (cli *client) fromStorageAuthCode(a storage.AuthCode) AuthCode {
 		CodeChallengeMethod: a.PKCE.CodeChallengeMethod,
 		AuthTime:            a.AuthTime,
 		SessionID:           a.SessionID,
+		Resource:            a.Resource,
 	}
 }
 
@@ -677,6 +682,7 @@ func toStorageAuthCode(a AuthCode) storage.AuthCode {
 		},
 		AuthTime:  a.AuthTime,
 		SessionID: a.SessionID,
+		Resource:  a.Resource,
 	}
 }
 
@@ -1006,6 +1012,7 @@ type UserIdentity struct {
 	ConnectorID         string                                  `json:"connectorID,omitempty"`
 	Claims              Claims                                  `json:"claims,omitempty"`
 	Consents            map[string][]string                     `json:"consents,omitempty"`
+	ResourceConsents    map[string]map[string][]string          `json:"resourceConsents,omitempty"`
 	MFASecrets          map[string]*storage.MFASecret           `json:"mfaSecrets,omitempty"`
 	WebAuthnCredentials map[string][]storage.WebAuthnCredential `json:"webauthnCredentials,omitempty"`
 	CreatedAt           time.Time                               `json:"createdAt,omitempty"`
@@ -1034,6 +1041,7 @@ func (cli *client) fromStorageUserIdentity(u storage.UserIdentity) UserIdentity 
 		ConnectorID:         u.ConnectorID,
 		Claims:              fromStorageClaims(u.Claims),
 		Consents:            u.Consents,
+		ResourceConsents:    u.ResourceConsents,
 		MFASecrets:          u.MFASecrets,
 		WebAuthnCredentials: u.WebAuthnCredentials,
 		CreatedAt:           u.CreatedAt,
@@ -1048,6 +1056,7 @@ func toStorageUserIdentity(u UserIdentity) storage.UserIdentity {
 		ConnectorID:         u.ConnectorID,
 		Claims:              toStorageClaims(u.Claims),
 		Consents:            u.Consents,
+		ResourceConsents:    u.ResourceConsents,
 		MFASecrets:          u.MFASecrets,
 		WebAuthnCredentials: u.WebAuthnCredentials,
 		CreatedAt:           u.CreatedAt,

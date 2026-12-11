@@ -60,6 +60,10 @@ func init() {
 	authcodeDescSessionID := authcodeFields[17].Descriptor()
 	// authcode.DefaultSessionID holds the default value on creation for the session_id field.
 	authcode.DefaultSessionID = authcodeDescSessionID.Default.(string)
+	// authcodeDescResource is the schema descriptor for resource field.
+	authcodeDescResource := authcodeFields[18].Descriptor()
+	// authcode.DefaultResource holds the default value on creation for the resource field.
+	authcode.DefaultResource = authcodeDescResource.Default.(string)
 	// authcodeDescID is the schema descriptor for id field.
 	authcodeDescID := authcodeFields[0].Descriptor()
 	// authcode.IDValidator is a validator for the "id" field. It is called by the builders before save.
@@ -90,6 +94,10 @@ func init() {
 	authrequestDescMaxAge := authrequestFields[24].Descriptor()
 	// authrequest.DefaultMaxAge holds the default value on creation for the max_age field.
 	authrequest.DefaultMaxAge = authrequestDescMaxAge.Default.(int)
+	// authrequestDescResource is the schema descriptor for resource field.
+	authrequestDescResource := authrequestFields[26].Descriptor()
+	// authrequest.DefaultResource holds the default value on creation for the resource field.
+	authrequest.DefaultResource = authrequestDescResource.Default.(string)
 	// authrequestDescID is the schema descriptor for id field.
 	authrequestDescID := authrequestFields[0].Descriptor()
 	// authrequest.IDValidator is a validator for the "id" field. It is called by the builders before save.

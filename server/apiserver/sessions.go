@@ -212,10 +212,14 @@ func (d dexAPI) RevokeConsent(ctx context.Context, req *api.RevokeConsentReq) (*
 	}
 
 	if err := d.s.UpdateUserIdentity(ctx, req.UserId, req.ConnectorId, func(old storage.UserIdentity) (storage.UserIdentity, error) {
-		if _, ok := old.Consents[req.ClientId]; !ok {
+		_, identity := old.Consents[req.ClientId]
+		_, resource := old.ResourceConsents[req.ClientId]
+		if !identity && !resource {
 			return old, errIdentityUnchanged
 		}
+		// Revoking a client's consent covers its identity and resource consent.
 		delete(old.Consents, req.ClientId)
+		delete(old.ResourceConsents, req.ClientId)
 		return old, nil
 	}); err != nil {
 		if errors.Is(err, errIdentityUnchanged) || errors.Is(err, storage.ErrNotFound) {

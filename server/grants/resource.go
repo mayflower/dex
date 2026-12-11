@@ -2,6 +2,8 @@ package grants
 
 import (
 	"context"
+	"log/slog"
+	"net/http"
 
 	"github.com/dexidp/dex/server/oauth2"
 	"github.com/dexidp/dex/server/resources"
@@ -25,6 +27,10 @@ const (
 	// an artifact for another authorization server (the resource claim of an
 	// ID-JAG) and issues no Dex token for it.
 	ResourceForwarded
+	// ResourceSelected validates the indicator's syntax and leaves the
+	// selection to the grant, which redeems an artifact (an authorization
+	// code) whose resource was authorized earlier.
+	ResourceSelected
 )
 
 // ResourceIndicating is implemented by grants that accept RFC 8707 resource
@@ -64,6 +70,12 @@ func (h *Handler) authorizeResource(ctx context.Context, grant Grant, req *Reque
 		req.Resource = nil
 		return false, nil
 	}
+	if mode == ResourceSelected {
+		// The grant redeems an artifact (an authorization code) that already
+		// fixes the resource; it checks the selection against it.
+		req.Resource = []string{id}
+		return false, nil
+	}
 	if mode != ResourceIssued {
 		return true, resources.InvalidTarget("Resource indicators are not supported for this grant type.")
 	}
@@ -89,4 +101,42 @@ func issueAPIAccessToken(ctx context.Context, issuer *tokens.Issuer, a tokens.AP
 		ExpiresIn:   int(claims.Expiry - claims.IssuedAt),
 		Scope:       claims.Scope,
 	}, nil
+}
+
+// issueResourceTokens issues the tokens of a user-delegated resource
+// authorization: an RFC 9068 access token for the resource and, when openid
+// was approved, an ID token whose audience stays the client. auth.Scopes
+// holds only the identity scopes.
+func issueResourceTokens(ctx context.Context, logger *slog.Logger, issuer *tokens.Issuer, auth tokens.Authorization, target *ResourceTarget, code string) (Responder, error) {
+	fail := func(msg string, err error) (Responder, error) {
+		logger.ErrorContext(ctx, msg, "err", err)
+		return nil, &oauth2.Error{Type: oauth2.ServerError, Status: http.StatusInternalServerError}
+	}
+	subject, err := tokens.GenSubject(auth.Claims.UserID, auth.ConnectorID)
+	if err != nil {
+		return fail("failed to build subject", err)
+	}
+	accessToken, claims, err := issuer.SignAPIAccessToken(ctx, tokens.APIAuthorization{
+		ClientID: auth.Client.ID,
+		Subject:  subject,
+		Resource: target.Resource.ID,
+		Scopes:   target.Scopes,
+		Lifetime: target.Lifetime(),
+		AuthTime: auth.AuthTime,
+	})
+	if err != nil {
+		return fail("failed to issue API access token", err)
+	}
+	resp := tokens.Response{
+		AccessToken: accessToken,
+		TokenType:   "Bearer",
+		ExpiresIn:   int(claims.Expiry - claims.IssuedAt),
+		Scope:       claims.Scope,
+	}
+	if tokens.HasOpenID(auth.Scopes) {
+		if resp.IDToken, _, err = issuer.SignIDToken(ctx, auth, accessToken, code); err != nil {
+			return fail("failed to issue ID token", err)
+		}
+	}
+	return resp, nil
 }

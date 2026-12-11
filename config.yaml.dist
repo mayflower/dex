@@ -172,6 +172,12 @@ web:
 #       - clientID: billing-service         # exactly one client, no wildcards
 #         grantTypes: [client_credentials]
 #         scopes: [orders.read]
+#       # On behalf of a user: the code flow with resource=<id> and S256 PKCE.
+#       # The user approves the resource and its scopes on the approval page,
+#       # even with skipApprovalScreen; remembered consent skips it later.
+#       - clientID: example-app
+#         grantTypes: [authorization_code]
+#         scopes: [orders.read, orders.write]
 
 # Static clients registered in Dex by default.
 #

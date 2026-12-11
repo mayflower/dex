@@ -34,6 +34,8 @@ type APIAuthorization struct {
 	Scopes []string
 	// Lifetime is the token lifetime.
 	Lifetime time.Duration
+	// AuthTime is when the end user authenticated, zero when no user did.
+	AuthTime time.Time
 }
 
 // APIAccessTokenClaims are the claims of an RFC 9068 JWT access token.
@@ -46,6 +48,8 @@ type APIAccessTokenClaims struct {
 	Expiry   int64  `json:"exp"`
 	IssuedAt int64  `json:"iat"`
 	JWTID    string `json:"jti"`
+	// AuthTime is when the end user authenticated (RFC 9068 §2.2.1).
+	AuthTime int64 `json:"auth_time,omitempty"`
 }
 
 // Scopes returns the granted scopes.
@@ -78,6 +82,9 @@ func (i *Issuer) SignAPIAccessToken(ctx context.Context, a APIAuthorization) (st
 		Expiry:   now.Add(a.Lifetime).Unix(),
 		IssuedAt: now.Unix(),
 		JWTID:    uuid.NewString(),
+	}
+	if !a.AuthTime.IsZero() {
+		claims.AuthTime = a.AuthTime.Unix()
 	}
 	payload, err := json.Marshal(claims)
 	if err != nil {

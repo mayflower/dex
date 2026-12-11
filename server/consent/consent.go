@@ -4,9 +4,11 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"net/url"
 
 	"github.com/dexidp/dex/server/internal"
 	"github.com/dexidp/dex/server/oauth2"
+	"github.com/dexidp/dex/server/resources"
 	"github.com/dexidp/dex/server/router"
 	"github.com/dexidp/dex/server/session"
 	"github.com/dexidp/dex/server/templates"
@@ -53,15 +55,30 @@ func (h *Handler) buildApprovedURL(authReq storage.AuthRequest) string {
 // already consented to the requested scopes for this client. It is a package
 // function so the /auth dispatcher can decide consent from state without holding
 // the consent Handler.
+//
+// A request for an API resource is not exempt from the approval page by
+// skipApprovalScreen: the user approves the resource and its permissions
+// (resource-specific consent), and remembered consent for that resource
+// still skips the page.
 func Satisfied(ctx context.Context, store storage.Storage, skipApproval bool, authReq *storage.AuthRequest) bool {
 	if authReq.ForceApprovalPrompt {
 		return false
 	}
-	if skipApproval {
+	if skipApproval && authReq.Resource == "" {
 		return true
 	}
 	ui, err := store.GetUserIdentity(ctx, authReq.Claims.UserID, authReq.ConnectorID)
-	return err == nil && scopesCoveredByConsent(ui.Consents[authReq.ClientID], authReq.Scopes)
+	if err != nil {
+		return false
+	}
+	if authReq.Resource == "" {
+		return scopesCoveredByConsent(ui.Consents[authReq.ClientID], authReq.Scopes)
+	}
+	// API consent is per client and resource: an identically named scope of
+	// another resource is not covered.
+	identity, resourceScopes := resources.SplitScopes(authReq.Scopes)
+	return scopesCoveredByConsent(ui.Consents[authReq.ClientID], identity) &&
+		scopesCoveredByConsent(ui.ResourceConsents[authReq.ClientID][authReq.Resource], resourceScopes)
 }
 
 func (h *Handler) handleApproval(w http.ResponseWriter, r *http.Request) {
@@ -102,13 +119,32 @@ func (h *Handler) handleApproval(w http.ResponseWriter, r *http.Request) {
 			h.renderError(r, w, http.StatusInternalServerError, "Failed to retrieve client.")
 			return
 		}
-		if err := h.Templates.Approval(r, w, authReq.ID, authReq.Claims.Username, client.Name, authReq.Scopes); err != nil {
+		scopes := authReq.Scopes
+		var api *templates.ApprovalResource
+		if authReq.Resource != "" {
+			resource, err := h.Storage.GetResource(ctx, authReq.Resource)
+			if err != nil {
+				h.Logger.ErrorContext(ctx, "failed to get resource", "resource", authReq.Resource, "err", err)
+				h.renderError(r, w, http.StatusInternalServerError, "Failed to retrieve resource.")
+				return
+			}
+			var resourceScopes []string
+			scopes, resourceScopes = resources.SplitScopes(authReq.Scopes)
+			api = &templates.ApprovalResource{ID: resource.ID, Name: resource.Name, Scopes: resourceScopes}
+		}
+		if err := h.Templates.Approval(r, w, authReq.ID, authReq.Claims.Username, client.Name, scopes, api); err != nil {
 			h.Logger.ErrorContext(ctx, "server template error", "err", err)
 		}
 	case http.MethodPost:
 		if r.FormValue("approval") != "approve" {
 			if h.Rejected != nil {
 				h.Rejected(ctx, authReq)
+			}
+			// A denied API authorization ends at the client (see deny);
+			// other requests keep the error page.
+			if authReq.Resource != "" {
+				h.deny(w, r, authReq)
+				return
 			}
 			h.renderError(r, w, http.StatusInternalServerError, "Approval rejected.")
 			return
@@ -120,7 +156,21 @@ func (h *Handler) handleApproval(w http.ResponseWriter, r *http.Request) {
 				if old.Consents == nil {
 					old.Consents = make(map[string][]string)
 				}
-				old.Consents[authReq.ClientID] = authReq.Scopes
+				if authReq.Resource == "" {
+					old.Consents[authReq.ClientID] = authReq.Scopes
+					return old, nil
+				}
+				identity, resourceScopes := resources.SplitScopes(authReq.Scopes)
+				if len(identity) > 0 {
+					old.Consents[authReq.ClientID] = identity
+				}
+				if old.ResourceConsents == nil {
+					old.ResourceConsents = make(map[string]map[string][]string)
+				}
+				if old.ResourceConsents[authReq.ClientID] == nil {
+					old.ResourceConsents[authReq.ClientID] = make(map[string][]string)
+				}
+				old.ResourceConsents[authReq.ClientID][authReq.Resource] = resourceScopes
 				return old, nil
 			}); err != nil {
 				h.Logger.ErrorContext(ctx, "failed to update user identity consents", "err", err)
@@ -128,6 +178,36 @@ func (h *Handler) handleApproval(w http.ResponseWriter, r *http.Request) {
 		}
 		http.Redirect(w, r, h.buildApprovedURL(authReq), http.StatusSeeOther)
 	}
+}
+
+// deny answers a denied consent of an API authorization: the request ends,
+// and the client receives access_denied at its redirect URI (RFC 6749
+// §4.1.2.1 and §4.2.2.1), with its state. Only an out-of-band request,
+// which has no client to redirect to, gets an error page.
+func (h *Handler) deny(w http.ResponseWriter, r *http.Request, authReq storage.AuthRequest) {
+	ctx := r.Context()
+	if err := h.Storage.DeleteAuthRequest(ctx, authReq.ID); err != nil && err != storage.ErrNotFound {
+		h.Logger.ErrorContext(ctx, "failed to delete denied auth request", "err", err)
+	}
+	if authReq.RedirectURI == oauth2.RedirectURIOOB {
+		h.renderError(r, w, http.StatusForbidden, "Approval rejected.")
+		return
+	}
+	u, err := url.Parse(authReq.RedirectURI)
+	if err != nil {
+		h.Logger.ErrorContext(ctx, "invalid redirect URI on a denied auth request", "err", err)
+		h.renderError(r, w, http.StatusInternalServerError, "Invalid redirect URI.")
+		return
+	}
+	q := u.Query()
+	q.Set("error", oauth2.AccessDenied)
+	q.Set("error_description", "The user denied the request.")
+	// "state" is returned only if the client sent one (RFC 6749 §4.1.2.1).
+	if authReq.State != "" {
+		q.Set("state", authReq.State)
+	}
+	u.RawQuery = q.Encode()
+	http.Redirect(w, r, u.String(), http.StatusSeeOther)
 }
 
 // scopesCoveredByConsent checks whether the approved scopes cover all requested

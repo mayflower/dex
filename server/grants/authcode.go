@@ -8,6 +8,7 @@ import (
 
 	"github.com/dexidp/dex/server/connectors"
 	"github.com/dexidp/dex/server/oauth2"
+	"github.com/dexidp/dex/server/resources"
 	"github.com/dexidp/dex/server/tokens"
 	"github.com/dexidp/dex/storage"
 )
@@ -75,11 +76,52 @@ func (g *authorizationCode) Authorize(ctx context.Context, req *Request, client 
 		return nil, &oauth2.Error{Type: oauth2.InvalidRequest, Description: "redirect_uri did not match URI from initial request.", Status: http.StatusBadRequest}
 	}
 
+	if authCode.Resource != "" || len(req.Resource) > 0 {
+		return g.redeemResource(ctx, req, client, authCode)
+	}
+
 	auth, withRefresh, err := ExchangeAuthCode(ctx, g.storage, g.connectors, g.logger, authCode, client)
 	if err != nil {
 		return nil, err
 	}
 	return issueTokens(ctx, g.logger, g.issuer, auth, authCode.ID, withRefresh)
+}
+
+// ResourceMode lets a token request name the resource its code was
+// authorized for (RFC 8707 §2.2); the code fixes the resource.
+func (g *authorizationCode) ResourceMode(*Request) ResourceMode {
+	return ResourceSelected
+}
+
+// redeemResource redeems a code authorized for a resource. The token request
+// may only select the approved resource and never broadens the approved
+// scopes; the current resource policy is checked again before the code is
+// consumed. It issues an RFC 9068 access token for the resource, an ID token
+// for the client when openid was approved, and no refresh token.
+func (g *authorizationCode) redeemResource(ctx context.Context, req *Request, client storage.Client, authCode storage.AuthCode) (Responder, error) {
+	if authCode.Resource == "" {
+		return nil, resources.InvalidTarget("The code was not authorized for a resource.")
+	}
+	if len(req.Resource) > 0 && req.Resource[0] != authCode.Resource {
+		return nil, resources.InvalidTarget("The requested resource was not authorized for this code.")
+	}
+
+	identity, resourceScopes := resources.SplitScopes(authCode.Scopes)
+	target, oerr := resources.Authorize(ctx, g.storage, g.logger, authCode.Resource, client.ID, g.GrantType(), resourceScopes)
+	if oerr != nil {
+		if oerr.Type == oauth2.ServerError {
+			return nil, oerr
+		}
+		g.logger.InfoContext(ctx, "resource authorization no longer permitted at redemption", "resource", authCode.Resource, "client_id", client.ID, "reason", oerr.Type)
+		return nil, &oauth2.Error{Type: oauth2.InvalidGrant, Description: "The authorization is no longer permitted.", Status: http.StatusBadRequest}
+	}
+
+	auth, _, err := ExchangeAuthCode(ctx, g.storage, g.connectors, g.logger, authCode, client)
+	if err != nil {
+		return nil, err
+	}
+	auth.Scopes = identity
+	return issueResourceTokens(ctx, g.logger, g.issuer, auth, target, authCode.ID)
 }
 
 // ExchangeAuthCode consumes a validated authorization code and returns the

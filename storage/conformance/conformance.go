@@ -68,6 +68,7 @@ func RunTests(t *testing.T, newStorage func(t *testing.T) storage.Storage) {
 		{"UnsetBlockedUntil", testUnsetBlockedUntil},
 		{"ReplayEntry", testReplayEntry},
 		{"ResourceCRUD", testResourceCRUD},
+		{"ResourceAuthorizationContext", testResourceAuthorizationContext},
 		{"ClientAuthentication", testClientAuthentication},
 	})
 }
@@ -2016,4 +2017,67 @@ func testClientAuthentication(t *testing.T, s storage.Storage) {
 	require.Nil(t, got.Authentication)
 	require.Equal(t, []string{storage.AuthMethodClientSecretBasic, storage.AuthMethodClientSecretPost}, got.AuthMethods())
 	require.NoError(t, s.DeleteClient(ctx, id))
+}
+
+// testResourceAuthorizationContext checks that the RFC 8707 resource selected
+// at the authorization endpoint survives the auth request, its updates (login,
+// approval) and the auth code, and that resource consent is persisted apart
+// from identity consent.
+func testResourceAuthorizationContext(t *testing.T, s storage.Storage) {
+	ctx := t.Context()
+	const resource = "https://crm.example.com/api"
+	req := storage.AuthRequest{
+		ID: storage.NewID(), ClientID: "client1", ResponseTypes: []string{"code"},
+		Scopes: []string{"crm.read"}, RedirectURI: "https://localhost/cb", Expiry: neverExpire,
+		PKCE: storage.PKCE{CodeChallenge: "c", CodeChallengeMethod: "S256"}, HMACKey: []byte("k"),
+		Resource: resource,
+	}
+	require.NoError(t, s.CreateAuthRequest(ctx, req))
+	got, err := s.GetAuthRequest(ctx, req.ID)
+	require.NoError(t, err)
+	require.Equal(t, resource, got.Resource)
+	require.NoError(t, s.UpdateAuthRequest(ctx, req.ID, func(a storage.AuthRequest) (storage.AuthRequest, error) {
+		a.LoggedIn = true
+		a.Claims = storage.Claims{UserID: "u1"}
+		return a, nil
+	}))
+	got, err = s.GetAuthRequest(ctx, req.ID)
+	require.NoError(t, err)
+	require.Equal(t, resource, got.Resource, "login does not drop the resource")
+	require.True(t, got.LoggedIn)
+	require.NoError(t, s.DeleteAuthRequest(ctx, req.ID))
+
+	code := storage.AuthCode{
+		ID: storage.NewID(), ClientID: "client1", RedirectURI: "https://localhost/cb",
+		Scopes: []string{"openid", "crm.read"}, Expiry: neverExpire, ConnectorID: "ldap",
+		ConnectorData: []byte(`{}`), Claims: storage.Claims{UserID: "u1"}, Resource: resource,
+		PKCE: storage.PKCE{CodeChallenge: "c", CodeChallengeMethod: "S256"},
+	}
+	require.NoError(t, s.CreateAuthCode(ctx, code))
+	gotCode, err := s.GetAuthCode(ctx, code.ID)
+	require.NoError(t, err)
+	require.Equal(t, resource, gotCode.Resource)
+	require.NoError(t, s.DeleteAuthCode(ctx, code.ID))
+
+	userID := "resource-consent-" + storage.NewID()
+	now := time.Now().UTC().Round(time.Millisecond)
+	ui := storage.UserIdentity{
+		UserID: userID, ConnectorID: "conn1", Claims: storage.Claims{UserID: userID},
+		Consents:  map[string][]string{"client1": {"openid"}},
+		CreatedAt: now, LastLogin: now, BlockedUntil: time.Unix(0, 0).UTC(),
+		ResourceConsents: map[string]map[string][]string{"client1": {resource: {"crm.read"}}},
+	}
+	require.NoError(t, s.CreateUserIdentity(ctx, ui))
+	gotUI, err := s.GetUserIdentity(ctx, userID, "conn1")
+	require.NoError(t, err)
+	require.Equal(t, ui.ResourceConsents, gotUI.ResourceConsents)
+	require.NoError(t, s.UpdateUserIdentity(ctx, userID, "conn1", func(u storage.UserIdentity) (storage.UserIdentity, error) {
+		u.ResourceConsents["client1"]["https://billing.example.com/api"] = []string{"read"}
+		return u, nil
+	}))
+	gotUI, err = s.GetUserIdentity(ctx, userID, "conn1")
+	require.NoError(t, err)
+	require.Equal(t, map[string]map[string][]string{"client1": {resource: {"crm.read"}, "https://billing.example.com/api": {"read"}}}, gotUI.ResourceConsents)
+	require.Equal(t, map[string][]string{"client1": {"openid"}}, gotUI.Consents, "identity consent is unaffected")
+	require.NoError(t, s.DeleteUserIdentity(ctx, userID, "conn1"))
 }

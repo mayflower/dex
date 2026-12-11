@@ -80,6 +80,7 @@ type AuthCodeMutation struct {
 	code_challenge_method     *string
 	auth_time                 *time.Time
 	session_id                *string
+	resource                  *string
 	clearedFields             map[string]struct{}
 	done                      bool
 	oldValue                  func(context.Context) (*AuthCode, error)
@@ -899,6 +900,42 @@ func (m *AuthCodeMutation) ResetSessionID() {
 	delete(m.clearedFields, authcode.FieldSessionID)
 }
 
+// SetResource sets the "resource" field.
+func (m *AuthCodeMutation) SetResource(s string) {
+	m.resource = &s
+}
+
+// Resource returns the value of the "resource" field in the mutation.
+func (m *AuthCodeMutation) Resource() (r string, exists bool) {
+	v := m.resource
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldResource returns the old "resource" field's value of the AuthCode entity.
+// If the AuthCode object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AuthCodeMutation) OldResource(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldResource is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldResource requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldResource: %w", err)
+	}
+	return oldValue.Resource, nil
+}
+
+// ResetResource resets all changes to the "resource" field.
+func (m *AuthCodeMutation) ResetResource() {
+	m.resource = nil
+}
+
 // Where appends a list predicates to the AuthCodeMutation builder.
 func (m *AuthCodeMutation) Where(ps ...predicate.AuthCode) {
 	m.predicates = append(m.predicates, ps...)
@@ -933,7 +970,7 @@ func (m *AuthCodeMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *AuthCodeMutation) Fields() []string {
-	fields := make([]string, 0, 17)
+	fields := make([]string, 0, 18)
 	if m.client_id != nil {
 		fields = append(fields, authcode.FieldClientID)
 	}
@@ -985,6 +1022,9 @@ func (m *AuthCodeMutation) Fields() []string {
 	if m.session_id != nil {
 		fields = append(fields, authcode.FieldSessionID)
 	}
+	if m.resource != nil {
+		fields = append(fields, authcode.FieldResource)
+	}
 	return fields
 }
 
@@ -1027,6 +1067,8 @@ func (m *AuthCodeMutation) Field(name string) (ent.Value, bool) {
 		return m.AuthTime()
 	case authcode.FieldSessionID:
 		return m.SessionID()
+	case authcode.FieldResource:
+		return m.Resource()
 	}
 	return nil, false
 }
@@ -1070,6 +1112,8 @@ func (m *AuthCodeMutation) OldField(ctx context.Context, name string) (ent.Value
 		return m.OldAuthTime(ctx)
 	case authcode.FieldSessionID:
 		return m.OldSessionID(ctx)
+	case authcode.FieldResource:
+		return m.OldResource(ctx)
 	}
 	return nil, fmt.Errorf("unknown AuthCode field %s", name)
 }
@@ -1197,6 +1241,13 @@ func (m *AuthCodeMutation) SetField(name string, value ent.Value) error {
 			return fmt.Errorf("unexpected type %T for field %s", value, name)
 		}
 		m.SetSessionID(v)
+		return nil
+	case authcode.FieldResource:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetResource(v)
 		return nil
 	}
 	return fmt.Errorf("unknown AuthCode field %s", name)
@@ -1331,6 +1382,9 @@ func (m *AuthCodeMutation) ResetField(name string) error {
 	case authcode.FieldSessionID:
 		m.ResetSessionID()
 		return nil
+	case authcode.FieldResource:
+		m.ResetResource()
+		return nil
 	}
 	return fmt.Errorf("unknown AuthCode field %s", name)
 }
@@ -1418,6 +1472,7 @@ type AuthRequestMutation struct {
 	max_age                   *int
 	addmax_age                *int
 	auth_time                 *time.Time
+	resource                  *string
 	clearedFields             map[string]struct{}
 	done                      bool
 	oldValue                  func(context.Context) (*AuthRequest, error)
@@ -2574,6 +2629,42 @@ func (m *AuthRequestMutation) ResetAuthTime() {
 	delete(m.clearedFields, authrequest.FieldAuthTime)
 }
 
+// SetResource sets the "resource" field.
+func (m *AuthRequestMutation) SetResource(s string) {
+	m.resource = &s
+}
+
+// Resource returns the value of the "resource" field in the mutation.
+func (m *AuthRequestMutation) Resource() (r string, exists bool) {
+	v := m.resource
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldResource returns the old "resource" field's value of the AuthRequest entity.
+// If the AuthRequest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AuthRequestMutation) OldResource(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldResource is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldResource requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldResource: %w", err)
+	}
+	return oldValue.Resource, nil
+}
+
+// ResetResource resets all changes to the "resource" field.
+func (m *AuthRequestMutation) ResetResource() {
+	m.resource = nil
+}
+
 // Where appends a list predicates to the AuthRequestMutation builder.
 func (m *AuthRequestMutation) Where(ps ...predicate.AuthRequest) {
 	m.predicates = append(m.predicates, ps...)
@@ -2608,7 +2699,7 @@ func (m *AuthRequestMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *AuthRequestMutation) Fields() []string {
-	fields := make([]string, 0, 25)
+	fields := make([]string, 0, 26)
 	if m.client_id != nil {
 		fields = append(fields, authrequest.FieldClientID)
 	}
@@ -2684,6 +2775,9 @@ func (m *AuthRequestMutation) Fields() []string {
 	if m.auth_time != nil {
 		fields = append(fields, authrequest.FieldAuthTime)
 	}
+	if m.resource != nil {
+		fields = append(fields, authrequest.FieldResource)
+	}
 	return fields
 }
 
@@ -2742,6 +2836,8 @@ func (m *AuthRequestMutation) Field(name string) (ent.Value, bool) {
 		return m.MaxAge()
 	case authrequest.FieldAuthTime:
 		return m.AuthTime()
+	case authrequest.FieldResource:
+		return m.Resource()
 	}
 	return nil, false
 }
@@ -2801,6 +2897,8 @@ func (m *AuthRequestMutation) OldField(ctx context.Context, name string) (ent.Va
 		return m.OldMaxAge(ctx)
 	case authrequest.FieldAuthTime:
 		return m.OldAuthTime(ctx)
+	case authrequest.FieldResource:
+		return m.OldResource(ctx)
 	}
 	return nil, fmt.Errorf("unknown AuthRequest field %s", name)
 }
@@ -2985,6 +3083,13 @@ func (m *AuthRequestMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetAuthTime(v)
 		return nil
+	case authrequest.FieldResource:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetResource(v)
+		return nil
 	}
 	return fmt.Errorf("unknown AuthRequest field %s", name)
 }
@@ -3162,6 +3267,9 @@ func (m *AuthRequestMutation) ResetField(name string) error {
 		return nil
 	case authrequest.FieldAuthTime:
 		m.ResetAuthTime()
+		return nil
+	case authrequest.FieldResource:
+		m.ResetResource()
 		return nil
 	}
 	return fmt.Errorf("unknown AuthRequest field %s", name)
@@ -11547,6 +11655,7 @@ type UserIdentityMutation struct {
 	claims_groups             *[]string
 	appendclaims_groups       []string
 	consents                  *[]byte
+	resource_consents         *[]byte
 	mfa_secrets               *[]byte
 	webauthn_credentials      *[]byte
 	created_at                *time.Time
@@ -12015,6 +12124,55 @@ func (m *UserIdentityMutation) ResetConsents() {
 	m.consents = nil
 }
 
+// SetResourceConsents sets the "resource_consents" field.
+func (m *UserIdentityMutation) SetResourceConsents(b []byte) {
+	m.resource_consents = &b
+}
+
+// ResourceConsents returns the value of the "resource_consents" field in the mutation.
+func (m *UserIdentityMutation) ResourceConsents() (r []byte, exists bool) {
+	v := m.resource_consents
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldResourceConsents returns the old "resource_consents" field's value of the UserIdentity entity.
+// If the UserIdentity object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *UserIdentityMutation) OldResourceConsents(ctx context.Context) (v []byte, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldResourceConsents is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldResourceConsents requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldResourceConsents: %w", err)
+	}
+	return oldValue.ResourceConsents, nil
+}
+
+// ClearResourceConsents clears the value of the "resource_consents" field.
+func (m *UserIdentityMutation) ClearResourceConsents() {
+	m.resource_consents = nil
+	m.clearedFields[useridentity.FieldResourceConsents] = struct{}{}
+}
+
+// ResourceConsentsCleared returns if the "resource_consents" field was cleared in this mutation.
+func (m *UserIdentityMutation) ResourceConsentsCleared() bool {
+	_, ok := m.clearedFields[useridentity.FieldResourceConsents]
+	return ok
+}
+
+// ResetResourceConsents resets all changes to the "resource_consents" field.
+func (m *UserIdentityMutation) ResetResourceConsents() {
+	m.resource_consents = nil
+	delete(m.clearedFields, useridentity.FieldResourceConsents)
+}
+
 // SetMfaSecrets sets the "mfa_secrets" field.
 func (m *UserIdentityMutation) SetMfaSecrets(b []byte) {
 	m.mfa_secrets = &b
@@ -12268,7 +12426,7 @@ func (m *UserIdentityMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *UserIdentityMutation) Fields() []string {
-	fields := make([]string, 0, 14)
+	fields := make([]string, 0, 15)
 	if m.user_id != nil {
 		fields = append(fields, useridentity.FieldUserID)
 	}
@@ -12295,6 +12453,9 @@ func (m *UserIdentityMutation) Fields() []string {
 	}
 	if m.consents != nil {
 		fields = append(fields, useridentity.FieldConsents)
+	}
+	if m.resource_consents != nil {
+		fields = append(fields, useridentity.FieldResourceConsents)
 	}
 	if m.mfa_secrets != nil {
 		fields = append(fields, useridentity.FieldMfaSecrets)
@@ -12337,6 +12498,8 @@ func (m *UserIdentityMutation) Field(name string) (ent.Value, bool) {
 		return m.ClaimsGroups()
 	case useridentity.FieldConsents:
 		return m.Consents()
+	case useridentity.FieldResourceConsents:
+		return m.ResourceConsents()
 	case useridentity.FieldMfaSecrets:
 		return m.MfaSecrets()
 	case useridentity.FieldWebauthnCredentials:
@@ -12374,6 +12537,8 @@ func (m *UserIdentityMutation) OldField(ctx context.Context, name string) (ent.V
 		return m.OldClaimsGroups(ctx)
 	case useridentity.FieldConsents:
 		return m.OldConsents(ctx)
+	case useridentity.FieldResourceConsents:
+		return m.OldResourceConsents(ctx)
 	case useridentity.FieldMfaSecrets:
 		return m.OldMfaSecrets(ctx)
 	case useridentity.FieldWebauthnCredentials:
@@ -12456,6 +12621,13 @@ func (m *UserIdentityMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetConsents(v)
 		return nil
+	case useridentity.FieldResourceConsents:
+		v, ok := value.([]byte)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetResourceConsents(v)
+		return nil
 	case useridentity.FieldMfaSecrets:
 		v, ok := value.([]byte)
 		if !ok {
@@ -12524,6 +12696,9 @@ func (m *UserIdentityMutation) ClearedFields() []string {
 	if m.FieldCleared(useridentity.FieldClaimsGroups) {
 		fields = append(fields, useridentity.FieldClaimsGroups)
 	}
+	if m.FieldCleared(useridentity.FieldResourceConsents) {
+		fields = append(fields, useridentity.FieldResourceConsents)
+	}
 	if m.FieldCleared(useridentity.FieldMfaSecrets) {
 		fields = append(fields, useridentity.FieldMfaSecrets)
 	}
@@ -12549,6 +12724,9 @@ func (m *UserIdentityMutation) ClearField(name string) error {
 	switch name {
 	case useridentity.FieldClaimsGroups:
 		m.ClearClaimsGroups()
+		return nil
+	case useridentity.FieldResourceConsents:
+		m.ClearResourceConsents()
 		return nil
 	case useridentity.FieldMfaSecrets:
 		m.ClearMfaSecrets()
@@ -12593,6 +12771,9 @@ func (m *UserIdentityMutation) ResetField(name string) error {
 		return nil
 	case useridentity.FieldConsents:
 		m.ResetConsents()
+		return nil
+	case useridentity.FieldResourceConsents:
+		m.ResetResourceConsents()
 		return nil
 	case useridentity.FieldMfaSecrets:
 		m.ResetMfaSecrets()
