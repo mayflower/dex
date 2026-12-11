@@ -6700,6 +6700,7 @@ type OAuth2ClientMutation struct {
 	refresh_token_lifetime          *string
 	client_credentials_claims       **storage.ClientCredentialsClaims
 	client_authentication           **storage.ClientAuthentication
+	client_authorization            **storage.ClientAuthorization
 	clearedFields                   map[string]struct{}
 	done                            bool
 	oldValue                        func(context.Context) (*OAuth2Client, error)
@@ -7540,6 +7541,55 @@ func (m *OAuth2ClientMutation) ResetClientAuthentication() {
 	delete(m.clearedFields, oauth2client.FieldClientAuthentication)
 }
 
+// SetClientAuthorization sets the "client_authorization" field.
+func (m *OAuth2ClientMutation) SetClientAuthorization(sa *storage.ClientAuthorization) {
+	m.client_authorization = &sa
+}
+
+// ClientAuthorization returns the value of the "client_authorization" field in the mutation.
+func (m *OAuth2ClientMutation) ClientAuthorization() (r *storage.ClientAuthorization, exists bool) {
+	v := m.client_authorization
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldClientAuthorization returns the old "client_authorization" field's value of the OAuth2Client entity.
+// If the OAuth2Client object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *OAuth2ClientMutation) OldClientAuthorization(ctx context.Context) (v *storage.ClientAuthorization, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldClientAuthorization is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldClientAuthorization requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldClientAuthorization: %w", err)
+	}
+	return oldValue.ClientAuthorization, nil
+}
+
+// ClearClientAuthorization clears the value of the "client_authorization" field.
+func (m *OAuth2ClientMutation) ClearClientAuthorization() {
+	m.client_authorization = nil
+	m.clearedFields[oauth2client.FieldClientAuthorization] = struct{}{}
+}
+
+// ClientAuthorizationCleared returns if the "client_authorization" field was cleared in this mutation.
+func (m *OAuth2ClientMutation) ClientAuthorizationCleared() bool {
+	_, ok := m.clearedFields[oauth2client.FieldClientAuthorization]
+	return ok
+}
+
+// ResetClientAuthorization resets all changes to the "client_authorization" field.
+func (m *OAuth2ClientMutation) ResetClientAuthorization() {
+	m.client_authorization = nil
+	delete(m.clearedFields, oauth2client.FieldClientAuthorization)
+}
+
 // Where appends a list predicates to the OAuth2ClientMutation builder.
 func (m *OAuth2ClientMutation) Where(ps ...predicate.OAuth2Client) {
 	m.predicates = append(m.predicates, ps...)
@@ -7574,7 +7624,7 @@ func (m *OAuth2ClientMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *OAuth2ClientMutation) Fields() []string {
-	fields := make([]string, 0, 14)
+	fields := make([]string, 0, 15)
 	if m.secret != nil {
 		fields = append(fields, oauth2client.FieldSecret)
 	}
@@ -7617,6 +7667,9 @@ func (m *OAuth2ClientMutation) Fields() []string {
 	if m.client_authentication != nil {
 		fields = append(fields, oauth2client.FieldClientAuthentication)
 	}
+	if m.client_authorization != nil {
+		fields = append(fields, oauth2client.FieldClientAuthorization)
+	}
 	return fields
 }
 
@@ -7653,6 +7706,8 @@ func (m *OAuth2ClientMutation) Field(name string) (ent.Value, bool) {
 		return m.ClientCredentialsClaims()
 	case oauth2client.FieldClientAuthentication:
 		return m.ClientAuthentication()
+	case oauth2client.FieldClientAuthorization:
+		return m.ClientAuthorization()
 	}
 	return nil, false
 }
@@ -7690,6 +7745,8 @@ func (m *OAuth2ClientMutation) OldField(ctx context.Context, name string) (ent.V
 		return m.OldClientCredentialsClaims(ctx)
 	case oauth2client.FieldClientAuthentication:
 		return m.OldClientAuthentication(ctx)
+	case oauth2client.FieldClientAuthorization:
+		return m.OldClientAuthorization(ctx)
 	}
 	return nil, fmt.Errorf("unknown OAuth2Client field %s", name)
 }
@@ -7797,6 +7854,13 @@ func (m *OAuth2ClientMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetClientAuthentication(v)
 		return nil
+	case oauth2client.FieldClientAuthorization:
+		v, ok := value.(*storage.ClientAuthorization)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetClientAuthorization(v)
+		return nil
 	}
 	return fmt.Errorf("unknown OAuth2Client field %s", name)
 }
@@ -7857,6 +7921,9 @@ func (m *OAuth2ClientMutation) ClearedFields() []string {
 	if m.FieldCleared(oauth2client.FieldClientAuthentication) {
 		fields = append(fields, oauth2client.FieldClientAuthentication)
 	}
+	if m.FieldCleared(oauth2client.FieldClientAuthorization) {
+		fields = append(fields, oauth2client.FieldClientAuthorization)
+	}
 	return fields
 }
 
@@ -7900,6 +7967,9 @@ func (m *OAuth2ClientMutation) ClearField(name string) error {
 		return nil
 	case oauth2client.FieldClientAuthentication:
 		m.ClearClientAuthentication()
+		return nil
+	case oauth2client.FieldClientAuthorization:
+		m.ClearClientAuthorization()
 		return nil
 	}
 	return fmt.Errorf("unknown OAuth2Client nullable field %s", name)
@@ -7950,6 +8020,9 @@ func (m *OAuth2ClientMutation) ResetField(name string) error {
 		return nil
 	case oauth2client.FieldClientAuthentication:
 		m.ResetClientAuthentication()
+		return nil
+	case oauth2client.FieldClientAuthorization:
+		m.ResetClientAuthorization()
 		return nil
 	}
 	return fmt.Errorf("unknown OAuth2Client field %s", name)

@@ -121,6 +121,10 @@ func newServer(ctx context.Context, c Config) (*Server, error) {
 		}
 	}
 	s.replay = replay.New(s.storage, s.logger, registerer(c.PrometheusRegistry), rc.now)
+
+	if !c.IntrospectionRequireAuthentication {
+		s.logger.Warn("anonymous token introspection is deprecated: callers that do not authenticate as a client with an introspection permission are still answered; give each caller a client with authorization.introspection, watch dex_introspection_anonymous_requests_total, then set oauth2.introspection.allowAnonymous to false")
+	}
 	s.connectors = connectors.NewCache(s.storage, connectors.Resolver(s.storage, s.logger, ConnectorsConfig))
 	s.backchannel = &backchannel.Notifier{
 		Storage:   s.storage,
@@ -271,6 +275,15 @@ func idJAGMetrics(c Config) *grants.IDJAGMetrics {
 	return grants.NewIDJAGMetrics(c.PrometheusRegistry)
 }
 
+// anonymousIntrospectionMetrics registers the anonymous introspection counter
+// only while anonymous introspection is allowed.
+func anonymousIntrospectionMetrics(c Config) *prometheus.CounterVec {
+	if c.IntrospectionRequireAuthentication || c.PrometheusRegistry == nil {
+		return nil
+	}
+	return introspection.NewAnonymousRequestsCounter(c.PrometheusRegistry)
+}
+
 // mount wires every domain onto routes. Self-contained domains mount their own
 // routes through the router.Mux abstraction; this is the only place they are
 // wired in.
@@ -282,9 +295,9 @@ func (s *Server) mount(routes router.Mux, c Config, rc resolvedConfig) {
 	// rest.
 	sessions := s.sessions
 
-	// One client authenticator for the token endpoint and the device flow:
-	// both verify credentials, including private_key_jwt assertions and their
-	// replay state, the same way.
+	// One client authenticator for every endpoint: the token endpoint,
+	// introspection and the device flow verify credentials, including
+	// private_key_jwt assertions and their replay state, the same way.
 	clientAuth := &clientauth.Authenticator{
 		Storage: s.storage,
 		Logger:  s.logger,
@@ -323,6 +336,10 @@ func (s *Server) mount(routes router.Mux, c Config, rc resolvedConfig) {
 			Logger:        s.logger,
 			RefreshPolicy: c.RefreshTokenPolicy,
 			Sessions:      sessions,
+			ClientAuth:    clientAuth,
+
+			AllowAnonymous:    !c.IntrospectionRequireAuthentication,
+			AnonymousRequests: anonymousIntrospectionMetrics(c),
 		},
 		&device.Handler{
 			ClientAuth:       clientAuth,

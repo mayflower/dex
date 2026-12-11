@@ -226,6 +226,15 @@ staticClients:
   backchannelLogoutURI: 'http://127.0.0.1:5555/backchannel-logout'
   name: 'Example App'
   secret: ZXhhbXBsZS1hcHAtc2VjcmV0
+  # Lets the example app's token tool introspect its own tokens when it
+  # authenticates, also once anonymous introspection is turned off
+  # (oauth2.introspection.allowAnonymous: false). A caller does not see its
+  # own tokens unless it lists itself.
+  authorization:
+    introspection:
+      enabled: true
+      accessTokenClients: [example-app]
+      refreshTokenClients: [example-app]
   # Optional: restrict which connectors this client can use for authentication.
   # If omitted or empty, all connectors are allowed.
   # allowedConnectors:

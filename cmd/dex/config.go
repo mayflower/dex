@@ -144,6 +144,9 @@ func (c Config) Validate() error {
 		if err := storage.ValidateRefreshTokenLifetime(client.RefreshTokenLifetime); err != nil {
 			return fmt.Errorf("staticClients: client %q: %w", client.ID, err)
 		}
+		if err := client.Authorization.Validate(); err != nil {
+			return fmt.Errorf("staticClients: client %q: %w", client.ID, err)
+		}
 		// The secret of a secretEnv client is read later, in serve; validate
 		// the authentication policy as if it were set.
 		withSecret := client.Client
@@ -308,6 +311,23 @@ type OAuth2 struct {
 	PKCE PKCE `json:"pkce"`
 	// TokenExchange configuration
 	TokenExchange TokenExchange `json:"tokenExchange"`
+	// Introspection configures the token introspection endpoint.
+	Introspection Introspection `json:"introspection"`
+}
+
+// Introspection holds the token introspection (RFC 7662) configuration.
+type Introspection struct {
+	// AllowAnonymous keeps answering callers that do not authenticate as a
+	// client with an introspection permission, without restricting which
+	// tokens they see, as Dex always did. Defaults to true. Deprecated: set it
+	// to false once every caller authenticates, as RFC 7662 §2.1 requires.
+	AllowAnonymous *bool `json:"allowAnonymous"`
+}
+
+// allowsAnonymous reports whether anonymous introspection is allowed; it is
+// unless disabled explicitly.
+func (i Introspection) allowsAnonymous() bool {
+	return i.AllowAnonymous == nil || *i.AllowAnonymous
 }
 
 // TokenExchange holds the token exchange (RFC 8693) configuration.

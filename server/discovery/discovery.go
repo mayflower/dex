@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"sync/atomic"
@@ -77,6 +78,8 @@ type Document struct {
 	Scopes                   []string `json:"scopes_supported"`
 	AuthMethods              []string `json:"token_endpoint_auth_methods_supported"`
 	AuthSigningAlgs          []string `json:"token_endpoint_auth_signing_alg_values_supported,omitempty"`
+	IntrospectionAuthMethods []string `json:"introspection_endpoint_auth_methods_supported"`
+	IntrospectionAuthAlgs    []string `json:"introspection_endpoint_auth_signing_alg_values_supported,omitempty"`
 	Claims                   []string `json:"claims_supported"`
 	// IdentityChainingTokenTypes advertises ID-JAG issuance
 	// (draft-ietf-oauth-identity-assertion-authz-grant §7.1).
@@ -202,16 +205,15 @@ func (h *Handler) Construct(ctx context.Context) Document {
 	return d
 }
 
-// tokenAuthMethods are the client authentication methods of the token
-// endpoint, all implemented by the shared client authenticator. Public
-// clients use "none" (RFC 7591 §2); it is listed last so that clients picking
-// the first supported method still authenticate when they hold credentials.
-var tokenAuthMethods = []string{
-	storage.AuthMethodClientSecretBasic,
-	storage.AuthMethodClientSecretPost,
-	storage.AuthMethodPrivateKeyJWT,
-	storage.AuthMethodNone,
-}
+// clientAuthMethods are the client authentication methods the shared
+// authenticator implements. The introspection endpoint accepts exactly these:
+// its callers must authenticate.
+var clientAuthMethods = []string{storage.AuthMethodClientSecretBasic, storage.AuthMethodClientSecretPost, storage.AuthMethodPrivateKeyJWT}
+
+// tokenAuthMethods are those of the token endpoint, where public clients use
+// "none" (RFC 7591 §2). It is listed last so that clients picking the first
+// supported method still authenticate when they hold credentials.
+var tokenAuthMethods = append(slices.Clone(clientAuthMethods), storage.AuthMethodNone)
 
 // construct builds the discovery document. The returned error reports a failed
 // signing algorithm lookup, in which case the document advertises RS256.
@@ -230,6 +232,10 @@ func (h *Handler) construct(ctx context.Context) (Document, error) {
 		Scopes:            []string{"openid", "email", "groups", "profile", "offline_access"},
 		AuthMethods:       tokenAuthMethods,
 		AuthSigningAlgs:   storage.ClientAuthSigningAlgorithms,
+		// RFC 8414 §2: the introspection endpoint authenticates its callers
+		// with the same shared methods as the token endpoint, except none.
+		IntrospectionAuthMethods: clientAuthMethods,
+		IntrospectionAuthAlgs:    storage.ClientAuthSigningAlgorithms,
 		Claims: []string{
 			"iss", "sub", "aud", "iat", "exp", "email", "email_verified",
 			"locale", "name", "preferred_username", "at_hash", "groups",

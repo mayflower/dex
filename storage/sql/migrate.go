@@ -527,4 +527,9 @@ var migrations = []migration{
 			`alter table client add column client_authentication bytea;`,
 		},
 	},
+	{
+		stmts: []string{
+			`alter table client add column client_authorization bytea;`,
+		},
+	},
 }

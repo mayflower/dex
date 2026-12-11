@@ -2,8 +2,8 @@ package server
 
 // private_key_jwt client authentication (RFC 7523) through Dex's public
 // endpoints: the token endpoint (authorization code, refresh, client
-// credentials, device code) and the device authorization endpoint, all
-// through the shared client authenticator.
+// credentials, device code), introspection and the device authorization
+// endpoint, all through the shared client authenticator.
 
 import (
 	"crypto/ecdsa"
@@ -23,6 +23,7 @@ import (
 	"github.com/dexidp/dex/server/clientauth"
 	"github.com/dexidp/dex/server/device"
 	"github.com/dexidp/dex/server/oauth2"
+	"github.com/dexidp/dex/server/tokens"
 	"github.com/dexidp/dex/storage"
 )
 
@@ -209,6 +210,59 @@ func TestPrivateKeyJWT(t *testing.T) {
 		require.Equal(t, http.StatusUnauthorized, rr.Code)
 		require.Equal(t, "invalid_client", body["error"])
 	})
+}
+
+func TestPrivateKeyJWTIntrospection(t *testing.T) {
+	httpServer, s := newTestServer(t, func(c *Config) {
+		c.Now = time.Now
+		c.IntrospectionRequireAuthentication = true
+	})
+	defer httpServer.Close()
+	ctx := t.Context()
+	rs := newKeyClient(t, "key-rs")
+	c := rs.storageClient(t)
+	c.Authorization = &storage.ClientAuthorization{Introspection: &storage.IntrospectionPolicy{Enabled: true, AccessTokenClients: []string{"svc"}}}
+	require.NoError(t, s.storage.CreateClient(ctx, c))
+	require.NoError(t, s.storage.CreateClient(ctx, storage.Client{ID: "svc", Secret: "svc-secret"}))
+	tok, _, err := s.issuer.SignIDToken(ctx, tokens.Authorization{
+		Client:      storage.Client{ID: "svc"},
+		Claims:      storage.Claims{UserID: "1", Username: "jane"},
+		Scopes:      []string{"openid"},
+		ConnectorID: "mock",
+	}, "", "")
+	require.NoError(t, err)
+	issuer := s.issuerURL.String()
+	endpoint := s.issuerURL.AbsPath("/token/introspect")
+
+	form := assertionParams(rs.assertion(t, issuer))
+	form.Set("token", tok)
+	rr, body := postForm(t, s, endpoint, form)
+	require.Equal(t, http.StatusOK, rr.Code, body)
+	require.Equal(t, true, body["active"])
+
+	// Replaying the caller's assertion fails, even for an inactive answer.
+	form.Set("token", "not-a-token")
+	rr, body = postForm(t, s, endpoint, form)
+	require.Equal(t, http.StatusUnauthorized, rr.Code, body)
+	require.Equal(t, "invalid_client", body["error"])
+
+	// An inactive answer is a completed operation: it consumes the assertion.
+	form = assertionParams(rs.assertion(t, issuer))
+	form.Set("token", "not-a-token")
+	rr, body = postForm(t, s, endpoint, form)
+	require.Equal(t, http.StatusOK, rr.Code, body)
+	require.Equal(t, false, body["active"])
+	rr, _ = postForm(t, s, endpoint, form)
+	require.Equal(t, http.StatusUnauthorized, rr.Code)
+
+	// An authenticated caller without the permission is refused.
+	np := newKeyClient(t, "key-no-permission")
+	require.NoError(t, s.storage.CreateClient(ctx, np.storageClient(t)))
+	form = assertionParams(np.assertion(t, issuer))
+	form.Set("token", tok)
+	rr, body = postForm(t, s, endpoint, form)
+	require.Equal(t, http.StatusForbidden, rr.Code, body)
+	require.Equal(t, "unauthorized_client", body["error"])
 }
 
 func TestPrivateKeyJWTDeviceFlow(t *testing.T) {

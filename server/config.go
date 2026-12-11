@@ -78,6 +78,12 @@ type Config struct {
 	// PKCE configuration
 	PKCE authflow.PKCEConfig
 
+	// IntrospectionRequireAuthentication refuses introspection callers that
+	// do not authenticate as a client holding an introspection permission
+	// (RFC 7662 §2.1). False, the default, keeps answering them as before,
+	// without visibility restrictions; that mode is deprecated.
+	IntrospectionRequireAuthentication bool
+
 	GCFrequency time.Duration // Defaults to 5 minutes
 
 	// If specified, the server will use this function for determining time.

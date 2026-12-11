@@ -171,3 +171,14 @@ func TestIntrospectErrHelper(t *testing.T) {
 		})
 	}
 }
+
+func TestVisible(t *testing.T) {
+	p := &storage.IntrospectionPolicy{Enabled: true, AccessTokenClients: []string{"a"}, RefreshTokenClients: []string{"b"}}
+	require.True(t, Visible(p, VerifiedToken{Class: AccessToken, ClientID: "a"}))
+	require.False(t, Visible(p, VerifiedToken{Class: AccessToken, ClientID: "b"}), "refresh visibility does not imply access visibility")
+	require.True(t, Visible(p, VerifiedToken{Class: RefreshToken, ClientID: "b"}))
+	require.False(t, Visible(p, VerifiedToken{Class: RefreshToken, ClientID: "a"}), "access visibility does not imply refresh visibility")
+	require.False(t, Visible(p, VerifiedToken{Class: AccessToken}), "a token without a client is never visible")
+	require.False(t, Visible(nil, VerifiedToken{Class: AccessToken, ClientID: "a"}))
+	require.False(t, Visible(&storage.IntrospectionPolicy{AccessTokenClients: []string{"a"}}, VerifiedToken{Class: AccessToken, ClientID: "a"}), "a disabled policy shows nothing")
+}

@@ -1879,6 +1879,73 @@ func TestSessionsIdentitiesValidation(t *testing.T) {
 	}
 }
 
+// TestClientAuthorizationAPI checks that a client's authorization policy is
+// created, read, listed, replaced, validated and cleared through gRPC.
+func TestClientAuthorizationAPI(t *testing.T) {
+	logger := newLogger(t)
+	s := memory.New(logger)
+	client := newAPI(t, s, logger)
+	defer client.Close()
+	ctx := t.Context()
+
+	policy := &api.ClientAuthorization{Introspection: &api.IntrospectionPolicy{
+		Enabled:             true,
+		AccessTokenClients:  []string{"app"},
+		RefreshTokenClients: []string{"app"},
+	}}
+	_, err := client.CreateClient(ctx, &api.CreateClientReq{Client: &api.Client{Id: "rs", Secret: "s", Authorization: policy}})
+	require.NoError(t, err)
+
+	got, err := client.GetClient(ctx, &api.GetClientReq{Id: "rs"})
+	require.NoError(t, err)
+	require.True(t, got.Client.Authorization.Introspection.Enabled)
+	require.Equal(t, []string{"app"}, got.Client.Authorization.Introspection.AccessTokenClients)
+	require.Equal(t, []string{"app"}, got.Client.Authorization.Introspection.RefreshTokenClients)
+
+	list, err := client.ListClients(ctx, &api.ListClientReq{})
+	require.NoError(t, err)
+	require.Len(t, list.Clients, 1)
+	require.Equal(t, []string{"app"}, list.Clients[0].Authorization.Introspection.AccessTokenClients)
+
+	stored, err := s.GetClient(ctx, "rs")
+	require.NoError(t, err)
+	require.True(t, stored.CanCallIntrospection())
+
+	// Unrelated updates leave the policy alone.
+	_, err = client.UpdateClient(ctx, &api.UpdateClientReq{Id: "rs", Name: "renamed"})
+	require.NoError(t, err)
+	stored, err = s.GetClient(ctx, "rs")
+	require.NoError(t, err)
+	require.Equal(t, []string{"app"}, stored.Authorization.Introspection.AccessTokenClients)
+
+	// Replacing it.
+	_, err = client.UpdateClient(ctx, &api.UpdateClientReq{Id: "rs", Authorization: &api.ClientAuthorization{Introspection: &api.IntrospectionPolicy{Enabled: true, AccessTokenClients: []string{"other"}}}})
+	require.NoError(t, err)
+	stored, err = s.GetClient(ctx, "rs")
+	require.NoError(t, err)
+	require.Equal(t, []string{"other"}, stored.Authorization.Introspection.AccessTokenClients)
+	require.Empty(t, stored.Authorization.Introspection.RefreshTokenClients)
+
+	// Invalid policies are rejected and leave storage unchanged.
+	_, err = client.UpdateClient(ctx, &api.UpdateClientReq{Id: "rs", Authorization: &api.ClientAuthorization{Introspection: &api.IntrospectionPolicy{Enabled: true, AccessTokenClients: []string{"*"}}}})
+	require.Equal(t, codes.InvalidArgument, status.Code(err))
+	_, err = client.CreateClient(ctx, &api.CreateClientReq{Client: &api.Client{Id: "bad", Secret: "s", Authorization: &api.ClientAuthorization{Introspection: &api.IntrospectionPolicy{AccessTokenClients: []string{"app"}}}}})
+	require.Equal(t, codes.InvalidArgument, status.Code(err))
+	_, err = client.UpdateClient(ctx, &api.UpdateClientReq{Id: "rs", Authorization: policy, ClearAuthorization: true})
+	require.Equal(t, codes.InvalidArgument, status.Code(err))
+	stored, err = s.GetClient(ctx, "rs")
+	require.NoError(t, err)
+	require.Equal(t, []string{"other"}, stored.Authorization.Introspection.AccessTokenClients)
+
+	// Clearing it.
+	_, err = client.UpdateClient(ctx, &api.UpdateClientReq{Id: "rs", ClearAuthorization: true})
+	require.NoError(t, err)
+	stored, err = s.GetClient(ctx, "rs")
+	require.NoError(t, err)
+	require.Nil(t, stored.Authorization)
+	require.False(t, stored.CanCallIntrospection())
+}
+
 func TestClientAuthenticationAPI(t *testing.T) {
 	logger := newLogger(t)
 	s := memory.New(logger)

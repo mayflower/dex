@@ -137,6 +137,14 @@ func Challenge(w http.ResponseWriter, r *http.Request, typ string, status int) {
 	}
 }
 
+// HasCredentials reports whether a request presents a client credential: an
+// Authorization header with the Basic scheme, a client_secret or a client
+// assertion in form. A client_id alone is not a credential.
+func HasCredentials(r *http.Request, form url.Values) bool {
+	return hasBasicAuthorization(r) || form.Get("client_secret") != "" ||
+		form.Get(paramClientAssertion) != "" || form.Get(paramClientAssertionType) != ""
+}
+
 // hasBasicAuthorization reports whether the request carries an Authorization
 // header with the Basic scheme, well-formed or not.
 func hasBasicAuthorization(r *http.Request) bool {

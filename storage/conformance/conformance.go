@@ -320,6 +320,13 @@ func testClientCRUD(t *testing.T, s storage.Storage) {
 		BackchannelLogoutURI:   "https://auth.example.com/backchannel-logout",
 		PostLogoutRedirectURIs: []string{"https://auth.example.com/"},
 		RefreshTokenLifetime:   storage.RefreshTokenLifetimeSession,
+		Authorization: &storage.ClientAuthorization{
+			Introspection: &storage.IntrospectionPolicy{
+				Enabled:             true,
+				AccessTokenClients:  []string{"api-client"},
+				RefreshTokenClients: []string{"api-client"},
+			},
+		},
 	}
 	err := s.DeleteClient(ctx, id1)
 	mustBeErrNotFound(t, "client", err)
@@ -380,6 +387,26 @@ func testClientCRUD(t *testing.T, s storage.Storage) {
 	}
 	c1.RefreshTokenLifetime = storage.RefreshTokenLifetimeStandalone
 	c1.BackchannelLogoutURI = "https://auth.example.com/logout-2"
+	getAndCompare(id1, c1)
+
+	// The authorization policy is replaced and cleared by updates.
+	err = s.UpdateClient(ctx, id1, func(old storage.Client) (storage.Client, error) {
+		old.Authorization = &storage.ClientAuthorization{Introspection: &storage.IntrospectionPolicy{Enabled: true, AccessTokenClients: []string{"other"}}}
+		return old, nil
+	})
+	if err != nil {
+		t.Errorf("update client authorization: %v", err)
+	}
+	c1.Authorization = &storage.ClientAuthorization{Introspection: &storage.IntrospectionPolicy{Enabled: true, AccessTokenClients: []string{"other"}}}
+	getAndCompare(id1, c1)
+	err = s.UpdateClient(ctx, id1, func(old storage.Client) (storage.Client, error) {
+		old.Authorization = nil
+		return old, nil
+	})
+	if err != nil {
+		t.Errorf("clear client authorization: %v", err)
+	}
+	c1.Authorization = nil
 	getAndCompare(id1, c1)
 
 	// Verify SSOSharedWith nil vs empty slice roundtrip.

@@ -46,7 +46,9 @@ type OAuth2Client struct {
 	ClientCredentialsClaims *storage.ClientCredentialsClaims `json:"client_credentials_claims,omitempty"`
 	// ClientAuthentication holds the value of the "client_authentication" field.
 	ClientAuthentication *storage.ClientAuthentication `json:"client_authentication,omitempty"`
-	selectValues         sql.SelectValues
+	// ClientAuthorization holds the value of the "client_authorization" field.
+	ClientAuthorization *storage.ClientAuthorization `json:"client_authorization,omitempty"`
+	selectValues        sql.SelectValues
 }
 
 // scanValues returns the types for scanning values from sql.Rows.
@@ -54,7 +56,7 @@ func (*OAuth2Client) scanValues(columns []string) ([]any, error) {
 	values := make([]any, len(columns))
 	for i := range columns {
 		switch columns[i] {
-		case oauth2client.FieldRedirectUris, oauth2client.FieldTrustedPeers, oauth2client.FieldAllowedConnectors, oauth2client.FieldMfaChain, oauth2client.FieldPostLogoutRedirectUris, oauth2client.FieldSSOSharedWith, oauth2client.FieldClientCredentialsClaims, oauth2client.FieldClientAuthentication:
+		case oauth2client.FieldRedirectUris, oauth2client.FieldTrustedPeers, oauth2client.FieldAllowedConnectors, oauth2client.FieldMfaChain, oauth2client.FieldPostLogoutRedirectUris, oauth2client.FieldSSOSharedWith, oauth2client.FieldClientCredentialsClaims, oauth2client.FieldClientAuthentication, oauth2client.FieldClientAuthorization:
 			values[i] = new([]byte)
 		case oauth2client.FieldPublic:
 			values[i] = new(sql.NullBool)
@@ -181,6 +183,14 @@ func (_m *OAuth2Client) assignValues(columns []string, values []any) error {
 					return fmt.Errorf("unmarshal field client_authentication: %w", err)
 				}
 			}
+		case oauth2client.FieldClientAuthorization:
+			if value, ok := values[i].(*[]byte); !ok {
+				return fmt.Errorf("unexpected type %T for field client_authorization", values[i])
+			} else if value != nil && len(*value) > 0 {
+				if err := json.Unmarshal(*value, &_m.ClientAuthorization); err != nil {
+					return fmt.Errorf("unmarshal field client_authorization: %w", err)
+				}
+			}
 		default:
 			_m.selectValues.Set(columns[i], values[i])
 		}
@@ -258,6 +268,9 @@ func (_m *OAuth2Client) String() string {
 	builder.WriteString(", ")
 	builder.WriteString("client_authentication=")
 	builder.WriteString(fmt.Sprintf("%v", _m.ClientAuthentication))
+	builder.WriteString(", ")
+	builder.WriteString("client_authorization=")
+	builder.WriteString(fmt.Sprintf("%v", _m.ClientAuthorization))
 	builder.WriteByte(')')
 	return builder.String()
 }

@@ -6,10 +6,14 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
+	"slices"
 
 	"github.com/coreos/go-oidc/v3/oidc"
+	"github.com/prometheus/client_golang/prometheus"
 
+	"github.com/dexidp/dex/server/clientauth"
 	"github.com/dexidp/dex/server/internal"
 	"github.com/dexidp/dex/server/oauth2"
 	"github.com/dexidp/dex/server/router"
@@ -174,6 +178,49 @@ type Handler struct {
 	// still alive. Nil when sessions are disabled, in which case no token carries
 	// a sid and there is nothing to check.
 	Sessions *session.Manager
+
+	// ClientAuth authenticates the caller. Nil supports only the secret
+	// methods.
+	ClientAuth *clientauth.Authenticator
+
+	// AllowAnonymous keeps answering, as Dex always did, every caller that
+	// does not authenticate as a client holding an introspection permission:
+	// callers without credentials, with credentials that fail, or without the
+	// permission. Their requests are read and answered as before, without
+	// visibility restrictions. Only a caller that authenticates and holds
+	// the permission is held to it. The mode is deprecated: RFC 7662 §2.1
+	// requires the endpoint to be protected. When false, every other caller
+	// is refused with 401 or 403.
+	AllowAnonymous bool
+	// AnonymousRequests counts the requests answered in AllowAnonymous mode,
+	// by reason; nil counts nothing. See NewAnonymousRequestsCounter.
+	AnonymousRequests *prometheus.CounterVec
+}
+
+// Reasons an introspection request is answered anonymously (AllowAnonymous),
+// the label values of the anonymous requests counter.
+const (
+	// AnonymousNoCredentials: the caller presented no client credentials.
+	AnonymousNoCredentials = "no_credentials"
+	// AnonymousInvalidCredentials: the caller's credentials or request did
+	// not authenticate it.
+	AnonymousInvalidCredentials = "invalid_credentials"
+	// AnonymousNoPermission: the caller authenticated but holds no
+	// introspection permission.
+	AnonymousNoPermission = "no_permission"
+)
+
+// NewAnonymousRequestsCounter registers the counter of introspection requests
+// answered anonymously, dex_introspection_anonymous_requests_total{reason}.
+// It tells operators which callers still need credentials and a permission
+// before anonymous introspection is turned off.
+func NewAnonymousRequestsCounter(reg prometheus.Registerer) *prometheus.CounterVec {
+	c := prometheus.NewCounterVec(prometheus.CounterOpts{
+		Name: "dex_introspection_anonymous_requests_total",
+		Help: "Total number of token introspection requests answered without an authenticated, permitted caller (deprecated anonymous introspection), by reason.",
+	}, []string{"reason"})
+	reg.MustRegister(c)
+	return c
 }
 
 // Mount registers the introspection route.
@@ -367,7 +414,35 @@ func (h *Handler) introspectAccessToken(ctx context.Context, token string) (*Int
 
 func (h *Handler) handle(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
+	// RFC 7662 §2.2 responses carry token metadata; none of them may be cached.
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Pragma", "no-cache")
 
+	if r.Method != http.MethodPost {
+		h.writeError(w, oauth2.InvalidRequest, fmt.Sprintf("HTTP method is \"%s\", expected \"POST\".", r.Method), http.StatusBadRequest)
+		return
+	}
+	if err := r.ParseForm(); err != nil {
+		h.writeError(w, oauth2.InvalidRequest, "Unable to parse HTTP body, make sure to send a properly formatted form request body.", http.StatusBadRequest)
+		return
+	}
+
+	// 1. Authenticate and authorize the caller (RFC 7662 §2.1).
+	caller, reason, oerr := h.authorizeCaller(r)
+	if oerr != nil {
+		if !h.AllowAnonymous {
+			clientauth.Challenge(w, r, oerr.Type, oerr.Status)
+			h.writeError(w, oerr.Type, oerr.Description, oerr.Status)
+			return
+		}
+		// Deprecated: answered as before, without restrictions.
+		if h.AnonymousRequests != nil {
+			h.AnonymousRequests.WithLabelValues(reason).Inc()
+		}
+		h.Logger.DebugContext(ctx, "anonymous token introspection", "reason", reason)
+	}
+
+	// 2. Inspect the token.
 	var introspect *Introspection
 	token, tokenType, err := h.getTokenFromRequest(r)
 	if err == nil {
@@ -395,6 +470,16 @@ func (h *Handler) handle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// 3. Disclose the token only to a caller permitted to see it. A token the
+	// caller may not see is indistinguishable from an inactive one, so the
+	// response does not reveal that it exists (RFC 7662 §2.2). An anonymous
+	// caller (AllowAnonymous) sees every token, as before.
+	if caller != nil && !Visible(caller.Authorization.Introspection, VerifiedToken{Class: tokenType, ClientID: introspect.ClientID}) {
+		h.Logger.InfoContext(ctx, "introspection: token not visible to caller", "client_id", caller.ID, "token_client_id", introspect.ClientID, "token_use", introspect.TokenUse)
+		introspectInactiveErr(w)
+		return
+	}
+
 	rawJSON, jsonErr := json.Marshal(introspect)
 	if jsonErr != nil {
 		h.Logger.ErrorContext(ctx, "failed to marshal introspection response", "err", jsonErr)
@@ -404,6 +489,86 @@ func (h *Handler) handle(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json")
 	w.Write(rawJSON)
+}
+
+// authorizeCaller authenticates the client calling the endpoint through the
+// shared client authenticator and checks that it may use the endpoint. On
+// success the request's form is replaced by its normalized copy, which the
+// token is then read from. On failure it returns the error to answer with and
+// the reason the request is answered anonymously in AllowAnonymous mode; r is
+// left untouched, so an anonymous request is read exactly as before.
+func (h *Handler) authorizeCaller(r *http.Request) (*storage.Client, string, *oauth2.Error) {
+	ctx := r.Context()
+	reason := AnonymousInvalidCredentials
+	if !clientauth.HasCredentials(r, r.PostForm) {
+		reason = AnonymousNoCredentials
+	}
+
+	// Empty parameters count as omitted; none may be repeated (RFC 6749
+	// §3.2, RFC 7662 §2.1), so a second token cannot ride along.
+	form := maps.Clone(r.PostForm)
+	if oerr := oauth2.NormalizeParams(form); oerr != nil {
+		return nil, reason, oerr
+	}
+
+	// Public-client identification is not enough: the endpoint discloses
+	// token metadata.
+	creds, oerr := clientauth.Parse(r, form)
+	if oerr != nil {
+		return nil, reason, oerr
+	}
+	auth := h.ClientAuth
+	if auth == nil {
+		auth = &clientauth.Authenticator{Storage: h.Storage, Logger: h.Logger}
+	}
+	res, oerr := auth.Authenticate(ctx, creds, clientauth.Required)
+	if oerr != nil {
+		return nil, reason, oerr
+	}
+	caller := res.Client
+
+	// Authorize the caller to use the endpoint at all. This is separate from
+	// which tokens it may see.
+	if !caller.CanCallIntrospection() {
+		h.Logger.InfoContext(ctx, "introspection caller has no introspection permission", "client_id", caller.ID)
+		return nil, AnonymousNoPermission, &oauth2.Error{Type: oauth2.UnauthorizedClient, Description: "Client is not permitted to use the introspection endpoint.", Status: http.StatusForbidden}
+	}
+
+	// The caller is authorized to call the endpoint: complete its
+	// authentication (consume a client assertion) before any answer, an
+	// inactive one included, is given.
+	if oerr := res.Finalize(ctx); oerr != nil {
+		return nil, AnonymousInvalidCredentials, oerr
+	}
+	r.PostForm = form
+	return &caller, "", nil
+}
+
+// VerifiedToken is the normalized context of a token that introspection has
+// verified as active. Visibility decisions read only this, so a new token
+// format supplies its context here instead of re-implementing caller checks.
+type VerifiedToken struct {
+	// Class is the token's class: access or refresh token.
+	Class TokenTypeEnum
+	// ClientID is the client the token was issued to.
+	ClientID string
+}
+
+// Visible reports whether a caller with policy p may see token t. Visibility
+// is default-deny: the token's originating client must be listed for the
+// token's class, and refresh tokens need their own permission.
+func Visible(p *storage.IntrospectionPolicy, t VerifiedToken) bool {
+	if p == nil || !p.Enabled || t.ClientID == "" {
+		return false
+	}
+	switch t.Class {
+	case AccessToken:
+		return slices.Contains(p.AccessTokenClients, t.ClientID)
+	case RefreshToken:
+		return slices.Contains(p.RefreshTokenClients, t.ClientID)
+	default:
+		return false
+	}
 }
 
 // writeError writes an OAuth2 error response. An inactive token is not an

@@ -394,6 +394,8 @@ func runServe(options serveOptions) error {
 			Enforce:                       c.OAuth2.PKCE.Enforce,
 			CodeChallengeMethodsSupported: c.OAuth2.PKCE.CodeChallengeMethodsSupported,
 		},
+		IntrospectionRequireAuthentication: !c.OAuth2.Introspection.allowsAnonymous(),
+
 		Headers:                    c.Web.Headers.ToHTTPHeader(),
 		AllowedOrigins:             c.Web.AllowedOrigins,
 		AllowedHeaders:             c.Web.AllowedHeaders,

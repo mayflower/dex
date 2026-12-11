@@ -28,6 +28,9 @@ func (d *Database) CreateClient(ctx context.Context, client storage.Client) erro
 	if client.Authentication != nil {
 		create = create.SetClientAuthentication(client.Authentication)
 	}
+	if client.Authorization != nil {
+		create = create.SetClientAuthorization(client.Authorization)
+	}
 	_, err := create.Save(ctx)
 	if err != nil {
 		return convertDBError("create oauth2 client: %w", err)
@@ -106,6 +109,11 @@ func (d *Database) UpdateClient(ctx context.Context, id string, updater func(old
 		update = update.SetClientAuthentication(newClient.Authentication)
 	} else {
 		update = update.ClearClientAuthentication()
+	}
+	if newClient.Authorization != nil {
+		update = update.SetClientAuthorization(newClient.Authorization)
+	} else {
+		update = update.ClearClientAuthorization()
 	}
 	_, err = update.Save(ctx)
 	if err != nil {

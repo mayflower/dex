@@ -148,6 +148,17 @@ web:
 #     tokenTypes:
 #       - urn:ietf:params:oauth:token-type:id_token
 #       - urn:ietf:params:oauth:token-type:id-jag
+#
+#   # Token introspection (RFC 7662) configuration
+#   introspection:
+#     # Callers that do not authenticate as a client with an
+#     # authorization.introspection permission (see staticClients below) are
+#     # answered as before, about every token. This is deprecated: RFC 7662
+#     # requires the endpoint to be protected. Give every caller such a client,
+#     # watch dex_introspection_anonymous_requests_total drop to zero, then set
+#     # this to false to refuse anonymous callers (401) and callers without the
+#     # permission (403). Defaults to true.
+#     allowAnonymous: false
 
 # Static clients registered in Dex by default.
 #
@@ -173,6 +184,22 @@ web:
 #       - /device/callback
 #     name: 'Static Client for Device Flow'
 #     public: true
+#
+#   # Example of a resource server allowed to introspect example-app's access
+#   # tokens. A caller that authenticates as a confidential client with this
+#   # permission sees only the tokens of the clients it lists, not even its
+#   # own unless listed. Without oauth2.introspection.allowAnonymous: false,
+#   # callers without credentials or without the permission are still
+#   # answered about every token.
+#   - id: orders-api
+#     name: 'Orders API'
+#     secret: b3JkZXJzLWFwaS1zZWNyZXQ
+#     authorization:
+#       introspection:
+#         enabled: true
+#         accessTokenClients: [example-app]
+#         # Only if it really needs to inspect refresh tokens:
+#         # refreshTokenClients: [example-app]
 #
 #   # Example of a service authenticating with private_key_jwt (RFC 7523)
 #   # instead of a secret. Give either inline public keys (jwks) or a key

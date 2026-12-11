@@ -2,8 +2,10 @@ package server
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -11,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/require"
 
 	"github.com/dexidp/dex/server/grants"
@@ -29,6 +32,17 @@ func toJSON(a interface{}) string {
 	return string(b)
 }
 
+const (
+	introspectorID     = "introspector"
+	introspectorSecret = "introspector-secret"
+)
+
+// authenticateIntrospection adds the introspecting resource server's
+// credentials to an introspection request.
+func authenticateIntrospection(req *http.Request) {
+	req.SetBasicAuth(introspectorID, introspectorSecret)
+}
+
 func mockTestStorage(t *testing.T, s storage.Storage) {
 	ctx := t.Context()
 	c := storage.Client{
@@ -40,6 +54,19 @@ func mockTestStorage(t *testing.T, s storage.Storage) {
 	}
 
 	err := s.CreateClient(ctx, c)
+	require.NoError(t, err)
+
+	// The resource server that calls introspection, with permission to see the
+	// test client's access and refresh tokens.
+	err = s.CreateClient(ctx, storage.Client{
+		ID:     introspectorID,
+		Secret: introspectorSecret,
+		Authorization: &storage.ClientAuthorization{Introspection: &storage.IntrospectionPolicy{
+			Enabled:             true,
+			AccessTokenClients:  []string{"test"},
+			RefreshTokenClients: []string{"test"},
+		}},
+	})
 	require.NoError(t, err)
 
 	c1 := storage.Connector{
@@ -243,6 +270,7 @@ func TestHandleIntrospect(t *testing.T) {
 
 			req, _ := http.NewRequest("POST", u.String(), bytes.NewBufferString(data.Encode()))
 			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			authenticateIntrospection(req)
 
 			rr := httptest.NewRecorder()
 			s.ServeHTTP(rr, req)
@@ -295,6 +323,7 @@ func TestHandleIntrospectAccessTokenDeletedClient(t *testing.T) {
 
 	req, _ := http.NewRequest("POST", u.String(), bytes.NewBufferString(data.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	authenticateIntrospection(req)
 
 	rr := httptest.NewRecorder()
 	s.ServeHTTP(rr, req)
@@ -321,6 +350,7 @@ func TestHandleIntrospectRefreshTokenWithoutAbsoluteLifetime(t *testing.T) {
 
 	req := httptest.NewRequest(http.MethodPost, s.issuerURL.JoinPath("token", "introspect").String(), bytes.NewBufferString(data.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	authenticateIntrospection(req)
 
 	rr := httptest.NewRecorder()
 	s.ServeHTTP(rr, req)
@@ -375,6 +405,7 @@ func TestHandleIntrospectTypedAccessToken(t *testing.T) {
 
 	req, _ := http.NewRequest("POST", u.String(), bytes.NewBufferString(data.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	authenticateIntrospection(req)
 
 	rr := httptest.NewRecorder()
 	s.ServeHTTP(rr, req)
@@ -384,4 +415,214 @@ func TestHandleIntrospectTypedAccessToken(t *testing.T) {
 	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
 	require.Equal(t, true, resp["active"], "body: %s", rr.Body.String())
 	require.Equal(t, "access_token", resp["token_use"])
+}
+
+// TestIntrospectionCallerAuthorization covers the protected endpoint
+// (oauth2.introspection.allowAnonymous: false).
+func TestIntrospectionCallerAuthorization(t *testing.T) {
+	ctx := t.Context()
+	var logs bytes.Buffer
+	httpServer, s := newTestServer(t, func(c *Config) {
+		c.Logger = slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+		c.IntrospectionRequireAuthentication = true
+	})
+	defer httpServer.Close()
+	mockTestStorage(t, s.storage)
+
+	for _, c := range []storage.Client{
+		{ID: "other", Secret: "other-secret"},
+		{ID: "no-permission", Secret: "np-secret"},
+		{ID: "public-rs", Public: true, Authorization: selfIntrospection("test")},
+		{
+			ID: "access-only", Secret: "ao-secret",
+			Authorization: &storage.ClientAuthorization{Introspection: &storage.IntrospectionPolicy{
+				Enabled: true, AccessTokenClients: []string{"test"},
+			}},
+		},
+		{
+			ID: "disabled", Secret: "d-secret",
+			Authorization: &storage.ClientAuthorization{Introspection: &storage.IntrospectionPolicy{Enabled: false}},
+		},
+	} {
+		require.NoError(t, s.storage.CreateClient(ctx, c))
+	}
+
+	sign := func(clientID string) string {
+		tok, _, err := s.issuer.SignIDToken(ctx, tokens.Authorization{
+			Client:      storage.Client{ID: clientID},
+			Claims:      storage.Claims{UserID: "1", Username: "jane", Email: "jane.doe@example.com"},
+			Scopes:      []string{"openid", "email"},
+			ConnectorID: "test",
+		}, "", "")
+		require.NoError(t, err)
+		return tok
+	}
+	testAccess := sign("test")
+	otherAccess := sign("other")
+	testRefresh, err := internal.Marshal(&internal.RefreshToken{RefreshId: "test", Token: "bar"})
+	require.NoError(t, err)
+
+	type caller struct{ id, secret string }
+	tests := []struct {
+		name       string
+		caller     *caller
+		header     string
+		form       url.Values
+		wantStatus int
+		wantError  string
+		wantActive bool
+	}{
+		{name: "anonymous", form: url.Values{"token": {testAccess}}, wantStatus: http.StatusUnauthorized, wantError: "invalid_client"},
+		{name: "wrong secret", caller: &caller{introspectorID, "nope"}, form: url.Values{"token": {testAccess}}, wantStatus: http.StatusUnauthorized, wantError: "invalid_client"},
+		{name: "client_id only", form: url.Values{"token": {testAccess}, "client_id": {introspectorID}}, wantStatus: http.StatusUnauthorized, wantError: "invalid_client"},
+		{name: "public client identification is insufficient", form: url.Values{"token": {testAccess}, "client_id": {"public-rs"}}, wantStatus: http.StatusUnauthorized, wantError: "invalid_client"},
+		{name: "authenticated without permission", caller: &caller{"no-permission", "np-secret"}, form: url.Values{"token": {testAccess}}, wantStatus: http.StatusForbidden, wantError: "unauthorized_client"},
+		{name: "permission disabled", caller: &caller{"disabled", "d-secret"}, form: url.Values{"token": {testAccess}}, wantStatus: http.StatusForbidden, wantError: "unauthorized_client"},
+		{name: "visible access token", caller: &caller{introspectorID, introspectorSecret}, form: url.Values{"token": {testAccess}}, wantStatus: http.StatusOK, wantActive: true},
+		{name: "visible access token, client_secret_post", form: url.Values{"token": {testAccess}, "client_id": {introspectorID}, "client_secret": {introspectorSecret}}, wantStatus: http.StatusOK, wantActive: true},
+		{name: "another client's access token is concealed", caller: &caller{introspectorID, introspectorSecret}, form: url.Values{"token": {otherAccess}}, wantStatus: http.StatusOK, wantActive: false},
+		{name: "own tokens are not implicitly visible", caller: &caller{"other", "other-secret"}, form: url.Values{"token": {otherAccess}}, wantStatus: http.StatusForbidden, wantError: "unauthorized_client"},
+		{name: "visible refresh token", caller: &caller{introspectorID, introspectorSecret}, form: url.Values{"token": {testRefresh}}, wantStatus: http.StatusOK, wantActive: true},
+		{name: "refresh token needs its own permission", caller: &caller{"access-only", "ao-secret"}, form: url.Values{"token": {testRefresh}}, wantStatus: http.StatusOK, wantActive: false},
+		{name: "access-only caller sees access tokens", caller: &caller{"access-only", "ao-secret"}, form: url.Values{"token": {testAccess}}, wantStatus: http.StatusOK, wantActive: true},
+		{name: "unknown token for authorized caller", caller: &caller{introspectorID, introspectorSecret}, form: url.Values{"token": {"garbage"}}, wantStatus: http.StatusOK, wantActive: false},
+		// A malformed Basic header is a failed authentication (RFC 6749 §5.2).
+		{name: "malformed basic header", header: "Basic !!!", form: url.Values{"token": {testAccess}}, wantStatus: http.StatusUnauthorized, wantError: "invalid_client"},
+		{name: "basic id improperly encoded", header: "Basic " + base64.StdEncoding.EncodeToString([]byte("%zz:x")), form: url.Values{"token": {testAccess}}, wantStatus: http.StatusUnauthorized, wantError: "invalid_client"},
+		// Empty parameters count as omitted; none may repeat (RFC 6749 §3.2).
+		{name: "empty token", caller: &caller{introspectorID, introspectorSecret}, form: url.Values{"token": {""}}, wantStatus: http.StatusBadRequest, wantError: "invalid_request"},
+		{name: "repeated token", caller: &caller{introspectorID, introspectorSecret}, form: url.Values{"token": {testAccess, otherAccess}}, wantStatus: http.StatusBadRequest, wantError: "invalid_request"},
+		{name: "repeated token_type_hint", caller: &caller{introspectorID, introspectorSecret}, form: url.Values{"token": {testAccess}, "token_type_hint": {"access_token", "refresh_token"}}, wantStatus: http.StatusBadRequest, wantError: "invalid_request"},
+		{name: "basic with empty client_secret", caller: &caller{introspectorID, introspectorSecret}, form: url.Values{"token": {testAccess}, "client_secret": {""}}, wantStatus: http.StatusOK, wantActive: true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPost, s.issuerURL.JoinPath("token", "introspect").String(), bytes.NewBufferString(tc.form.Encode()))
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			if tc.caller != nil {
+				req.SetBasicAuth(tc.caller.id, tc.caller.secret)
+			}
+			if tc.header != "" {
+				req.Header.Set("Authorization", tc.header)
+			}
+			rr := httptest.NewRecorder()
+			s.ServeHTTP(rr, req)
+
+			require.Equal(t, tc.wantStatus, rr.Code, rr.Body.String())
+			require.Equal(t, "no-store", rr.Header().Get("Cache-Control"))
+			// RFC 6749 §5.2: a caller that used the Basic scheme is
+			// challenged for it.
+			if tc.wantStatus == http.StatusUnauthorized && (tc.caller != nil || tc.header != "") {
+				require.Equal(t, `Basic realm="dex"`, rr.Header().Get("WWW-Authenticate"))
+			} else {
+				require.Empty(t, rr.Header().Get("WWW-Authenticate"))
+			}
+			var resp map[string]any
+			require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
+			if tc.wantError != "" {
+				require.Equal(t, tc.wantError, resp["error"])
+				require.NotContains(t, resp, "active", "an error must not disclose token state")
+				return
+			}
+			require.Equal(t, tc.wantActive, resp["active"])
+			if !tc.wantActive {
+				require.Len(t, resp, 1, "an inactive response discloses nothing but active=false")
+			}
+		})
+	}
+
+	for _, secret := range []string{introspectorSecret, "np-secret", "ao-secret", testAccess, otherAccess, testRefresh} {
+		require.NotContains(t, logs.String(), secret, "logs must not contain credentials or tokens")
+	}
+}
+
+// TestIntrospectionAnonymousTransition covers the default,
+// oauth2.introspection.allowAnonymous: true. Every caller that does not
+// authenticate as a client with an introspection permission is answered as
+// before, about every token, and counted; a permitted caller is held to its
+// permission.
+func TestIntrospectionAnonymousTransition(t *testing.T) {
+	ctx := t.Context()
+	reg := prometheus.NewRegistry()
+	httpServer, s := newTestServer(t, func(c *Config) {
+		c.PrometheusRegistry = reg
+	})
+	defer httpServer.Close()
+	mockTestStorage(t, s.storage)
+	require.NoError(t, s.storage.CreateClient(ctx, storage.Client{ID: "other", Secret: "other-secret"}))
+	require.NoError(t, s.storage.CreateClient(ctx, storage.Client{ID: "no-permission", Secret: "np-secret"}))
+
+	sign := func(clientID string) string {
+		tok, _, err := s.issuer.SignIDToken(ctx, tokens.Authorization{
+			Client:      storage.Client{ID: clientID},
+			Claims:      storage.Claims{UserID: "1", Username: "jane", Email: "jane.doe@example.com"},
+			Scopes:      []string{"openid", "email"},
+			ConnectorID: "test",
+		}, "", "")
+		require.NoError(t, err)
+		return tok
+	}
+	testAccess := sign("test")
+	otherAccess := sign("other")
+
+	type caller struct{ id, secret string }
+	tests := []struct {
+		name       string
+		caller     *caller
+		form       url.Values
+		wantActive bool
+		wantReason string
+	}{
+		{name: "anonymous", form: url.Values{"token": {otherAccess}}, wantActive: true, wantReason: "no_credentials"},
+		{name: "client_id only", form: url.Values{"token": {otherAccess}, "client_id": {introspectorID}}, wantActive: true, wantReason: "no_credentials"},
+		{name: "wrong secret", caller: &caller{introspectorID, "nope"}, form: url.Values{"token": {otherAccess}}, wantActive: true, wantReason: "invalid_credentials"},
+		{name: "unknown client", caller: &caller{"nobody", "nope"}, form: url.Values{"token": {otherAccess}}, wantActive: true, wantReason: "invalid_credentials"},
+		{name: "authenticated without permission", caller: &caller{"no-permission", "np-secret"}, form: url.Values{"token": {otherAccess}}, wantActive: true, wantReason: "no_permission"},
+		// Requests are read as before: the first of repeated values counts, and
+		// an empty token is an unknown one.
+		{name: "anonymous, repeated token", form: url.Values{"token": {otherAccess, "garbage"}}, wantActive: true, wantReason: "no_credentials"},
+		{name: "anonymous, empty token", form: url.Values{"token": {""}}, wantActive: false, wantReason: "no_credentials"},
+		{name: "anonymous, unknown token", form: url.Values{"token": {"garbage"}}, wantActive: false, wantReason: "no_credentials"},
+		// A caller that authenticates with the permission is held to it.
+		{name: "permitted caller, visible token", caller: &caller{introspectorID, introspectorSecret}, form: url.Values{"token": {testAccess}}, wantActive: true},
+		{name: "permitted caller, concealed token", caller: &caller{introspectorID, introspectorSecret}, form: url.Values{"token": {otherAccess}}, wantActive: false},
+	}
+	want := map[string]float64{}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPost, s.issuerURL.JoinPath("token", "introspect").String(), bytes.NewBufferString(tc.form.Encode()))
+			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+			if tc.caller != nil {
+				req.SetBasicAuth(tc.caller.id, tc.caller.secret)
+			}
+			rr := httptest.NewRecorder()
+			s.ServeHTTP(rr, req)
+
+			require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+			require.Empty(t, rr.Header().Get("WWW-Authenticate"))
+			var resp map[string]any
+			require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
+			require.Equal(t, tc.wantActive, resp["active"], rr.Body.String())
+			if tc.wantReason != "" {
+				want[tc.wantReason]++
+			}
+		})
+	}
+
+	families, err := reg.Gather()
+	require.NoError(t, err)
+	got := map[string]float64{}
+	for _, f := range families {
+		if f.GetName() != "dex_introspection_anonymous_requests_total" {
+			continue
+		}
+		for _, m := range f.GetMetric() {
+			for _, l := range m.GetLabel() {
+				if l.GetName() == "reason" {
+					got[l.GetValue()] = m.GetCounter().GetValue()
+				}
+			}
+		}
+	}
+	require.Equal(t, want, got)
 }

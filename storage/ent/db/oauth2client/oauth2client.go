@@ -39,6 +39,8 @@ const (
 	FieldClientCredentialsClaims = "client_credentials_claims"
 	// FieldClientAuthentication holds the string denoting the client_authentication field in the database.
 	FieldClientAuthentication = "client_authentication"
+	// FieldClientAuthorization holds the string denoting the client_authorization field in the database.
+	FieldClientAuthorization = "client_authorization"
 	// Table holds the table name of the oauth2client in the database.
 	Table = "oauth2clients"
 )
@@ -60,6 +62,7 @@ var Columns = []string{
 	FieldRefreshTokenLifetime,
 	FieldClientCredentialsClaims,
 	FieldClientAuthentication,
+	FieldClientAuthorization,
 }
 
 // ValidColumn reports if the column name is valid (part of the table columns).

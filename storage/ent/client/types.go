@@ -103,6 +103,7 @@ func toStorageClient(c *db.OAuth2Client) storage.Client {
 		RefreshTokenLifetime:    c.RefreshTokenLifetime,
 		ClientCredentialsClaims: c.ClientCredentialsClaims,
 		Authentication:          c.ClientAuthentication,
+		Authorization:           c.ClientAuthorization,
 	}
 }
 

@@ -349,3 +349,30 @@ func TestAuthenticateStored(t *testing.T) {
 		})
 	}
 }
+
+func TestHasCredentials(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		form   url.Values
+		header string
+		want   bool
+	}{
+		{name: "nothing", form: url.Values{"token": {"t"}}},
+		{name: "client_id alone", form: url.Values{"client_id": {"a"}}},
+		{name: "empty client_secret", form: url.Values{"client_id": {"a"}, "client_secret": {""}}},
+		{name: "client_secret", form: url.Values{"client_id": {"a"}, "client_secret": {"s"}}, want: true},
+		{name: "client assertion", form: url.Values{"client_assertion": {"x.y.z"}}, want: true},
+		{name: "client assertion type", form: url.Values{"client_assertion_type": {AssertionTypeJWTBearer}}, want: true},
+		{name: "basic", header: "Basic YTpi", want: true},
+		{name: "malformed basic", header: "Basic !!!", want: true},
+		{name: "bearer", header: "Bearer abc"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := httptest.NewRequest(http.MethodPost, "/token/introspect", nil)
+			if tc.header != "" {
+				r.Header.Set("Authorization", tc.header)
+			}
+			require.Equal(t, tc.want, HasCredentials(r, tc.form))
+		})
+	}
+}

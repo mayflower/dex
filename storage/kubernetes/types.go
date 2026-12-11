@@ -316,6 +316,8 @@ type Client struct {
 	RefreshTokenLifetime string `json:"refreshTokenLifetime,omitempty"`
 
 	Authentication *storage.ClientAuthentication `json:"authentication,omitempty"`
+
+	Authorization *storage.ClientAuthorization `json:"authorization,omitempty"`
 }
 
 // ClientList is a list of Clients.
@@ -349,6 +351,7 @@ func (cli *client) fromStorageClient(c storage.Client) Client {
 		BackchannelLogoutURI:   c.BackchannelLogoutURI,
 		RefreshTokenLifetime:   c.RefreshTokenLifetime,
 		Authentication:         c.Authentication,
+		Authorization:          c.Authorization,
 	}
 }
 
@@ -368,6 +371,7 @@ func toStorageClient(c Client) storage.Client {
 		BackchannelLogoutURI:   c.BackchannelLogoutURI,
 		RefreshTokenLifetime:   c.RefreshTokenLifetime,
 		Authentication:         c.Authentication,
+		Authorization:          c.Authorization,
 	}
 }
 

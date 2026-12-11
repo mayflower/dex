@@ -53,6 +53,9 @@ func TestConstruct(t *testing.T) {
 	require.Equal(t, "https://dex.example.com/token", doc.Token)
 	require.Equal(t, "https://dex.example.com/keys", doc.Keys)
 	require.Equal(t, "https://dex.example.com/token/introspect", doc.Introspect)
+	require.Equal(t, []string{"client_secret_basic", "client_secret_post", "private_key_jwt"}, doc.IntrospectionAuthMethods)
+	require.Equal(t, storage.ClientAuthSigningAlgorithms, doc.IntrospectionAuthAlgs)
+	// The token endpoint also serves public clients; introspection never.
 	require.Equal(t, []string{"client_secret_basic", "client_secret_post", "private_key_jwt", "none"}, doc.AuthMethods)
 	require.Equal(t, storage.ClientAuthSigningAlgorithms, doc.AuthSigningAlgs)
 	// Response types are sorted.
