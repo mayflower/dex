@@ -58,16 +58,42 @@ func TestResourceAPI(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, list.Resources, 1)
 
+	// Token-exchange sources round-trip.
+	r.Grants = []*api.ResourceGrant{{
+		ClientId: "gateway", GrantTypes: []string{storage.TokenExchangeGrantType}, Scopes: []string{"orders.read"},
+		TokenExchange: []*api.TokenExchangeSource{
+			{Resource: "https://frontend.example.com/api", ScopeMappings: []*api.TokenExchangeScopeMapping{{Source: "fe.orders", Target: []string{"orders.read"}}}},
+			{ConnectorId: "corp", Audiences: []string{"gateway-upstream"}, Scopes: []string{"orders.read"}},
+		},
+	}}
+	_, err = client.UpdateResource(ctx, &api.UpdateResourceReq{Resource: r})
+	require.NoError(t, err)
+	got, err = client.GetResource(ctx, &api.GetResourceReq{Id: r.Id})
+	require.NoError(t, err)
+	require.True(t, proto.Equal(r, got.Resource), "round trip: %v", got.Resource)
+	stored, err = s.GetResource(ctx, r.Id)
+	require.NoError(t, err)
+	require.Equal(t, []storage.TokenExchangeScopeMapping{{Source: "fe.orders", Target: []string{"orders.read"}}}, stored.Grants[0].TokenExchange[0].ScopeMappings)
+	r.Grants = nil
+	_, err = client.UpdateResource(ctx, &api.UpdateResourceReq{Resource: r})
+	require.NoError(t, err)
+
 	// Invalid resources never reach storage.
 	for name, bad := range map[string]*api.Resource{
-		"nil":              nil,
-		"fragment":         {Id: "https://a.example#x"},
-		"wildcard grant":   {Id: "https://a.example", Scopes: []string{"x"}, Grants: []*api.ResourceGrant{{ClientId: "*", GrantTypes: []string{"client_credentials"}, Scopes: []string{"x"}}}},
-		"undefined scope":  {Id: "https://a.example", Scopes: []string{"x"}, Grants: []*api.ResourceGrant{{ClientId: "c", GrantTypes: []string{"client_credentials"}, Scopes: []string{"y"}}}},
-		"negative":         {Id: "https://a.example", AccessTokenLifetimeSeconds: -1},
-		"identity scope":   {Id: "https://a.example", Scopes: []string{"openid"}},
-		"unsupported type": {Id: "https://a.example", Scopes: []string{"x"}, Grants: []*api.ResourceGrant{{ClientId: "c", GrantTypes: []string{"implicit"}, Scopes: []string{"x"}}}},
-		"nil grant":        {Id: "https://a.example", Scopes: []string{"x"}, Grants: []*api.ResourceGrant{nil}},
+		"nil":                      nil,
+		"fragment":                 {Id: "https://a.example#x"},
+		"wildcard grant":           {Id: "https://a.example", Scopes: []string{"x"}, Grants: []*api.ResourceGrant{{ClientId: "*", GrantTypes: []string{"client_credentials"}, Scopes: []string{"x"}}}},
+		"undefined scope":          {Id: "https://a.example", Scopes: []string{"x"}, Grants: []*api.ResourceGrant{{ClientId: "c", GrantTypes: []string{"client_credentials"}, Scopes: []string{"y"}}}},
+		"negative":                 {Id: "https://a.example", AccessTokenLifetimeSeconds: -1},
+		"identity scope":           {Id: "https://a.example", Scopes: []string{"openid"}},
+		"unsupported type":         {Id: "https://a.example", Scopes: []string{"x"}, Grants: []*api.ResourceGrant{{ClientId: "c", GrantTypes: []string{"implicit"}, Scopes: []string{"x"}}}},
+		"nil grant":                {Id: "https://a.example", Scopes: []string{"x"}, Grants: []*api.ResourceGrant{nil}},
+		"exchange without sources": {Id: "https://a.example", Scopes: []string{"x"}, Grants: []*api.ResourceGrant{{ClientId: "c", GrantTypes: []string{storage.TokenExchangeGrantType}, Scopes: []string{"x"}}}},
+		"nil exchange source":      {Id: "https://a.example", Scopes: []string{"x"}, Grants: []*api.ResourceGrant{{ClientId: "c", GrantTypes: []string{storage.TokenExchangeGrantType}, Scopes: []string{"x"}, TokenExchange: []*api.TokenExchangeSource{nil}}}},
+		"connector without audiences": {Id: "https://a.example", Scopes: []string{"x"}, Grants: []*api.ResourceGrant{{
+			ClientId: "c", GrantTypes: []string{storage.TokenExchangeGrantType}, Scopes: []string{"x"},
+			TokenExchange: []*api.TokenExchangeSource{{ConnectorId: "corp", Scopes: []string{"x"}}},
+		}}},
 	} {
 		_, err := client.CreateResource(ctx, &api.CreateResourceReq{Resource: bad})
 		require.Equal(t, codes.InvalidArgument, status.Code(err), name)

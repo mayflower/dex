@@ -61,6 +61,22 @@ func TestResourceIndicatorsWithoutRegisteredResources(t *testing.T) {
 		require.NotEqual(t, "invalid_target", body["error"])
 	})
 
+	t.Run("token exchange", func(t *testing.T) {
+		form := url.Values{
+			"grant_type":         {"urn:ietf:params:oauth:grant-type:token-exchange"},
+			"subject_token":      {"x"},
+			"subject_token_type": {"urn:ietf:params:oauth:token-type:id_token"},
+			"connector_id":       {"mock"},
+		}
+		wantCode, want := post(t, "/token", form, "svc", "svc-secret")
+		form.Set("resource", resourceA)
+		code, body := post(t, "/token", form, "svc", "svc-secret")
+		require.Equal(t, http.StatusOK, wantCode, want)
+		require.Equal(t, wantCode, code, body)
+		require.Equal(t, want["issued_token_type"], body["issued_token_type"], "an ordinary exchange")
+		require.Equal(t, want["token_type"], body["token_type"])
+	})
+
 	t.Run("device authorization", func(t *testing.T) {
 		code, body := post(t, "/device/code", url.Values{"client_id": {"web"}, "client_secret": {"web-secret"}, "scope": {"openid"}, "resource": {resourceA}}, "", "")
 		require.Equal(t, http.StatusOK, code, body)

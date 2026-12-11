@@ -1001,6 +1001,39 @@ staticClients:
 	require.Equal(t, []string{"https://orders.example.com/api"}, c.StaticClients[0].Authorization.Introspection.AccessTokenResources)
 }
 
+func TestUnmarshalConfigTokenExchange(t *testing.T) {
+	rawConfig := []byte(`
+resources:
+- id: https://ledger.example.com/api
+  scopes: [ledger.read]
+  grants:
+  - clientID: gateway
+    grantTypes: ["urn:ietf:params:oauth:grant-type:token-exchange"]
+    scopes: [ledger.read]
+    tokenExchange:
+    - resource: https://frontend.example.com/api
+      scopeMappings:
+      - source: fe.orders
+        target: [ledger.read]
+    - connectorID: corp
+      audiences: [gateway-upstream]
+      scopes: [ledger.read]
+`)
+	var c Config
+	require.NoError(t, yaml.Unmarshal(rawConfig, &c))
+	resources, err := c.storageResources()
+	require.NoError(t, err)
+	require.Equal(t, []storage.TokenExchangeSource{
+		{Resource: "https://frontend.example.com/api", ScopeMappings: []storage.TokenExchangeScopeMapping{{Source: "fe.orders", Target: []string{"ledger.read"}}}},
+		{ConnectorID: "corp", Audiences: []string{"gateway-upstream"}, Scopes: []string{"ledger.read"}},
+	}, resources[0].Grants[0].TokenExchange)
+
+	// A token-exchange grant without sources is a configuration error.
+	c.Resources[0].Grants[0].TokenExchange = nil
+	_, err = c.storageResources()
+	require.ErrorContains(t, err, "needs tokenExchange sources")
+}
+
 func TestInvalidResources(t *testing.T) {
 	base := func(resources ...staticResource) Config {
 		return Config{

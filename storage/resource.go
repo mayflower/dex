@@ -44,11 +44,52 @@ type ResourceGrant struct {
 	// Scopes are the resource scopes the client may request; a subset of the
 	// resource's Scopes.
 	Scopes []string `json:"scopes"`
+	// TokenExchange lists the subject tokens the client may exchange for an
+	// access token to this resource (RFC 8693). It is required with the
+	// token-exchange grant type and allowed only with it. A subject token
+	// that no source matches is refused.
+	TokenExchange []TokenExchangeSource `json:"tokenExchange,omitempty"`
 }
 
+// TokenExchangeSource is one kind of subject token a client may exchange for
+// a resource, and the resource scopes it can yield. Exactly one of Resource
+// and ConnectorID is set.
+type TokenExchangeSource struct {
+	// Resource accepts RFC 9068 access tokens Dex issued for this resource.
+	// Listing it trusts the client as a recipient of those tokens. The
+	// token's scopes are its authority: ScopeMappings say what each of them
+	// yields here.
+	Resource string `json:"resource,omitempty"`
+	// ScopeMappings map a scope of a Resource subject token to the resource
+	// scopes it yields, also when both resources are the same. A subject
+	// scope without a mapping yields nothing; scope names are never matched.
+	ScopeMappings []TokenExchangeScopeMapping `json:"scopeMappings,omitempty"`
+
+	// ConnectorID accepts identity evidence: an upstream token the connector
+	// verifies (an ID token). It proves who the subject is and carries no
+	// API permission of its own; Scopes are what this rule grants for it.
+	ConnectorID string `json:"connectorID,omitempty"`
+	// Audiences are the recipients the upstream token must be issued to,
+	// such as the upstream client ID of the requesting client. A token for
+	// any other relying party is refused.
+	Audiences []string `json:"audiences,omitempty"`
+	// Scopes are the resource scopes a ConnectorID subject token may yield.
+	Scopes []string `json:"scopes,omitempty"`
+}
+
+// TokenExchangeScopeMapping maps one scope of a subject access token to the
+// resource scopes it yields.
+type TokenExchangeScopeMapping struct {
+	Source string   `json:"source"`
+	Target []string `json:"target"`
+}
+
+// TokenExchangeGrantType is the RFC 8693 token-exchange grant type.
+const TokenExchangeGrantType = "urn:ietf:params:oauth:grant-type:token-exchange"
+
 // ResourceGrantTypes are the grant types that can issue resource-bound access
-// tokens.
-var ResourceGrantTypes = []string{"client_credentials", "authorization_code", "urn:ietf:params:oauth:grant-type:device_code"}
+// tokens. Refresh tokens follow the grant that approved them.
+var ResourceGrantTypes = []string{"client_credentials", "authorization_code", "urn:ietf:params:oauth:grant-type:device_code", TokenExchangeGrantType}
 
 // Resource limits.
 const (
@@ -144,8 +185,98 @@ func (r Resource) Validate() error {
 			}
 			seen[s] = true
 		}
+		if err := g.validateTokenExchange(); err != nil {
+			return fmt.Errorf("resource %q: grant for client %q: %w", r.ID, g.ClientID, err)
+		}
 	}
 	return nil
+}
+
+// validateTokenExchange checks the grant's token-exchange sources: present
+// exactly when the grant allows token exchange, each one well formed and
+// yielding only scopes the grant permits.
+func (g ResourceGrant) validateTokenExchange() error {
+	exchange := slices.Contains(g.GrantTypes, TokenExchangeGrantType)
+	switch {
+	case exchange && len(g.TokenExchange) == 0:
+		return fmt.Errorf("the token-exchange grant type needs tokenExchange sources")
+	case !exchange && len(g.TokenExchange) > 0:
+		return fmt.Errorf("tokenExchange sources need the %s grant type", TokenExchangeGrantType)
+	}
+	targetScope := func(s string) error {
+		if !slices.Contains(g.Scopes, s) {
+			return fmt.Errorf("tokenExchange yields scope %q the grant does not permit", s)
+		}
+		return nil
+	}
+	resources := map[string]bool{}
+	connectors := map[string]bool{}
+	for _, src := range g.TokenExchange {
+		switch {
+		case (src.Resource == "") == (src.ConnectorID == ""):
+			return fmt.Errorf("a tokenExchange source names exactly one of resource and connectorID")
+		case src.Resource != "":
+			switch {
+			case !ValidResourceID(src.Resource):
+				return fmt.Errorf("tokenExchange resource %q is not an absolute URI without a fragment", src.Resource)
+			case resources[src.Resource]:
+				return fmt.Errorf("duplicate tokenExchange resource %q", src.Resource)
+			case len(src.ScopeMappings) == 0:
+				return fmt.Errorf("tokenExchange resource %q lists no scopeMappings", src.Resource)
+			case len(src.Audiences) > 0 || len(src.Scopes) > 0:
+				return fmt.Errorf("tokenExchange resource %q: audiences and scopes apply to connector sources; use scopeMappings", src.Resource)
+			}
+			resources[src.Resource] = true
+			mapped := map[string]bool{}
+			for _, m := range src.ScopeMappings {
+				switch {
+				case !ValidScopeToken(m.Source):
+					return fmt.Errorf("tokenExchange resource %q: invalid source scope %q", src.Resource, m.Source)
+				case mapped[m.Source]:
+					return fmt.Errorf("tokenExchange resource %q: duplicate mapping for scope %q", src.Resource, m.Source)
+				case len(m.Target) == 0:
+					return fmt.Errorf("tokenExchange resource %q: scope %q maps to no scope", src.Resource, m.Source)
+				}
+				mapped[m.Source] = true
+				for _, t := range m.Target {
+					if err := targetScope(t); err != nil {
+						return err
+					}
+				}
+			}
+		default:
+			switch {
+			case connectors[src.ConnectorID]:
+				return fmt.Errorf("duplicate tokenExchange connector %q", src.ConnectorID)
+			case len(src.Audiences) == 0:
+				return fmt.Errorf("tokenExchange connector %q lists no audiences: the trusted recipients of its tokens must be explicit", src.ConnectorID)
+			case slices.Contains(src.Audiences, "") || slices.Contains(src.Audiences, "*"):
+				return fmt.Errorf("tokenExchange connector %q: audiences must be explicit, non-empty values", src.ConnectorID)
+			case len(src.Scopes) == 0:
+				return fmt.Errorf("tokenExchange connector %q lists no scopes", src.ConnectorID)
+			case len(src.ScopeMappings) > 0:
+				return fmt.Errorf("tokenExchange connector %q: scopeMappings apply to resource sources; use scopes", src.ConnectorID)
+			}
+			connectors[src.ConnectorID] = true
+			for _, t := range src.Scopes {
+				if err := targetScope(t); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// ExchangeSource returns the grant's token-exchange source for subject
+// tokens of the given resource, or of the given connector.
+func (g ResourceGrant) ExchangeSource(resource, connectorID string) (TokenExchangeSource, bool) {
+	for _, src := range g.TokenExchange {
+		if (resource != "" && src.Resource == resource) || (connectorID != "" && src.ConnectorID == connectorID) {
+			return src, true
+		}
+	}
+	return TokenExchangeSource{}, false
 }
 
 // Grant returns the grant permitting clientID to use grantType for the

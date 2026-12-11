@@ -32,6 +32,13 @@ func TestGenSubject(t *testing.T) {
 	sub, err := GenSubject("foo", "bar")
 	require.NoError(t, err)
 	require.Equal(t, "CgNmb28SA2Jhcg", sub)
+
+	userID, connID, err := ParseSubject(sub)
+	require.NoError(t, err)
+	require.Equal(t, "foo", userID)
+	require.Equal(t, "bar", connID)
+	_, _, err = ParseSubject("not a subject!")
+	require.Error(t, err)
 }
 
 func TestAccessTokenHash(t *testing.T) {

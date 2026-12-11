@@ -186,6 +186,22 @@ web:
 #       - clientID: tv-app
 #         grantTypes: [urn:ietf:params:oauth:grant-type:device_code]
 #         scopes: [orders.read]
+#       # A gateway exchanges tokens it received (RFC 8693, with
+#       # resource=<id>; the client must authenticate). A Dex access token for
+#       # a source resource yields only what its scopes are mapped to; an
+#       # upstream ID token verified by a connector must be issued to one of
+#       # the audiences and yields the listed scopes.
+#       - clientID: api-gateway
+#         grantTypes: [urn:ietf:params:oauth:grant-type:token-exchange]
+#         scopes: [orders.read]
+#         tokenExchange:
+#           - resource: https://shop.example.com/api
+#             scopeMappings:
+#               - source: shop.orders
+#                 target: [orders.read]
+#           - connectorID: corp
+#             audiences: [api-gateway-upstream]
+#             scopes: [orders.read]
 
 # Static clients registered in Dex by default.
 #

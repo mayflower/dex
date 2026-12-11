@@ -51,11 +51,16 @@ type Request struct {
 	RequestedTokenType string
 	Audience           []string
 	Resource           []string
+	ActorToken         string
+	ActorTokenType     string
 
 	// refresh holds the refresh token the refresh grant looks up while resolving
 	// the connector, so it is fetched and decoded once and reused in Authorize.
 	refresh   *storage.RefreshToken
 	refreshID *internal.RefreshToken
+	// exchangeSubject is the verified Dex access token a resource token
+	// exchange presents, verified once while resolving the connector.
+	exchangeSubject *tokens.APIAccessTokenClaims
 
 	// ClientAuth is the outcome of the shared client-authentication phase. It is
 	// the zero Result for a grant that does not authenticate the client.
@@ -91,6 +96,8 @@ func parseRequest(r *http.Request) (*Request, *oauth2.Error) {
 		RequestedTokenType: r.PostFormValue("requested_token_type"),
 		Audience:           r.PostForm["audience"],
 		Resource:           r.PostForm["resource"],
+		ActorToken:         r.PostFormValue("actor_token"),
+		ActorTokenType:     r.PostFormValue("actor_token_type"),
 	}
 
 	var oerr *oauth2.Error
@@ -199,7 +206,7 @@ func (h *Handler) Mount(m router.Mux) {
 	h.register(h.SupportedGrantTypes,
 		&clientCredentials{issuer: h.Issuer, logger: h.Logger},
 		&password{issuer: h.Issuer, logger: h.Logger, connectorID: h.PasswordConnector, storage: h.Storage, sessionsEnabled: h.SessionsEnabled, now: h.Now},
-		&tokenExchange{issuer: h.Issuer, logger: h.Logger, idJAG: newIDJAG(h.IDJAG, h.Issuer, h.Sessions, h.IDJAGMetrics, h.Logger)},
+		&tokenExchange{issuer: h.Issuer, logger: h.Logger, idJAG: newIDJAG(h.IDJAG, h.Issuer, h.Sessions, h.IDJAGMetrics, h.Logger), storage: h.Storage, now: h.Now},
 		&authorizationCode{issuer: h.Issuer, storage: h.Storage, connectors: h.Connectors, now: h.Now, logger: h.Logger, deviceCallback: h.DeviceCallback},
 		&refresh{storage: h.Storage, issuer: h.Issuer, policy: h.RefreshPolicy, sessions: h.Sessions, sessionsEnabled: h.SessionsEnabled, now: h.Now, logger: h.Logger},
 		&deviceCode{issuer: h.Issuer, storage: h.Storage, connectors: h.Connectors, now: h.Now, logger: h.Logger},
