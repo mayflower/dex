@@ -14,6 +14,7 @@ import (
 
 	"github.com/dexidp/dex/server/discovery"
 	"github.com/dexidp/dex/server/signer"
+	"github.com/dexidp/dex/storage"
 )
 
 func TestHandleDiscovery(t *testing.T) {
@@ -67,7 +68,10 @@ func TestHandleDiscovery(t *testing.T) {
 		AuthMethods: []string{
 			"client_secret_basic",
 			"client_secret_post",
+			"private_key_jwt",
+			"none",
 		},
+		AuthSigningAlgs: storage.ClientAuthSigningAlgorithms,
 		Claims: []string{
 			"iss",
 			"sub",

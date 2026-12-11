@@ -9,8 +9,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/status"
 
 	"github.com/dexidp/dex/api/v2"
 	"github.com/dexidp/dex/server/internal"
@@ -1874,4 +1877,72 @@ func TestSessionsIdentitiesValidation(t *testing.T) {
 	if _, err := client.RevokeConsent(ctx, &api.RevokeConsentReq{UserId: "u", ConnectorId: "c"}); err == nil {
 		t.Error("RevokeConsent should reject empty client_id")
 	}
+}
+
+func TestClientAuthenticationAPI(t *testing.T) {
+	logger := newLogger(t)
+	s := memory.New(logger)
+	client := newAPI(t, s, logger)
+	defer client.Close()
+	ctx := t.Context()
+
+	jwks := `{"keys":[{"kty":"EC","crv":"P-256","kid":"k1","x":"f83OJ3D2xF1Bg8vub9tLe1gHMzV76e8Tus9uPHvRVEU","y":"x_FEzRu9m36HLN_tue659LNpXW6pCyStikYjKIWI5a0"}]}`
+	keyAuth := &api.ClientAuthentication{Methods: []string{"private_key_jwt"}, Jwks: jwks, SigningAlgs: []string{"ES256"}}
+	resp, err := client.CreateClient(ctx, &api.CreateClientReq{Client: &api.Client{Id: "svc", Authentication: keyAuth}})
+	require.NoError(t, err)
+	require.Empty(t, resp.Client.Secret, "no secret is generated for a key-only client")
+
+	got, err := client.GetClient(ctx, &api.GetClientReq{Id: "svc"})
+	require.NoError(t, err)
+	require.Equal(t, []string{"private_key_jwt"}, got.Client.Authentication.Methods)
+	require.JSONEq(t, jwks, got.Client.Authentication.Jwks)
+	require.Equal(t, []string{"ES256"}, got.Client.Authentication.SigningAlgs)
+	list, err := client.ListClients(ctx, &api.ListClientReq{})
+	require.NoError(t, err)
+	require.Equal(t, []string{"private_key_jwt"}, list.Clients[0].Authentication.Methods)
+
+	stored, err := s.GetClient(ctx, "svc")
+	require.NoError(t, err)
+	require.Empty(t, stored.Secret)
+	require.Equal(t, []string{"private_key_jwt"}, stored.AuthMethods())
+
+	// Switching to a key URL.
+	_, err = client.UpdateClient(ctx, &api.UpdateClientReq{Id: "svc", Authentication: &api.ClientAuthentication{Methods: []string{"private_key_jwt"}, JwksUri: "https://svc.example.com/jwks"}})
+	require.NoError(t, err)
+	stored, err = s.GetClient(ctx, "svc")
+	require.NoError(t, err)
+	require.Equal(t, "https://svc.example.com/jwks", stored.Authentication.JWKSURI)
+	require.Empty(t, stored.Authentication.JWKS)
+
+	// Invalid policies are rejected and leave storage unchanged.
+	for name, a := range map[string]*api.ClientAuthentication{
+		"no keys":            {Methods: []string{"private_key_jwt"}},
+		"symmetric alg":      {Methods: []string{"private_key_jwt"}, JwksUri: "https://svc.example.com/jwks", SigningAlgs: []string{"HS256"}},
+		"secret method only": {Methods: []string{"client_secret_basic"}}, // the client has no secret
+	} {
+		_, err = client.UpdateClient(ctx, &api.UpdateClientReq{Id: "svc", Authentication: a})
+		require.Error(t, err, name)
+		require.Equal(t, codes.InvalidArgument, status.Code(err), name)
+	}
+	_, err = client.CreateClient(ctx, &api.CreateClientReq{Client: &api.Client{Id: "bad", Public: true, Authentication: keyAuth}})
+	require.Error(t, err, "a public client cannot use private_key_jwt")
+	_, err = client.UpdateClient(ctx, &api.UpdateClientReq{Id: "svc", Authentication: keyAuth, ClearAuthentication: true})
+	require.Error(t, err)
+	stored, err = s.GetClient(ctx, "svc")
+	require.NoError(t, err)
+	require.Equal(t, "https://svc.example.com/jwks", stored.Authentication.JWKSURI)
+
+	// Clearing returns to the default: a client without a secret then has
+	// no method at all.
+	_, err = client.UpdateClient(ctx, &api.UpdateClientReq{Id: "svc", ClearAuthentication: true})
+	require.NoError(t, err)
+	stored, err = s.GetClient(ctx, "svc")
+	require.NoError(t, err)
+	require.Nil(t, stored.Authentication)
+	require.Empty(t, stored.AuthMethods())
+
+	// Secret clients keep the generated secret.
+	resp, err = client.CreateClient(ctx, &api.CreateClientReq{Client: &api.Client{Id: "web"}})
+	require.NoError(t, err)
+	require.NotEmpty(t, resp.Client.Secret)
 }

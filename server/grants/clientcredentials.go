@@ -50,8 +50,9 @@ func (g *clientCredentials) ConnectorID(ctx context.Context, req *Request, clien
 }
 
 func (g *clientCredentials) Authorize(ctx context.Context, req *Request, client storage.Client, conn connectors.Connector) (Responder, error) {
-	// client_credentials requires a confidential client.
-	if client.Public {
+	// client_credentials requires a confidential client that authenticated;
+	// the shared phase only identifies a public client.
+	if client.Public || !req.ClientAuth.Authenticated {
 		return nil, &oauth2.Error{Type: oauth2.UnauthorizedClient, Description: "Public clients cannot use client_credentials grant.", Status: http.StatusBadRequest}
 	}
 

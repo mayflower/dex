@@ -17,6 +17,7 @@ import (
 	"github.com/dexidp/dex/server/router"
 	"github.com/dexidp/dex/server/signer"
 	"github.com/dexidp/dex/server/templates"
+	"github.com/dexidp/dex/storage"
 )
 
 // Handler serves the discovery document and the JWKS. Like every other domain
@@ -75,6 +76,7 @@ type Document struct {
 	CodeChallengeAlgs        []string `json:"code_challenge_methods_supported"`
 	Scopes                   []string `json:"scopes_supported"`
 	AuthMethods              []string `json:"token_endpoint_auth_methods_supported"`
+	AuthSigningAlgs          []string `json:"token_endpoint_auth_signing_alg_values_supported,omitempty"`
 	Claims                   []string `json:"claims_supported"`
 	// IdentityChainingTokenTypes advertises ID-JAG issuance
 	// (draft-ietf-oauth-identity-assertion-authz-grant §7.1).
@@ -200,6 +202,17 @@ func (h *Handler) Construct(ctx context.Context) Document {
 	return d
 }
 
+// tokenAuthMethods are the client authentication methods of the token
+// endpoint, all implemented by the shared client authenticator. Public
+// clients use "none" (RFC 7591 §2); it is listed last so that clients picking
+// the first supported method still authenticate when they hold credentials.
+var tokenAuthMethods = []string{
+	storage.AuthMethodClientSecretBasic,
+	storage.AuthMethodClientSecretPost,
+	storage.AuthMethodPrivateKeyJWT,
+	storage.AuthMethodNone,
+}
+
 // construct builds the discovery document. The returned error reports a failed
 // signing algorithm lookup, in which case the document advertises RS256.
 func (h *Handler) construct(ctx context.Context) (Document, error) {
@@ -215,7 +228,8 @@ func (h *Handler) construct(ctx context.Context) (Document, error) {
 		IDTokenAlgs:       []string{string(jose.RS256)},
 		CodeChallengeAlgs: h.PKCEMethods,
 		Scopes:            []string{"openid", "email", "groups", "profile", "offline_access"},
-		AuthMethods:       []string{"client_secret_basic", "client_secret_post"},
+		AuthMethods:       tokenAuthMethods,
+		AuthSigningAlgs:   storage.ClientAuthSigningAlgorithms,
 		Claims: []string{
 			"iss", "sub", "aud", "iat", "exp", "email", "email_verified",
 			"locale", "name", "preferred_username", "at_hash", "groups",

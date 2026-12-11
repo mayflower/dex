@@ -70,6 +70,7 @@ func TestTokenEndpointParameters(t *testing.T) {
 		{name: "basic and an empty client_secret", form: cc(url.Values{"client_secret": {""}}), authorization: basic("conf", "s3cret"), wantCode: http.StatusOK},
 		{name: "empty client_id next to client_secret_post", form: cc(url.Values{"client_id": {"", "conf"}, "client_secret": {"s3cret"}}), wantCode: http.StatusOK},
 		{name: "empty scope", form: cc(url.Values{"scope": {""}}), authorization: basic("conf", "s3cret"), wantCode: http.StatusOK},
+		{name: "basic and an empty client_assertion_type", form: cc(url.Values{"client_assertion_type": {""}, "client_assertion": {""}}), authorization: basic("conf", "s3cret"), wantCode: http.StatusOK},
 
 		// RFC 6749 §3.1, §3.2: parameters must not be included more than once.
 		{name: "repeated grant_type", form: url.Values{"grant_type": {"client_credentials", "bogus"}}, authorization: basic("conf", "s3cret"), wantCode: http.StatusBadRequest, wantError: "invalid_request"},

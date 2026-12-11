@@ -174,6 +174,18 @@ web:
 #     name: 'Static Client for Device Flow'
 #     public: true
 #
+#   # Example of a service authenticating with private_key_jwt (RFC 7523)
+#   # instead of a secret. Give either inline public keys (jwks) or a key
+#   # URL (jwksURI), not both. A client restricted to private_key_jwt needs
+#   # no secret and cannot fall back to one.
+#   - id: billing-service
+#     name: 'Billing'
+#     authentication:
+#       methods: [private_key_jwt]
+#       jwksURI: https://billing.example.com/.well-known/jwks.json
+#       # Optional; default: every supported asymmetric algorithm.
+#       signingAlgs: [ES256]
+#
 #   # Example of a client restricted to specific connectors
 #   - id: restricted-client
 #     secret: restricted-client-secret

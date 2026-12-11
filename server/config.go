@@ -109,6 +109,11 @@ type Config struct {
 
 	// IDJAG enables issuing ID-JAGs through token exchange. Nil disables it.
 	IDJAG *grants.IDJAGConfig
+
+	// ClientKeysHTTPClient fetches the jwksURI of private_key_jwt clients.
+	// Nil uses http.DefaultTransport. Whichever client is used, key fetches
+	// time out after five seconds and never follow redirects.
+	ClientKeysHTTPClient *http.Client
 }
 
 // WebConfig holds the server's frontend templates and asset configuration.

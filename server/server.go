@@ -16,6 +16,7 @@ import (
 	"github.com/dexidp/dex/pkg/featureflags"
 	"github.com/dexidp/dex/server/authflow"
 	"github.com/dexidp/dex/server/backchannel"
+	"github.com/dexidp/dex/server/clientauth"
 	"github.com/dexidp/dex/server/connectors"
 	"github.com/dexidp/dex/server/consent"
 	"github.com/dexidp/dex/server/device"
@@ -26,6 +27,7 @@ import (
 	"github.com/dexidp/dex/server/logout"
 	"github.com/dexidp/dex/server/mfa"
 	"github.com/dexidp/dex/server/oauth2"
+	"github.com/dexidp/dex/server/replay"
 	"github.com/dexidp/dex/server/router"
 	"github.com/dexidp/dex/server/session"
 	"github.com/dexidp/dex/server/templates"
@@ -63,6 +65,11 @@ type Server struct {
 	// backchannel notifies relying parties that a session ended. Shared with the
 	// gRPC API, which ends sessions too.
 	backchannel *backchannel.Notifier
+
+	// replay is the replica-safe replay guard for single-use inputs such as
+	// private_key_jwt client assertions. It is backed by the configured
+	// storage, so every replica sharing it sees the same state.
+	replay *replay.Guard
 }
 
 // Connectors is the server's connector cache. The gRPC API needs it to
@@ -113,6 +120,7 @@ func newServer(ctx context.Context, c Config) (*Server, error) {
 			s.issuer.TypedAccessTokenClients[clientID] = true
 		}
 	}
+	s.replay = replay.New(s.storage, s.logger, registerer(c.PrometheusRegistry), rc.now)
 	s.connectors = connectors.NewCache(s.storage, connectors.Resolver(s.storage, s.logger, ConnectorsConfig))
 	s.backchannel = &backchannel.Notifier{
 		Storage:   s.storage,
@@ -245,6 +253,15 @@ func instrumentHandler(registry *prometheus.Registry) func(string, http.Handler)
 	}
 }
 
+// registerer returns r as a Registerer, or nil (not a typed nil) when no
+// registry is configured.
+func registerer(r *prometheus.Registry) prometheus.Registerer {
+	if r == nil {
+		return nil
+	}
+	return r
+}
+
 // idJAGMetrics registers the ID-JAG counters only when ID-JAG is enabled, so a
 // server without it exports no metrics that never move.
 func idJAGMetrics(c Config) *grants.IDJAGMetrics {
@@ -265,9 +282,22 @@ func (s *Server) mount(routes router.Mux, c Config, rc resolvedConfig) {
 	// rest.
 	sessions := s.sessions
 
+	// One client authenticator for the token endpoint and the device flow:
+	// both verify credentials, including private_key_jwt assertions and their
+	// replay state, the same way.
+	clientAuth := &clientauth.Authenticator{
+		Storage: s.storage,
+		Logger:  s.logger,
+		Issuer:  s.issuerURL.String(),
+		Keys:    &clientauth.KeyResolver{Logger: s.logger, Now: rc.now, HTTPClient: c.ClientKeysHTTPClient},
+		Replay:  s.replay,
+		Now:     rc.now,
+	}
+
 	for _, h := range []router.Handler{
 		s.discovery,
 		&grants.Handler{
+			ClientAuth:          clientAuth,
 			Issuer:              s.issuer,
 			Storage:             s.storage,
 			Connectors:          s.connectors,
@@ -295,6 +325,7 @@ func (s *Server) mount(routes router.Mux, c Config, rc resolvedConfig) {
 			Sessions:      sessions,
 		},
 		&device.Handler{
+			ClientAuth:       clientAuth,
 			IssuerURL:        s.issuerURL,
 			Storage:          s.storage,
 			Templates:        s.templates,

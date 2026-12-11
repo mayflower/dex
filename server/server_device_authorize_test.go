@@ -275,6 +275,7 @@ func TestDeviceCodeClientAuthentication(t *testing.T) {
 		{"wrong secret in form", url.Values{"client_id": {"conf"}, "client_secret": {"wrong"}}, "", "", http.StatusUnauthorized, ""},
 		{"wrong secret in basic auth", url.Values{}, "conf", "wrong", http.StatusUnauthorized, ""},
 		{"basic auth wins over form", url.Values{"client_id": {"conf"}, "client_secret": {"s3cret"}}, "conf", "wrong", http.StatusUnauthorized, ""},
+		{"basic auth wins over form client_id", url.Values{"client_id": {"other"}}, "conf", "s3cret", http.StatusOK, "conf"},
 		// RFC 6749 §2.3.1, §3.2.1: a confidential client must authenticate.
 		{"confidential client without secret", url.Values{"client_id": {"conf"}}, "", "", http.StatusUnauthorized, ""},
 		{"confidential client registered without secret", url.Values{"client_id": {"no-secret"}}, "", "", http.StatusUnauthorized, ""},

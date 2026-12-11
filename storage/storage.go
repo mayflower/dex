@@ -224,6 +224,12 @@ type Client struct {
 	// client_credentials grant. Kept separate from core Client fields to avoid mixing
 	// application identity (ID, secret, redirect URIs) with user-like identity attributes.
 	ClientCredentialsClaims *ClientCredentialsClaims `json:"clientCredentialsClaims,omitempty"`
+
+	// Authentication is how the client authenticates (token endpoint
+	// authentication methods and, for private_key_jwt, its keys). Nil keeps
+	// the default: the secret methods for a client with a secret, none for a
+	// public client.
+	Authentication *ClientAuthentication `json:"authentication,omitempty"`
 }
 
 // Refresh token lifetimes, the values Client.RefreshTokenLifetime accepts.

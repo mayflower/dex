@@ -14,6 +14,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/dexidp/dex/server/clientauth"
 	"github.com/dexidp/dex/server/connectors"
 	"github.com/dexidp/dex/server/grants"
 	"github.com/dexidp/dex/server/oauth2"
@@ -43,6 +44,7 @@ type DeviceCodeResponse struct {
 type Handler struct {
 	IssuerURL        oauth2.IssuerURL
 	Storage          storage.Storage
+	ClientAuth       *clientauth.Authenticator
 	Templates        *templates.Templates
 	Now              func() time.Time
 	RequestsValidFor time.Duration
@@ -125,6 +127,20 @@ type deviceCodeRequest struct {
 	clientSecret string
 	scopes       []string
 	pkce         storage.PKCE
+
+	// credentials are the client credentials the request presented;
+	// clientID and clientSecret are what the device request stores of them.
+	credentials clientauth.Credentials
+}
+
+// clientAuthenticator returns the configured client authenticator. Without one
+// (a nil ClientAuth) only the secret methods work and private_key_jwt fails
+// closed.
+func (h *Handler) clientAuthenticator() *clientauth.Authenticator {
+	if h.ClientAuth != nil {
+		return h.ClientAuth
+	}
+	return &clientauth.Authenticator{Storage: h.Storage, Logger: h.Logger}
 }
 
 // parseDeviceCodeRequest parses and validates the /device/code form.
@@ -152,14 +168,15 @@ func (h *Handler) parseDeviceCodeRequest(r *http.Request) (deviceCodeRequest, *d
 		scopes = []string{"openid"}
 	}
 
-	clientID, clientSecret, oerr := grants.ClientCredentials(r, r.Form)
+	creds, oerr := clientauth.Parse(r, r.Form)
 	if oerr != nil {
 		return deviceCodeRequest{}, oauth2FlowError(oerr)
 	}
 
 	return deviceCodeRequest{
-		clientID:     clientID,
-		clientSecret: clientSecret,
+		clientID:     creds.ClientID,
+		clientSecret: creds.Secret,
+		credentials:  creds,
 		scopes:       scopes,
 		pkce: storage.PKCE{
 			CodeChallenge:       r.Form.Get("code_challenge"),
@@ -229,14 +246,20 @@ func (h *Handler) handleDeviceCode(w http.ResponseWriter, r *http.Request) {
 
 	req, ferr := h.parseDeviceCodeRequest(r)
 	if ferr != nil {
-		grants.Challenge(w, r, ferr.code, ferr.status)
+		clientauth.Challenge(w, r, ferr.code, ferr.status)
 		h.writeFlowError(r, w, ferr)
 		return
 	}
 
-	// Issue a code only to a client that can complete the flow.
-	if _, oerr := grants.AuthenticateClient(r.Context(), h.Storage, h.Logger, req.clientID, req.clientSecret); oerr != nil {
-		grants.Challenge(w, r, oerr.Type, oerr.Status)
+	// Issue a code only to a client that can complete the flow. A client
+	// assertion is consumed here; the device callback later re-checks the
+	// client without it (AuthenticateStored).
+	res, oerr := h.clientAuthenticator().Authenticate(r.Context(), req.credentials, clientauth.PublicAllowed)
+	if oerr == nil {
+		oerr = res.Finalize(r.Context())
+	}
+	if oerr != nil {
+		clientauth.Challenge(w, r, oerr.Type, oerr.Status)
 		h.writeFlowError(r, w, oauth2FlowError(oerr))
 		return
 	}
@@ -406,10 +429,11 @@ func (h *Handler) completeDeviceAuthorization(w http.ResponseWriter, r *http.Req
 		return "", &deviceFlowError{status: http.StatusBadRequest, message: "Invalid or expired auth code."}
 	}
 
-	client, oerr := grants.AuthenticateClient(ctx, h.Storage, h.Logger, deviceReq.ClientID, deviceReq.ClientSecret)
+	res, oerr := h.clientAuthenticator().AuthenticateStored(ctx, deviceReq.ClientID, deviceReq.ClientSecret, clientauth.PublicAllowed)
 	if oerr != nil {
 		return "", oauth2FlowError(oerr)
 	}
+	client := res.Client
 
 	// ExchangeAuthCode consumes the code (its atomic single-use gate) and returns
 	// what to issue; the tokens are minted here.

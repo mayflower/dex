@@ -114,6 +114,12 @@ func (_c *OAuth2ClientCreate) SetClientCredentialsClaims(v *storage.ClientCreden
 	return _c
 }
 
+// SetClientAuthentication sets the "client_authentication" field.
+func (_c *OAuth2ClientCreate) SetClientAuthentication(v *storage.ClientAuthentication) *OAuth2ClientCreate {
+	_c.mutation.SetClientAuthentication(v)
+	return _c
+}
+
 // SetID sets the "id" field.
 func (_c *OAuth2ClientCreate) SetID(v string) *OAuth2ClientCreate {
 	_c.mutation.SetID(v)
@@ -270,6 +276,10 @@ func (_c *OAuth2ClientCreate) createSpec() (*OAuth2Client, *sqlgraph.CreateSpec)
 	if value, ok := _c.mutation.ClientCredentialsClaims(); ok {
 		_spec.SetField(oauth2client.FieldClientCredentialsClaims, field.TypeJSON, value)
 		_node.ClientCredentialsClaims = value
+	}
+	if value, ok := _c.mutation.ClientAuthentication(); ok {
+		_spec.SetField(oauth2client.FieldClientAuthentication, field.TypeJSON, value)
+		_node.ClientAuthentication = value
 	}
 	return _node, _spec
 }

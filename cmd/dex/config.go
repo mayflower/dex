@@ -144,6 +144,15 @@ func (c Config) Validate() error {
 		if err := storage.ValidateRefreshTokenLifetime(client.RefreshTokenLifetime); err != nil {
 			return fmt.Errorf("staticClients: client %q: %w", client.ID, err)
 		}
+		// The secret of a secretEnv client is read later, in serve; validate
+		// the authentication policy as if it were set.
+		withSecret := client.Client
+		if withSecret.Secret == "" && client.SecretEnv != "" {
+			withSecret.Secret = "from-secretEnv"
+		}
+		if err := withSecret.ValidateAuthentication(); err != nil {
+			return fmt.Errorf("staticClients: client %q: %w", client.ID, err)
+		}
 		if client.IDJAGPolicy != nil && !c.OAuth2.TokenExchange.idJAGEnabled() {
 			return fmt.Errorf("staticClients: client %q has idJAGPolicies but %s is not listed in oauth2.tokenExchange.tokenTypes", client.ID, oauth2.TokenTypeIDJAG)
 		}

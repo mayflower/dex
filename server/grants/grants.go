@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/dexidp/dex/connector"
+	"github.com/dexidp/dex/server/clientauth"
 	"github.com/dexidp/dex/server/connectors"
 	"github.com/dexidp/dex/server/internal"
 	"github.com/dexidp/dex/server/oauth2"
@@ -23,11 +24,11 @@ import (
 // Request is the parsed token-endpoint request. Every field the grants read is
 // parsed once, here, so a grant never reaches into the raw form.
 type Request struct {
-	ClientID     string
-	ClientSecret string
-	Scopes       []string
-	Nonce        string
-	ConnectorID  string
+	ClientID    string
+	Credentials clientauth.Credentials
+	Scopes      []string
+	Nonce       string
+	ConnectorID string
 
 	// authorization_code
 	Code         string
@@ -55,10 +56,15 @@ type Request struct {
 	// the connector, so it is fetched and decoded once and reused in Authorize.
 	refresh   *storage.RefreshToken
 	refreshID *internal.RefreshToken
+
+	// ClientAuth is the outcome of the shared client-authentication phase. It is
+	// the zero Result for a grant that does not authenticate the client.
+	ClientAuth clientauth.Result
 }
 
 // parseRequest reads the whole token request form once. Client credentials come
-// from the Authorization header when present, otherwise from the form.
+// from the Authorization header when it uses the Basic scheme, otherwise from
+// the form (see clientauth.Parse).
 func parseRequest(r *http.Request) (*Request, *oauth2.Error) {
 	if err := r.ParseForm(); err != nil {
 		return nil, &oauth2.Error{Type: oauth2.InvalidRequest, Status: http.StatusBadRequest}
@@ -83,9 +89,10 @@ func parseRequest(r *http.Request) (*Request, *oauth2.Error) {
 	}
 
 	var oerr *oauth2.Error
-	if req.ClientID, req.ClientSecret, oerr = ClientCredentials(r, r.PostForm); oerr != nil {
+	if req.Credentials, oerr = clientauth.Parse(r, r.PostForm); oerr != nil {
 		return nil, oerr
 	}
+	req.ClientID = req.Credentials.ClientID
 
 	return req, nil
 }
@@ -105,7 +112,11 @@ type Grant interface {
 	// GrantType is the grant_type value this grant serves.
 	GrantType() string
 	// RequiresClientAuth reports whether the endpoint must authenticate the
-	// client before the request is processed.
+	// client before the request is processed. The shared phase then
+	// authenticates a confidential client and identifies a registered public
+	// client that presents only its client_id (clientauth.PublicAllowed); a
+	// grant that needs proof of a confidential client checks
+	// Request.ClientAuth.Authenticated.
 	RequiresClientAuth() bool
 	// ScopePolicy reports how the endpoint validates the requested scopes for
 	// this grant.
@@ -149,6 +160,7 @@ type Handler struct {
 	Issuer              *tokens.Issuer
 	Storage             storage.Storage
 	Connectors          *connectors.Cache
+	ClientAuth          *clientauth.Authenticator
 	Now                 func() time.Time
 	Logger              *slog.Logger
 	PasswordConnector   string
@@ -232,7 +244,7 @@ func (h *Handler) dispatch(w http.ResponseWriter, r *http.Request, grantType str
 	ctx := r.Context()
 	req, oerr := parseRequest(r)
 	if oerr != nil {
-		Challenge(w, r, oerr.Type, oerr.Status)
+		clientauth.Challenge(w, r, oerr.Type, oerr.Status)
 		h.writeError(ctx, w, oerr)
 		return true
 	}
@@ -248,6 +260,16 @@ func (h *Handler) dispatch(w http.ResponseWriter, r *http.Request, grantType str
 
 	// 2. Validate the requested scopes.
 	if oerr := h.validateScopes(ctx, client, req, grant.ScopePolicy()); oerr != nil {
+		h.writeError(ctx, w, oerr)
+		return true
+	}
+
+	// The client and its request are authorized as far as the shared phases
+	// decide: complete the client authentication (consume a client
+	// assertion's replay state) before the grant changes any state, so a
+	// replayed assertion, or unavailable replay protection, never redeems a
+	// code or rotates a refresh token.
+	if oerr := req.ClientAuth.Finalize(ctx); oerr != nil {
 		h.writeError(ctx, w, oerr)
 		return true
 	}
@@ -354,13 +376,24 @@ func (h *Handler) resolveConnector(ctx context.Context, connID string, client st
 // it writes the error response, with a Basic challenge when r used the
 // Authorization header, and returns ok=false.
 func (h *Handler) authenticateClient(ctx context.Context, w http.ResponseWriter, r *http.Request, req *Request) (storage.Client, bool) {
-	client, oerr := AuthenticateClient(ctx, h.Storage, h.Logger, req.ClientID, req.ClientSecret)
+	res, oerr := h.clientAuthenticator().Authenticate(ctx, req.Credentials, clientauth.PublicAllowed)
 	if oerr != nil {
-		Challenge(w, r, oerr.Type, oerr.Status)
+		clientauth.Challenge(w, r, oerr.Type, oerr.Status)
 		h.writeError(ctx, w, oerr)
 		return storage.Client{}, false
 	}
-	return client, true
+	req.ClientAuth = res
+	return res.Client, true
+}
+
+// clientAuthenticator returns the configured client authenticator. Without one
+// (a nil ClientAuth) only the secret methods work and private_key_jwt fails
+// closed.
+func (h *Handler) clientAuthenticator() *clientauth.Authenticator {
+	if h.ClientAuth != nil {
+		return h.ClientAuth
+	}
+	return &clientauth.Authenticator{Storage: h.Storage, Logger: h.Logger}
 }
 
 // writeError writes err as an OAuth2 error response. An *oauth2.Error carries its

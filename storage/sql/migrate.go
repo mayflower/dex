@@ -522,4 +522,9 @@ var migrations = []migration{
 			`create index replay_entry_expiry_idx on replay_entry (expiry);`,
 		},
 	},
+	{
+		stmts: []string{
+			`alter table client add column client_authentication bytea;`,
+		},
+	},
 }
