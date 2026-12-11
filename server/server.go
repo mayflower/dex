@@ -451,6 +451,9 @@ func (s *Server) mount(routes router.Mux, c Config, rc resolvedConfig) {
 			Now:              rc.now,
 			RequestsValidFor: rc.deviceRequestsValidFor,
 			Logger:           s.logger,
+			// The approval request goes through the authorization endpoint
+			// and its PKCE checks.
+			CodeChallengeMethods: c.PKCE.CodeChallengeMethodsSupported,
 		},
 		&home.Handler{
 			IssuerURL: s.issuerURL,

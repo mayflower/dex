@@ -494,3 +494,46 @@ func TestDeviceDenialNeedsOwnRequest(t *testing.T) {
 	require.Equal(t, http.StatusBadRequest, status, body)
 	require.Equal(t, "access_denied", body["error"])
 }
+
+// TestDevicePKCEConfigs: the authorization request Dex starts for a device
+// code uses a PKCE method the authorization endpoint accepts, so the device
+// flow works under every PKCE configuration, including enforcement.
+func TestDevicePKCEConfigs(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		methods []string
+		enforce bool
+		want    string
+	}{
+		{name: "default", want: dexoauth2.PKCEMethodS256},
+		{name: "S256 only, enforced", methods: []string{dexoauth2.PKCEMethodS256}, enforce: true, want: dexoauth2.PKCEMethodS256},
+		{name: "plain only", methods: []string{dexoauth2.PKCEMethodPlain}, want: dexoauth2.PKCEMethodPlain},
+		{name: "plain only, enforced", methods: []string{dexoauth2.PKCEMethodPlain}, enforce: true, want: dexoauth2.PKCEMethodPlain},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			httpServer, s := newTestServer(t, func(c *Config) {
+				c.Now = time.Now
+				c.PKCE.CodeChallengeMethodsSupported = tc.methods
+				c.PKCE.Enforce = tc.enforce
+			})
+			defer httpServer.Close()
+			ctx := t.Context()
+			issuer, hc := s.issuerURL.String(), httpServer.Client()
+			require.NoError(t, s.storage.CreateClient(ctx, storage.Client{ID: "pub", Public: true, RedirectURIs: []string{dexoauth2.DeviceCallbackURI}}))
+
+			code := startDevice(t, hc, issuer, url.Values{"client_id": {"pub"}, "scope": {"openid"}})
+			noFollow := &http.Client{Transport: hc.Transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+			resp, err := noFollow.PostForm(issuer+"/device/auth/verify_code", url.Values{"user_code": {code.UserCode}})
+			require.NoError(t, err)
+			resp.Body.Close()
+			loc, err := resp.Location()
+			require.NoError(t, err)
+			require.Equal(t, tc.want, loc.Query().Get("code_challenge_method"))
+
+			deviceSuccess(t, approveDeviceFully(t, hc.Transport, issuer, code.UserCode, "mock"))
+			status, body := pollDevice(t, hc, issuer, code.DeviceCode, url.Values{"client_id": {"pub"}})
+			require.Equal(t, http.StatusOK, status, body)
+			require.NotEmpty(t, body["id_token"])
+		})
+	}
+}
