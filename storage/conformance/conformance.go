@@ -338,6 +338,7 @@ func testClientCRUD(t *testing.T, s storage.Storage) {
 				Targets: []storage.IDJAGTarget{{
 					Audience: "https://chat.example/", ClientID: "chat-agent", AudienceTenant: "acme",
 					Resources: []string{"https://chat.example/api"}, Scopes: []string{"chat.read"}, Claims: []string{"groups"},
+					DPoP: true,
 				}},
 			},
 		},
@@ -1941,7 +1942,7 @@ func testResourceCRUD(t *testing.T, s storage.Storage) {
 				ClientID: "agent", GrantTypes: []string{storage.JWTBearerGrantType}, Scopes: []string{"orders.read", "orders.write"},
 				IDJAG: []storage.IDJAGSource{
 					{Issuer: "https://idp.example.com", Scopes: []string{"orders.read"}},
-					{Issuer: "https://tenants.example.com", Tenant: "acme", Scopes: []string{"orders.read", "orders.write"}},
+					{Issuer: "https://tenants.example.com", Tenant: "acme", Scopes: []string{"orders.read", "orders.write"}, BindingAuthenticatesClient: true},
 				},
 			},
 		},

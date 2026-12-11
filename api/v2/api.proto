@@ -66,6 +66,8 @@ message IDJAGTarget {
   repeated string scopes = 5;
   // Additional identity claims: name, preferred_username, groups.
   repeated string claims = 6;
+  // The target accepts DPoP-bound ID-JAGs (JWT-DPoP grant).
+  bool dpop = 7;
 }
 
 // IntrospectionPolicy is a client's permission at the introspection endpoint.
@@ -661,6 +663,9 @@ message IDJAGSource {
   string tenant = 2;
   // The resource scopes its ID-JAGs may yield.
   repeated string scopes = 3;
+  // DPoP-bound ID-JAGs of this source may be redeemed without separate
+  // client authentication (JWT-DPoP grant).
+  bool binding_authenticates_client = 4;
 }
 
 // TokenExchangeSource is one kind of subject token a client may exchange

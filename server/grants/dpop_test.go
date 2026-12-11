@@ -14,13 +14,13 @@ import (
 )
 
 // TestGrantDPoPModes: DPoP applies to every access token request
-// (RFC 9449 §5). The grants that mint what they issue bind it to a proof;
-// device_code releases tokens minted before the poll and refuses a proof,
-// as does an ID-JAG token exchange.
+// (RFC 9449 §5). The grants that mint what they issue bind it to a proof,
+// an ID-JAG token exchange included; the JWT-DPoP grant requires one;
+// device_code releases tokens minted before the poll and refuses a proof.
 func TestGrantDPoPModes(t *testing.T) {
 	h := &Handler{DPoP: &dpop.Verifier{}}
 	for _, g := range []Grant{
-		&authorizationCode{}, &refresh{}, &clientCredentials{}, &password{}, &tokenExchange{},
+		&authorizationCode{}, &refresh{}, &clientCredentials{}, &password{}, &tokenExchange{}, &jwtBearer{},
 	} {
 		_, ok := g.(DPoPGrant)
 		require.True(t, ok, g.GrantType())
@@ -28,8 +28,11 @@ func TestGrantDPoPModes(t *testing.T) {
 	}
 	require.Equal(t, DPoPRefused, h.dpopMode(&deviceCode{}, &Request{}))
 	idJAG := &tokenExchange{idJAG: &idJAG{}}
-	require.Equal(t, DPoPRefused, h.dpopMode(idJAG, &Request{RequestedTokenType: oauth2.TokenTypeIDJAG}))
-	require.Equal(t, DPoPOptional, h.dpopMode(idJAG, &Request{RequestedTokenType: oauth2.TokenTypeAccess}))
+	require.Equal(t, DPoPOptional, h.dpopMode(idJAG, &Request{RequestedTokenType: oauth2.TokenTypeIDJAG}))
+	require.Equal(t, DPoPRequired, h.dpopMode(&jwtBearer{bound: true}, &Request{}))
+	oerr := h.verifyDPoP(t.Context(), &jwtBearer{bound: true}, &Request{})
+	require.NotNil(t, oerr, "the JWT-DPoP grant requires a proof")
+	require.Equal(t, dpop.ErrInvalidProof, oerr.Type)
 
 	// Without DPoP every grant ignores the header.
 	require.Equal(t, DPoPIgnored, (&Handler{}).dpopMode(&authorizationCode{}, &Request{}))

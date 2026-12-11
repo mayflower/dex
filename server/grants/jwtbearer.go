@@ -12,7 +12,9 @@ import (
 	"time"
 
 	"github.com/dexidp/dex/server/assertion"
+	"github.com/dexidp/dex/server/clientauth"
 	"github.com/dexidp/dex/server/connectors"
+	"github.com/dexidp/dex/server/dpop"
 	"github.com/dexidp/dex/server/oauth2"
 	"github.com/dexidp/dex/server/replay"
 	"github.com/dexidp/dex/server/resources"
@@ -29,23 +31,46 @@ import (
 // signatures Dex verifies for the id_jag profile and how subjects map to
 // principals; the resource grant's idJAG sources say which client may
 // redeem which issuer's ID-JAGs for which resource and scopes.
+//
+// The same type serves the JWT-DPoP grant (bound): it redeems only ID-JAGs
+// bound to a DPoP key (draft-06 §9.11.1, draft-parecki-oauth-jwt-dpop-grant-02)
+// with a proof of that key. The JWT bearer grant refuses bound ID-JAGs, with
+// or without a DPoP header, so a bound ID-JAG is never redeemed as a bearer
+// grant.
 type jwtBearer struct {
 	store   *assertion.Store
 	replay  *replay.Guard
 	storage storage.Storage
 	issuer  *tokens.Issuer
 	logger  *slog.Logger
+	bound   bool
 }
 
-func (g *jwtBearer) GrantType() string { return storage.JWTBearerGrantType }
+func (g *jwtBearer) GrantType() string {
+	if g.bound {
+		return oauth2.GrantTypeJWTDPoP
+	}
+	return storage.JWTBearerGrantType
+}
 
-// DPoPMode: the access token is bound to a proof that accompanies the
-// ID-JAG (draft-06 §9.11.1.2.3).
-func (g *jwtBearer) DPoPMode(*Request) DPoPMode { return DPoPOptional }
+// DPoPMode: the JWT-DPoP grant requires a proof; the JWT bearer grant binds
+// the access token to a proof that accompanies an unbound ID-JAG
+// (draft-06 §9.11.1.2.3).
+func (g *jwtBearer) DPoPMode(*Request) DPoPMode {
+	if g.bound {
+		return DPoPRequired
+	}
+	return DPoPOptional
+}
 
-// DPoPBinding: the ID-JAG is not bound to a key.
-func (g *jwtBearer) DPoPBinding(context.Context, *Request, storage.Client) (string, *oauth2.Error) {
-	return "", nil
+// DPoPBinding is the key the verified ID-JAG is bound to. A proof of another
+// key is invalid_grant (JWT-DPoP draft-02 §5 step 4).
+func (g *jwtBearer) DPoPBinding(_ context.Context, req *Request, _ storage.Client) (string, *oauth2.Error) {
+	if req.assertion == nil {
+		return "", nil
+	}
+	jkt, _, _ := confirmationJKT(req.assertion.Claims)
+	return jkt, nil
 }
 
 // RequiresClientAuth: the client is authenticated before the ID-JAG is
@@ -63,7 +88,10 @@ func (g *jwtBearer) ResourceMode(*Request) ResourceMode { return ResourceSelecte
 
 // SelectProfile routes by the assertion's unverified JOSE typ. Only ID-JAGs
 // are accepted; they require an authenticated client. The type is checked
-// again, with the signature, when the assertion is verified.
+// again, with the signature, when the assertion is verified. A JWT-DPoP
+// request without client credentials identifies its client from the bound
+// ID-JAG instead (draft-06 §4.4); whether that suffices is the resource's
+// ID-JAG source policy.
 func (g *jwtBearer) SelectProfile(req *Request) (ProfileAuth, *oauth2.Error) {
 	if req.Assertion == "" {
 		return 0, &oauth2.Error{Type: oauth2.InvalidRequest, Description: "Missing assertion.", Status: http.StatusBadRequest}
@@ -71,7 +99,54 @@ func (g *jwtBearer) SelectProfile(req *Request) (ProfileAuth, *oauth2.Error) {
 	if assertionType(req.Assertion) != strings.ToLower(assertion.IDJAGSpec.Type) {
 		return 0, &oauth2.Error{Type: oauth2.InvalidGrant, Description: "The assertion is not of a supported profile.", Status: http.StatusBadRequest}
 	}
+	c := req.Credentials
+	if g.bound && c.Secret == "" && c.Assertion == "" && (c.Method == "" || c.Method == clientauth.MethodNone) {
+		return ProfileBoundAssertion, nil
+	}
 	return ProfileClientAuth, nil
+}
+
+// AssertionClient identifies the client of a JWT-DPoP request without client
+// credentials: the client_id of a verified, DPoP-bound ID-JAG. An unbound
+// ID-JAG proves nothing about its presenter, so it is invalid_client, even
+// with a proof (draft-06 §4.4). The proof of the bound key is checked here
+// and again by the endpoint before anything is consumed.
+func (g *jwtBearer) AssertionClient(ctx context.Context, req *Request) (clientauth.Result, *oauth2.Error) {
+	v, oerr := g.verifyAssertion(ctx, req)
+	if oerr != nil {
+		return clientauth.Result{}, oerr
+	}
+	jkt, present, _ := confirmationJKT(v.Claims)
+	if !present {
+		g.logger.InfoContext(ctx, "ID-JAG rejected", "reason", "unbound_without_client_authentication")
+		return clientauth.Result{}, &oauth2.Error{Type: oauth2.InvalidClient, Description: "Client authentication is required for an ID-JAG that is not sender-constrained.", Status: http.StatusUnauthorized}
+	}
+	// Possession of the bound key first: without it the ID-JAG identifies
+	// no one, and nothing is evaluated on the named client's behalf.
+	if oerr := checkBinding(jkt, req); oerr != nil {
+		g.logger.InfoContext(ctx, "ID-JAG rejected", "reason", "dpop_key_mismatch")
+		return clientauth.Result{}, oerr
+	}
+	id, _ := v.Claims["client_id"].(string)
+	if id == "" || req.Credentials.ClientID != "" && req.Credentials.ClientID != id {
+		return clientauth.Result{}, idJAGRejected("The ID-JAG was not issued for this client.")
+	}
+	client, err := g.storage.GetClient(ctx, id)
+	switch {
+	case errors.Is(err, storage.ErrNotFound):
+		g.logger.InfoContext(ctx, "ID-JAG rejected", "reason", "unknown_client", "client_id", id)
+		return clientauth.Result{}, &oauth2.Error{Type: oauth2.InvalidClient, Description: "Client authentication failed.", Status: http.StatusUnauthorized}
+	case err != nil:
+		g.logger.ErrorContext(ctx, "failed to get client", "err", err)
+		return clientauth.Result{}, &oauth2.Error{Type: oauth2.ServerError, Status: http.StatusInternalServerError}
+	case client.Authentication != nil && len(client.Authentication.Methods) > 0:
+		// The client's explicit policy names the only ways it may present
+		// itself; a key binding is not among them.
+		g.logger.InfoContext(ctx, "ID-JAG rejected", "reason", "client_authentication_policy", "client_id", id)
+		return clientauth.Result{}, &oauth2.Error{Type: oauth2.InvalidClient, Description: "Client authentication failed.", Status: http.StatusUnauthorized}
+	}
+	req.assertion = v
+	return clientauth.Result{Client: client, Method: clientauth.MethodBoundAssertion}, nil
 }
 
 // assertionType is the lower-cased JOSE typ of a compact JWS, without an
@@ -104,16 +179,24 @@ func assertionType(raw string) string {
 // connector's grantTypes apply. Verification consumes nothing; Authorize
 // consumes the replay state last.
 func (g *jwtBearer) ConnectorID(ctx context.Context, req *Request, client storage.Client) (string, *oauth2.Error) {
-	// The draft requires an authenticated client (§4.4); an identified
-	// public client has proved nothing. Refused before the ID-JAG is
-	// verified, so no key is fetched on its behalf.
-	if !req.ClientAuth.Authenticated {
-		g.logger.InfoContext(ctx, "ID-JAG rejected", "client_id", client.ID, "reason", "public_client")
-		return "", &oauth2.Error{Type: oauth2.InvalidClient, Description: "Client authentication is required.", Status: http.StatusUnauthorized}
-	}
-	v, oerr := g.verifyAssertion(ctx, req)
-	if oerr != nil {
-		return "", oerr
+	v := req.assertion
+	if v == nil {
+		// The draft requires an authenticated client (§4.4) unless a bound
+		// ID-JAG identified it (AssertionClient); an identified public
+		// client has proved nothing. Refused before the ID-JAG is verified,
+		// so no key is fetched on its behalf.
+		if !req.ClientAuth.Authenticated {
+			g.logger.InfoContext(ctx, "ID-JAG rejected", "client_id", client.ID, "reason", "public_client")
+			return "", &oauth2.Error{Type: oauth2.InvalidClient, Description: "Client authentication is required.", Status: http.StatusUnauthorized}
+		}
+		var oerr *oauth2.Error
+		if v, oerr = g.verifyAssertion(ctx, req); oerr != nil {
+			return "", oerr
+		}
+		if _, present, _ := confirmationJKT(v.Claims); g.bound && !present {
+			g.logger.InfoContext(ctx, "ID-JAG rejected", "client_id", client.ID, "reason", "unbound_assertion")
+			return "", idJAGRejected("The ID-JAG is not bound to a DPoP key; redeem it with the JWT bearer grant.")
+		}
 	}
 	if id, _ := v.Claims["client_id"].(string); id != client.ID {
 		g.logger.InfoContext(ctx, "ID-JAG rejected", "client_id", client.ID, "reason", "client_mismatch")
@@ -140,12 +223,16 @@ func idJAGDenied(desc string) *oauth2.Error {
 
 // verifyAssertion checks the ID-JAG against assertion trust and the
 // profile's own rules (draft-06 §4.4.1): Dex as the single audience, the
-// expected recipient tenant, no confirmation method and no delegation (act).
-// The caller checks the client_id claim against the client. It consumes
-// nothing.
+// expected recipient tenant, a DPoP key as the only confirmation method and
+// only for the JWT-DPoP grant, and no delegation (act). The caller checks
+// the client_id claim against the client. It consumes nothing.
 func (g *jwtBearer) verifyAssertion(ctx context.Context, req *Request) (*assertion.Verified, *oauth2.Error) {
 	log := func(reason string) {
 		g.logger.InfoContext(ctx, "ID-JAG rejected", "client_id", req.Credentials.ClientID, "reason", reason)
+	}
+	if unverifiedProof(req) {
+		log("dpop_disabled")
+		return nil, dpopDisabled()
 	}
 	v, err := g.store.Verify(ctx, assertion.ProfileIDJAG, req.Assertion, []string{g.issuer.URL()})
 	if err != nil {
@@ -191,11 +278,17 @@ func (g *jwtBearer) verifyAssertion(ctx context.Context, req *Request) (*asserti
 			return nil, idJAGRejected("The ID-JAG's auth_time is invalid.")
 		}
 	}
-	if _, present := v.Claims["cnf"]; present {
-		// A sender-constrained ID-JAG (draft-06 §9.11) is never redeemed as
-		// a bearer grant.
+	switch _, present, valid := confirmationJKT(v.Claims); {
+	case present && !valid:
+		// Another or an additional confirmation method (draft-06 §9.11):
+		// refused, never ignored.
 		log("unsupported_cnf")
 		return nil, idJAGRejected("The ID-JAG's confirmation method is not supported.")
+	case present && !g.bound:
+		// JWT-DPoP draft-02 §5.2: never as a bearer grant, with or without
+		// a DPoP header.
+		log("bound_assertion_as_bearer")
+		return nil, idJAGRejected("A DPoP-bound ID-JAG must be redeemed with the " + oauth2.GrantTypeJWTDPoP + " grant type.")
 	}
 	if _, present := v.Claims["act"]; present {
 		// Delegation through an ID-JAG is not implemented; such a grant is
@@ -204,6 +297,25 @@ func (g *jwtBearer) verifyAssertion(ctx context.Context, req *Request) (*asserti
 		return nil, idJAGRejected("The ID-JAG carries act, which is not supported.")
 	}
 	return v, nil
+}
+
+// confirmationJKT reads the cnf claim: present reports whether there is
+// one, valid whether it is exactly one DPoP key thumbprint (jkt) and nothing
+// else (JWT-DPoP draft-02 §3).
+func confirmationJKT(claims map[string]any) (jkt string, present, valid bool) {
+	raw, present := claims["cnf"]
+	if !present {
+		return "", false, false
+	}
+	cnf, ok := raw.(map[string]any)
+	if !ok || len(cnf) != 1 {
+		return "", true, false
+	}
+	jkt, ok = cnf["jkt"].(string)
+	if !ok || !dpop.ValidJKT(jkt) {
+		return "", true, false
+	}
+	return jkt, true, true
 }
 
 // idJAGResources reads the resource claim: absent, a string, or a non-empty
@@ -243,6 +355,8 @@ func idJAGResources(claims map[string]any) ([]string, bool) {
 //   - Entitlement: the client's resource grant must allow the JWT bearer
 //     grant and list an idJAG source for the verified issuer and tenant
 //     (access_denied otherwise).
+//   - Client authentication: a JWT-DPoP request without it is served only
+//     where the source accepts the key binding in its place.
 //   - Scope: the ID-JAG's scope is the ceiling (requesting beyond it is
 //     invalid_scope); the source's scopes are the local limit. Without a
 //     scope parameter the ID-JAG's scopes are narrowed to that limit.
@@ -322,6 +436,12 @@ func (g *jwtBearer) Authorize(ctx context.Context, req *Request, client storage.
 		return nil, resources.InvalidTarget("The ID-JAG grants several resources; select one with the resource parameter.")
 	}
 	e := entitled[0]
+	// Without client authentication only a source that accepts the key
+	// binding in its place (draft-06 §4.4).
+	if !req.ClientAuth.Authenticated && !e.source.BindingAuthenticatesClient {
+		g.logger.InfoContext(ctx, "ID-JAG denied: client authentication required", attrs...)
+		return nil, &oauth2.Error{Type: oauth2.InvalidClient, Description: "Client authentication is required for this issuer's ID-JAGs at this resource.", Status: http.StatusUnauthorized}
+	}
 
 	// An ID-JAG without a scope claim sets no scope ceiling.
 	rawScope, bounded := v.Claims["scope"]

@@ -14,6 +14,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/dexidp/dex/server/connectors"
+	"github.com/dexidp/dex/server/dpop"
 	"github.com/dexidp/dex/server/internal"
 	"github.com/dexidp/dex/server/oauth2"
 	"github.com/dexidp/dex/server/session"
@@ -81,6 +82,7 @@ const (
 	idJAGNoScopeAllowed     = "no_scope_allowed"
 	idJAGResourceNotAllowed = "resource_not_allowed"
 	idJAGResourceRequired   = "resource_required"
+	idJAGDPoPUnsupported    = "dpop_unsupported_by_target"
 )
 
 // idJAG issues ID-JAGs for token-exchange requests with requested_token_type
@@ -149,6 +151,11 @@ func (g *idJAG) Authorize(ctx context.Context, req *Request, client storage.Clie
 	if !req.ClientAuth.Authenticated {
 		return nil, reject("public_client", &oauth2.Error{Type: oauth2.InvalidClient, Description: "Client authentication is required.", Status: http.StatusUnauthorized})
 	}
+	if unverifiedProof(req) {
+		// DPoP is disabled: a binding the client asked for is refused, never
+		// dropped.
+		return nil, reject("dpop_disabled", dpopDisabled())
+	}
 	if len(req.Audience) != 1 || req.Audience[0] == "" {
 		return nil, reject("invalid_audience", &oauth2.Error{Type: oauth2.InvalidRequest, Description: "Exactly one audience is required.", Status: http.StatusBadRequest})
 	}
@@ -189,10 +196,16 @@ func (g *idJAG) Authorize(ctx context.Context, req *Request, client storage.Clie
 	}
 	logAttrs = append(logAttrs, "sub", subject.sub)
 
-	// A subject token bound to a DPoP key (RFC 9449) is never exchanged for
-	// an ID-JAG that would not be.
+	// A subject token bound to a DPoP key is usable only with a proof of
+	// that key; the ID-JAG is then bound to the same key, never issued as a
+	// bearer grant.
 	if subject.dpopJKT != "" {
-		return nil, reject("dpop_bound_subject_token", &oauth2.Error{Type: oauth2.InvalidRequest, Description: "A DPoP-bound subject_token cannot be exchanged for an ID-JAG.", Status: http.StatusBadRequest})
+		switch {
+		case req.DPoP == nil:
+			return nil, reject("dpop_bound_subject_token", &oauth2.Error{Type: dpop.ErrInvalidProof, Description: "The subject token is bound to a DPoP key; a proof of that key is required.", Status: http.StatusBadRequest})
+		case req.DPoP.JKT != subject.dpopJKT:
+			return nil, reject("dpop_key_mismatch", &oauth2.Error{Type: oauth2.InvalidRequest, Description: "Invalid subject_token.", Status: http.StatusBadRequest})
+		}
 	}
 
 	claims := tokens.IDJAGClaims{
@@ -214,6 +227,11 @@ func (g *idJAG) Authorize(ctx context.Context, req *Request, client storage.Clie
 			return nil, deny(reason, oerr)
 		}
 		scopes = target.scopes
+		if req.DPoP != nil && !target.DPoP {
+			// Binding to a target that does not enforce it would invite a
+			// downgrade to the JWT bearer grant (JWT-DPoP draft-02 §7.1).
+			return nil, deny(idJAGDPoPUnsupported, &oauth2.Error{Type: oauth2.InvalidRequest, Description: "The audience does not accept DPoP-bound ID-JAGs.", Status: http.StatusBadRequest})
+		}
 		if target.ClientID != "" {
 			claims.ClientID = target.ClientID
 		}
@@ -236,6 +254,10 @@ func (g *idJAG) Authorize(ctx context.Context, req *Request, client storage.Clie
 			}
 		}
 	} else {
+		if req.DPoP != nil {
+			// Legacy policies cannot declare a target's support.
+			return nil, deny(idJAGDPoPUnsupported, &oauth2.Error{Type: oauth2.InvalidRequest, Description: "The audience does not accept DPoP-bound ID-JAGs.", Status: http.StatusBadRequest})
+		}
 		if !hasLegacy {
 			if !g.knownAudience(audience, nil) {
 				return nil, deny(idJAGUnknownAudience, &oauth2.Error{Type: oauth2.InvalidTarget, Status: http.StatusBadRequest})
@@ -261,6 +283,7 @@ func (g *idJAG) Authorize(ctx context.Context, req *Request, client storage.Clie
 		}
 	}
 	claims.Scope = strings.Join(scopes, " ")
+	claims.Confirmation = tokens.ConfirmationFor(proofJKT(req))
 
 	token, claims, err := g.issuer.SignIDJAG(ctx, claims, g.config.ValidFor)
 	if err != nil {

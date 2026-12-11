@@ -41,19 +41,16 @@ func (g *tokenExchange) isIDJAG(req *Request) bool {
 	return g.idJAG != nil && req.RequestedTokenType == oauth2.TokenTypeIDJAG
 }
 
-// DPoPMode: an exchange for a Dex access or ID token binds it to a proof
-// when one is sent (RFC 9449 §5). An ID-JAG cannot be bound here: such a
-// request with a proof is refused rather than answered with an unbound
-// ID-JAG.
-func (g *tokenExchange) DPoPMode(req *Request) DPoPMode {
-	if g.idJAG != nil && req.RequestedTokenType == oauth2.TokenTypeIDJAG {
-		return DPoPRefused
-	}
+// DPoPMode: a request with a proof gets its token bound to the proof's key:
+// an ID-JAG (draft-06 §9.11.1.1), a resource access token, or a Dex
+// access or ID token (RFC 9449 §5).
+func (g *tokenExchange) DPoPMode(*Request) DPoPMode {
 	return DPoPOptional
 }
 
-// DPoPBinding: the subject token is verified by the connector, not a
-// credential Dex bound.
+// DPoPBinding: the binding of a Dex subject token is checked with the
+// subject (idJAG.subject, accessTokenAuthority); a connector-verified token
+// is no credential Dex bound.
 func (g *tokenExchange) DPoPBinding(context.Context, *Request, storage.Client) (string, *oauth2.Error) {
 	return "", nil
 }

@@ -792,8 +792,10 @@ func applyConfigOverrides(options serveOptions, config *Config) {
 			"refresh_token",
 			"urn:ietf:params:oauth:grant-type:device_code",
 			"urn:ietf:params:oauth:grant-type:token-exchange",
-			// Served only with assertion trust for id_jag.
+			// Served only with assertion trust for id_jag (and, for
+			// jwt-dpop, DPoP enabled).
 			"urn:ietf:params:oauth:grant-type:jwt-bearer",
+			"urn:ietf:params:oauth:grant-type:jwt-dpop",
 		}
 		if featureflags.ClientCredentialGrantEnabledByDefault.Enabled() {
 			config.OAuth2.GrantTypes = append(config.OAuth2.GrantTypes, "client_credentials")

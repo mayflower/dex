@@ -330,18 +330,18 @@ func TestIDJAGClientBindingAndSubjects(t *testing.T) {
 			raw := e.refreshToken("agent", func(rt *storage.RefreshToken) { rt.Resource = "https://orders.example.com/api" })
 			return idJAGForm("agent", "agent-secret", raw, oauth2.TokenTypeRefresh, chatAS, []string{chatAPI}, "chat.read")
 		}, 400, "invalid_request"},
-		{"DPoP-bound refresh token", func() url.Values {
+		{"DPoP-bound refresh token without a proof", func() url.Values {
 			raw := e.refreshToken("agent", func(rt *storage.RefreshToken) { rt.DPoPJKT = "0ZcOCORZNYy-DWpqq30jZyJGHTN0d2HglBV3uiguA4I" })
 			return idJAGForm("agent", "agent-secret", raw, oauth2.TokenTypeRefresh, chatAS, []string{chatAPI}, "chat.read")
-		}, 400, "invalid_request"},
-		{"DPoP-bound ID token", func() url.Values {
+		}, 400, "invalid_dpop_proof"},
+		{"DPoP-bound ID token without a proof", func() url.Values {
 			tok, _, err := e.server.issuer.SignIDToken(ctx, tokens.Authorization{
 				Client: storage.Client{ID: "agent"}, Claims: storage.Claims{UserID: mockUserID, Email: "kilgore@kilgore.trout", EmailVerified: true},
 				Scopes: []string{"openid", "email"}, ConnectorID: "mock", DPoPJKT: "0ZcOCORZNYy-DWpqq30jZyJGHTN0d2HglBV3uiguA4I",
 			}, "", "")
 			require.NoError(t, err)
 			return idJAGForm("agent", "agent-secret", tok, oauth2.TokenTypeID, chatAS, []string{chatAPI}, "chat.read")
-		}, 400, "invalid_request"},
+		}, 400, "invalid_dpop_proof"},
 		{"unknown refresh token", func() url.Values {
 			raw, _ := internal.Marshal(&internal.RefreshToken{RefreshId: "missing", Token: "x"})
 			return idJAGForm("agent", "agent-secret", raw, oauth2.TokenTypeRefresh, chatAS, []string{chatAPI}, "chat.read")

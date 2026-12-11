@@ -223,6 +223,9 @@ web:
 #         idJAG:
 #           - issuer: https://idp.example.com
 #             scopes: [orders.read]
+#             # DPoP-bound ID-JAGs (JWT-DPoP grant) need no client credentials:
+#             # the proof of the bound key stands in for them.
+#             # bindingAuthenticatesClient: true
 #           # One source per tenant of a tenant-scoped issuer (see the
 #           # tenants.example.com entry in assertionTrust below).
 #           - issuer: https://tenants.example.com
@@ -375,6 +378,9 @@ web:
 #             # Identity claims beyond sub and a verified email (name,
 #             # preferred_username, groups).
 #             claims: [name, groups]
+#             # The target redeems DPoP-bound ID-JAGs (JWT-DPoP grant): a
+#             # request with a DPoP proof gets one bound to its key.
+#             # dpop: true
 
 # Connectors are used to authenticate users against upstream identity providers.
 #

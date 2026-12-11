@@ -173,7 +173,19 @@ const (
 	// ProfileClientAuth identifies the client as for every grant: through
 	// the shared client authentication, as RequiresClientAuth says.
 	ProfileClientAuth ProfileAuth = iota
+	// ProfileBoundAssertion identifies the client from a verified DPoP-bound
+	// assertion instead of client credentials (the JWT-DPoP grant without
+	// client authentication). The client is not authenticated; the grant
+	// decides whether its policy accepts that.
+	ProfileBoundAssertion
 )
+
+// BoundAssertionGrant identifies the client of a request under
+// ProfileBoundAssertion. It verifies the assertion and consumes nothing.
+type BoundAssertionGrant interface {
+	Grant
+	AssertionClient(ctx context.Context, req *Request) (clientauth.Result, *oauth2.Error)
+}
 
 // ProfileGrant is a grant whose client identification depends on the
 // assertion profile a request selects (the JWT bearer grant carries
@@ -267,6 +279,11 @@ func (h *Handler) Mount(m router.Mux) {
 		h.register(h.SupportedGrantTypes,
 			&jwtBearer{store: h.Assertions, replay: h.Replay, storage: h.Storage, issuer: h.Issuer, logger: h.Logger},
 		)
+		if h.DPoP != nil {
+			h.register(h.SupportedGrantTypes,
+				&jwtBearer{store: h.Assertions, replay: h.Replay, storage: h.Storage, issuer: h.Issuer, logger: h.Logger, bound: true},
+			)
+		}
 	}
 	m.HandleCORS("/token", h.handleToken)
 }
@@ -346,6 +363,20 @@ func (h *Handler) dispatch(w http.ResponseWriter, r *http.Request, grantType str
 				return true
 			}
 		}
+	case ProfileBoundAssertion:
+		bg, ok := grant.(BoundAssertionGrant)
+		if !ok {
+			h.Logger.ErrorContext(ctx, "grant cannot identify a client from its assertion", "grant_type", grant.GrantType())
+			h.writeError(ctx, w, &oauth2.Error{Type: oauth2.ServerError, Status: http.StatusInternalServerError})
+			return true
+		}
+		res, oerr := bg.AssertionClient(ctx, req)
+		if oerr != nil {
+			h.writeError(ctx, w, oerr)
+			return true
+		}
+		req.ClientAuth = res
+		client = res.Client
 	default:
 		// An unknown profile must never skip client authentication.
 		h.Logger.ErrorContext(ctx, "unknown assertion profile client identification", "grant_type", grant.GrantType())

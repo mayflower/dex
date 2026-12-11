@@ -2027,6 +2027,7 @@ func TestClientIDJAGPolicyAPI(t *testing.T) {
 	target := &api.IDJAGTarget{
 		Audience: "https://chat.example/", ClientId: "chat-agent", AudienceTenant: "acme",
 		Resources: []string{"https://chat.example/api"}, Scopes: []string{"chat.read"}, Claims: []string{"name"},
+		Dpop: true,
 	}
 	policy := &api.ClientAuthorization{IdJag: &api.IDJAGPolicy{RefreshTokenSubjects: true, Targets: []*api.IDJAGTarget{target}}}
 	_, err := client.CreateClient(ctx, &api.CreateClientReq{Client: &api.Client{Id: "agent", Secret: "s", Authorization: policy}})
@@ -2037,6 +2038,7 @@ func TestClientIDJAGPolicyAPI(t *testing.T) {
 	require.Equal(t, &storage.IDJAGPolicy{RefreshTokenSubjects: true, Targets: []storage.IDJAGTarget{{
 		Audience: "https://chat.example/", ClientID: "chat-agent", AudienceTenant: "acme",
 		Resources: []string{"https://chat.example/api"}, Scopes: []string{"chat.read"}, Claims: []string{"name"},
+		DPoP: true,
 	}}}, stored.Authorization.IDJAG)
 
 	got, err := client.GetClient(ctx, &api.GetClientReq{Id: "agent"})

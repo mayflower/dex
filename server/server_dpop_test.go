@@ -410,6 +410,8 @@ func TestDPoPGrants(t *testing.T) {
 		form.Del("client_id")
 		form.Del("client_secret")
 		form.Set("scope", "chat.read")
+		// A legacy policy cannot declare that the audience accepts bound
+		// ID-JAGs.
 		r := dpopToken(t, s, form, "te-app", "te-secret", key.proof(t, http.MethodPost, tokenURL, nil))
 		requireDPoPError(t, r, http.StatusBadRequest, oauth2.InvalidRequest)
 		require.Contains(t, r.str("error_description"), "DPoP")
@@ -423,8 +425,7 @@ func TestDPoPGrants(t *testing.T) {
 		require.Equal(t, http.StatusOK, bound.status, bound.body)
 		form.Set("subject_token", bound.str("access_token"))
 		r = dpopToken(t, s, form, "te-app", "te-secret")
-		requireDPoPError(t, r, http.StatusBadRequest, oauth2.InvalidRequest)
-		require.Contains(t, r.str("error_description"), "DPoP-bound subject_token")
+		requireDPoPError(t, r, http.StatusBadRequest, dpop.ErrInvalidProof)
 	})
 
 	// The device flow mints its tokens when the user approves, before the

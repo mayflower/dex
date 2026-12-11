@@ -209,6 +209,28 @@ func (c Config) Validate() error {
 	if _, err := c.OAuth2.DPoP.serverConfig(); err != nil {
 		return err
 	}
+	if c.OAuth2.DPoP.Disabled {
+		// Settings that rely on DPoP-bound ID-JAGs would be dead: they fail
+		// here rather than silently never apply.
+		for _, client := range c.StaticClients {
+			if p := idJAGPolicyOf(client.Client); p != nil {
+				for _, t := range p.Targets {
+					if t.DPoP {
+						return fmt.Errorf("staticClients: client %q: ID-JAG target %q accepts DPoP-bound ID-JAGs but oauth2.dpop.disabled is set", client.ID, t.Audience)
+					}
+				}
+			}
+		}
+		for _, r := range c.Resources {
+			for _, g := range r.Grants {
+				for _, src := range g.IDJAG {
+					if src.BindingAuthenticatesClient {
+						return fmt.Errorf("resources: resource %q: idJAG source %q relies on DPoP-bound ID-JAGs but oauth2.dpop.disabled is set", r.ID, src.Issuer)
+					}
+				}
+			}
+		}
+	}
 
 	return nil
 }

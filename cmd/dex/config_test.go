@@ -376,6 +376,7 @@ staticClients:
         resources: [https://chat.example/api]
         scopes: [chat.read]
         claims: [groups]
+        dpop: true
 `)
 	var c Config
 	require.NoError(t, yaml.Unmarshal(rawConfig, &c))
@@ -384,7 +385,7 @@ staticClients:
 		RefreshTokenSubjects: true,
 		Targets: []storage.IDJAGTarget{{
 			Audience: "https://chat.example/", ClientID: "chat-agent", AudienceTenant: "acme",
-			Resources: []string{"https://chat.example/api"}, Scopes: []string{"chat.read"}, Claims: []string{"groups"},
+			Resources: []string{"https://chat.example/api"}, Scopes: []string{"chat.read"}, Claims: []string{"groups"}, DPoP: true,
 		}},
 	}, c.StaticClients[0].Authorization.IDJAG)
 }
@@ -1252,6 +1253,28 @@ func TestDPoPConfig(t *testing.T) {
 		OAuth2:  OAuth2{DPoP: DPoP{Algorithms: []string{"HS256"}}},
 	}
 	require.ErrorContains(t, invalid.Validate(), "oauth2.dpop")
+
+	// Settings that rely on DPoP-bound ID-JAGs are config errors with DPoP
+	// disabled.
+	base := Config{
+		Issuer:  "http://127.0.0.1:5556/dex",
+		Storage: Storage{Type: "sqlite3", Config: &sql.SQLite3{File: "examples/dex.db"}},
+		Web:     Web{HTTP: "127.0.0.1:5556"},
+		OAuth2:  OAuth2{DPoP: DPoP{Disabled: true}},
+	}
+	target := base
+	target.StaticClients = []staticClient{{Client: storage.Client{ID: "agent", Secret: "s", Authorization: &storage.ClientAuthorization{IDJAG: &storage.IDJAGPolicy{
+		Targets: []storage.IDJAGTarget{{Audience: "https://as.example.com", Scopes: []string{"chat.read"}, DPoP: true}},
+	}}}}}
+	target.OAuth2.TokenExchange.TokenTypes = []string{oauth2.TokenTypeIDJAG}
+	require.ErrorContains(t, target.Validate(), `ID-JAG target "https://as.example.com" accepts DPoP-bound ID-JAGs`)
+	source := base
+	source.Resources = []staticResource{{ID: "https://orders.example.com/api", Scopes: []string{"orders.read"}, Grants: []storage.ResourceGrant{{
+		ClientID: "agent", GrantTypes: []string{storage.JWTBearerGrantType}, Scopes: []string{"orders.read"},
+		IDJAG: []storage.IDJAGSource{{Issuer: "https://idp.example.com", Scopes: []string{"orders.read"}, BindingAuthenticatesClient: true}},
+	}}}}
+	source.AssertionTrust = &assertion.Config{Issuers: []assertion.TrustedIssuer{{Issuer: "https://idp.example.com", Profiles: []assertion.Profile{assertion.ProfileIDJAG}}}}
+	require.ErrorContains(t, source.Validate(), `idJAG source "https://idp.example.com" relies on DPoP-bound ID-JAGs`)
 }
 
 func TestResourceIDJAGSourcesNeedAssertionTrust(t *testing.T) {

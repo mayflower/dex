@@ -314,7 +314,7 @@ func normalizeConfig(c *Config) (resolvedConfig, error) {
 }
 
 // assertionAcceptance reports whether an issuer is trusted for profile. ID-JAG
-// acceptance enables the JWT bearer grant.
+// acceptance enables the JWT bearer grant, and with DPoP the JWT-DPoP grant.
 func assertionAcceptance(c *Config, profile assertion.Profile) bool {
 	if c.AssertionTrust == nil {
 		return false
@@ -359,6 +359,9 @@ func supportedTypes(c *Config) (map[string]bool, []string, error) {
 	}
 	if assertionAcceptance(c, assertion.ProfileIDJAG) {
 		allGrants[oauth2.GrantTypeJWTBearer] = true
+		if !c.DPoP.Disabled {
+			allGrants[oauth2.GrantTypeJWTDPoP] = true
+		}
 	}
 
 	var grantTypes []string

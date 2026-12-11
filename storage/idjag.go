@@ -42,6 +42,11 @@ type IDJAGTarget struct {
 	// Claims are identity claims issued in addition to sub and a verified
 	// email (IDJAGClaimNames).
 	Claims []string `json:"claims,omitempty"`
+	// DPoP records that the target accepts DPoP-bound ID-JAGs through the
+	// JWT-DPoP grant (draft-parecki-oauth-jwt-dpop-grant-02). Only then is an
+	// ID-JAG bound to the key of the request's DPoP proof; a proof for any
+	// other target is refused.
+	DPoP bool `json:"dpop,omitempty"`
 }
 
 // IDJAGClaimNames are the identity claims a target may receive in addition

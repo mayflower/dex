@@ -22,6 +22,8 @@ const (
 	// DPoPOptional: a proof, when present, is verified and the result is
 	// bound to its key.
 	DPoPOptional
+	// DPoPRequired: a proof is required (the JWT-DPoP grant).
+	DPoPRequired
 	// DPoPRefused: the grant cannot bind what it issues; a request with a
 	// proof is refused rather than answered with a bearer token.
 	DPoPRefused
@@ -42,6 +44,11 @@ type DPoPGrant interface {
 	// before any single-use state is consumed; the grant checks it again
 	// where it consumes the credential.
 	DPoPBinding(ctx context.Context, req *Request, client storage.Client) (string, *oauth2.Error)
+}
+
+// binds reports whether a mode binds the issued tokens to a proof.
+func (m DPoPMode) binds() bool {
+	return m == DPoPOptional || m == DPoPRequired
 }
 
 // dpopMode is the grant's DPoP treatment of req on this server. With DPoP
@@ -71,9 +78,12 @@ func (h *Handler) verifyDPoP(ctx context.Context, grant Grant, req *Request) *oa
 			return &oauth2.Error{Type: oauth2.InvalidRequest, Description: "This grant type cannot issue DPoP-bound tokens; send the request without a DPoP proof.", Status: http.StatusBadRequest}
 		}
 		return nil
-	case DPoPOptional:
+	case DPoPOptional, DPoPRequired:
 	}
 	if len(req.dpopProofs) == 0 {
+		if h.dpopMode(grant, req) == DPoPRequired {
+			return &oauth2.Error{Type: dpop.ErrInvalidProof, Description: "A DPoP proof is required for this grant type.", Status: http.StatusBadRequest}
+		}
 		return nil
 	}
 	proof, err := h.DPoP.Verify(ctx, dpop.Request{
@@ -91,7 +101,7 @@ func (h *Handler) verifyDPoP(ctx context.Context, grant Grant, req *Request) *oa
 // request proves possession of that key.
 func (h *Handler) checkDPoPBinding(ctx context.Context, grant Grant, req *Request, client storage.Client) *oauth2.Error {
 	g, ok := grant.(DPoPGrant)
-	if !ok || h.dpopMode(grant, req) != DPoPOptional {
+	if !ok || !h.dpopMode(grant, req).binds() {
 		return nil
 	}
 	bound, oerr := g.DPoPBinding(ctx, req, client)
@@ -163,6 +173,18 @@ func dpopError(err error) *oauth2.Error {
 		return &oauth2.Error{Type: oauth2.ServerError, Status: http.StatusInternalServerError}
 	}
 	return &oauth2.Error{Type: derr.Code, Description: derr.Description, Status: http.StatusBadRequest}
+}
+
+// unverifiedProof reports a DPoP header that was not verified because DPoP
+// is disabled. Grants that would bind refuse such a request rather than
+// silently issue a bearer credential.
+func unverifiedProof(req *Request) bool {
+	return len(req.dpopProofs) > 0 && req.DPoP == nil
+}
+
+// dpopDisabled refuses a DPoP header while DPoP is disabled.
+func dpopDisabled() *oauth2.Error {
+	return &oauth2.Error{Type: oauth2.InvalidRequest, Description: "DPoP is not supported by this server.", Status: http.StatusBadRequest}
 }
 
 // jktOf is the key thumbprint of a confirmation, empty for none.

@@ -272,7 +272,7 @@ func toAPIAuthorization(a *storage.ClientAuthorization) *api.ClientAuthorization
 		for _, t := range p.Targets {
 			out.IdJag.Targets = append(out.IdJag.Targets, &api.IDJAGTarget{
 				Audience: t.Audience, ClientId: t.ClientID, AudienceTenant: t.AudienceTenant,
-				Resources: t.Resources, Scopes: t.Scopes, Claims: t.Claims,
+				Resources: t.Resources, Scopes: t.Scopes, Claims: t.Claims, Dpop: t.DPoP,
 			})
 		}
 	}
@@ -301,7 +301,7 @@ func fromAPIAuthorization(a *api.ClientAuthorization) *storage.ClientAuthorizati
 			}
 			out.IDJAG.Targets = append(out.IDJAG.Targets, storage.IDJAGTarget{
 				Audience: t.Audience, ClientID: t.ClientId, AudienceTenant: t.AudienceTenant,
-				Resources: t.Resources, Scopes: t.Scopes, Claims: t.Claims,
+				Resources: t.Resources, Scopes: t.Scopes, Claims: t.Claims, DPoP: t.Dpop,
 			})
 		}
 	}
