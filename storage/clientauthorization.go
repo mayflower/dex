@@ -29,6 +29,11 @@ type IntrospectionPolicy struct {
 	// introspect. Refresh-token visibility is never implied by access-token
 	// visibility.
 	RefreshTokenClients []string `json:"refreshTokenClients,omitempty"`
+	// AccessTokenResources lists the resources (exact identifiers) whose
+	// resource-bound access tokens the caller may introspect. Resource-bound
+	// tokens are visible only through this list, never through
+	// AccessTokenClients.
+	AccessTokenResources []string `json:"accessTokenResources,omitempty"`
 }
 
 // Validate rejects malformed authorization policies, so a mistake fails at
@@ -56,7 +61,10 @@ func (a *ClientAuthorization) Validate() error {
 				seen[id] = true
 			}
 		}
-		if !p.Enabled && (len(p.AccessTokenClients) > 0 || len(p.RefreshTokenClients) > 0) {
+		if err := validateResourceIDs("authorization.introspection.accessTokenResources", p.AccessTokenResources); err != nil {
+			return err
+		}
+		if !p.Enabled && (len(p.AccessTokenClients) > 0 || len(p.RefreshTokenClients) > 0 || len(p.AccessTokenResources) > 0) {
 			return errors.New("authorization.introspection: token visibility is configured but enabled is false")
 		}
 	}
@@ -67,4 +75,22 @@ func (a *ClientAuthorization) Validate() error {
 // endpoint.
 func (c Client) CanCallIntrospection() bool {
 	return c.Authorization != nil && c.Authorization.Introspection != nil && c.Authorization.Introspection.Enabled
+}
+
+func validateResourceIDs(field string, ids []string) error {
+	seen := map[string]bool{}
+	for _, id := range ids {
+		switch {
+		case id == "":
+			return fmt.Errorf("%s: empty resource identifier", field)
+		case id == "*":
+			return fmt.Errorf("%s: wildcards are not supported, list resource identifiers explicitly", field)
+		case !ValidResourceID(id):
+			return fmt.Errorf("%s: %q is not an absolute URI without a fragment", field, id)
+		case seen[id]:
+			return fmt.Errorf("%s: duplicate resource %q", field, id)
+		}
+		seen[id] = true
+	}
+	return nil
 }

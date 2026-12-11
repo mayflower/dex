@@ -1,0 +1,213 @@
+package tokens
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/go-jose/go-jose/v4"
+	"github.com/google/uuid"
+
+	"github.com/dexidp/dex/server/signer"
+)
+
+// DefaultAPIAccessTokenLifetime is the lifetime of a resource-bound access
+// token when its resource sets none. It is independent of the ID token
+// lifetime.
+const DefaultAPIAccessTokenLifetime = 10 * time.Minute
+
+// APIAuthorization is the normalized result of authorizing a resource-bound
+// access token: who is authorized, for which resource and scopes. It is built
+// apart from the ID token model (Authorization), so identity claims never leak
+// into API authority.
+type APIAuthorization struct {
+	// ClientID is the OAuth client the token is issued to.
+	ClientID string
+	// Subject is the token's sub, already in its principal namespace.
+	Subject string
+	// Resource is the exact resource identifier; it becomes the audience.
+	Resource string
+	// Scopes are the granted resource scopes.
+	Scopes []string
+	// Lifetime is the token lifetime.
+	Lifetime time.Duration
+}
+
+// APIAccessTokenClaims are the claims of an RFC 9068 JWT access token.
+type APIAccessTokenClaims struct {
+	Issuer   string `json:"iss"`
+	Subject  string `json:"sub"`
+	Audience string `json:"aud"`
+	ClientID string `json:"client_id"`
+	Scope    string `json:"scope,omitempty"`
+	Expiry   int64  `json:"exp"`
+	IssuedAt int64  `json:"iat"`
+	JWTID    string `json:"jti"`
+}
+
+// Scopes returns the granted scopes.
+func (c APIAccessTokenClaims) Scopes() []string {
+	return strings.Fields(c.Scope)
+}
+
+// ErrClientlessAPIToken is returned when an authorization without a client
+// is encoded with the client-bound RFC 9068 profile.
+var ErrClientlessAPIToken = errors.New("RFC 9068 access tokens require a client_id")
+
+// SignAPIAccessToken mints an RFC 9068 access token (typ at+jwt) for a
+// resource with the server's signer.
+func (i *Issuer) SignAPIAccessToken(ctx context.Context, a APIAuthorization) (string, APIAccessTokenClaims, error) {
+	switch {
+	case a.ClientID == "":
+		return "", APIAccessTokenClaims{}, ErrClientlessAPIToken
+	case a.Subject == "" || a.Resource == "":
+		return "", APIAccessTokenClaims{}, errors.New("API access token needs a subject and a resource")
+	case a.Lifetime <= 0:
+		return "", APIAccessTokenClaims{}, errors.New("API access token needs a positive lifetime")
+	}
+	now := i.now()
+	claims := APIAccessTokenClaims{
+		Issuer:   i.issuerURL.String(),
+		Subject:  a.Subject,
+		Audience: a.Resource,
+		ClientID: a.ClientID,
+		Scope:    strings.Join(a.Scopes, " "),
+		Expiry:   now.Add(a.Lifetime).Unix(),
+		IssuedAt: now.Unix(),
+		JWTID:    uuid.NewString(),
+	}
+	payload, err := json.Marshal(claims)
+	if err != nil {
+		return "", APIAccessTokenClaims{}, fmt.Errorf("marshal API access token: %w", err)
+	}
+	token, err := i.signer.SignWithType(ctx, payload, signer.TypeAccessToken)
+	if err != nil {
+		return "", APIAccessTokenClaims{}, fmt.Errorf("sign API access token: %w", err)
+	}
+	return token, claims, nil
+}
+
+// KeySet verifies a JWS signature; oidc.KeySet and signer.KeySet satisfy it.
+type KeySet interface {
+	VerifySignature(ctx context.Context, jwt string) ([]byte, error)
+}
+
+// ErrNotAPIAccessToken reports a validly signed token of another kind (an ID
+// token, an untyped or legacy access token, an authorization assertion).
+var ErrNotAPIAccessToken = errors.New("not an RFC 9068 access token")
+
+// maxAPIAccessTokenSize bounds the work spent on an untrusted token.
+const maxAPIAccessTokenSize = 16 << 10
+
+var apiTokenAlgorithms = []jose.SignatureAlgorithm{jose.RS256, jose.RS384, jose.RS512, jose.ES256, jose.ES384, jose.ES512, jose.PS256, jose.PS384, jose.PS512, jose.EdDSA}
+
+// APIAccessTokenValidator validates RFC 9068 access tokens the way a resource
+// server does (RFC 9068 §4): it accepts only tokens typed at+jwt from the
+// expected issuer whose audience is the expected resource. ID tokens, legacy
+// access tokens and authorization assertions (ID-JAG) are rejected.
+type APIAccessTokenValidator struct {
+	// Issuer is the exact expected iss.
+	Issuer string
+	// Keys verifies signatures, typically the issuer's JWKS.
+	Keys KeySet
+	// Now defaults to time.Now.
+	Now func() time.Time
+	// Leeway tolerates clock skew; zero means 30 seconds.
+	Leeway time.Duration
+}
+
+// Validate verifies raw and returns its claims. resource is the expected
+// audience; empty accepts any audience, for callers (introspection) that
+// resolve the resource themselves.
+func (v *APIAccessTokenValidator) Validate(ctx context.Context, raw, resource string) (*APIAccessTokenClaims, error) {
+	if len(raw) > maxAPIAccessTokenSize || strings.Count(raw, ".") != 2 {
+		return nil, errors.New("malformed token")
+	}
+	jws, err := jose.ParseSigned(raw, apiTokenAlgorithms)
+	if err != nil {
+		return nil, fmt.Errorf("malformed token: %w", err)
+	}
+	if len(jws.Signatures) != 1 {
+		return nil, errors.New("malformed token: expected exactly one signature")
+	}
+	typ, _ := jws.Signatures[0].Protected.ExtraHeaders[jose.HeaderType].(string)
+	if !strings.EqualFold(strings.TrimPrefix(strings.ToLower(typ), "application/"), signer.TypeAccessToken) {
+		return nil, ErrNotAPIAccessToken
+	}
+	payload, err := v.Keys.VerifySignature(ctx, raw)
+	if err != nil {
+		return nil, fmt.Errorf("invalid signature: %w", err)
+	}
+
+	var c struct {
+		APIAccessTokenClaims
+		Audience stringOrList `json:"aud"`
+	}
+	if err := json.Unmarshal(payload, &c); err != nil {
+		return nil, fmt.Errorf("malformed claims: %w", err)
+	}
+	if c.ClientID == "" {
+		// An at+jwt without client_id is an ordinary access token that Dex
+		// types at+jwt for a client with an ID-JAG policy.
+		return nil, ErrNotAPIAccessToken
+	}
+	if c.Issuer != v.Issuer {
+		return nil, fmt.Errorf("unexpected issuer %q", c.Issuer)
+	}
+	if len(c.Audience) != 1 || c.Audience[0] == "" {
+		return nil, errors.New("token must name exactly one resource")
+	}
+	if resource != "" && c.Audience[0] != resource {
+		return nil, fmt.Errorf("token is for another resource")
+	}
+	if c.Subject == "" || c.JWTID == "" || c.Expiry == 0 || c.IssuedAt == 0 {
+		return nil, errors.New("missing required claim")
+	}
+	now := time.Now
+	if v.Now != nil {
+		now = v.Now
+	}
+	leeway := v.Leeway
+	if leeway == 0 {
+		leeway = 30 * time.Second
+	}
+	t := now()
+	if t.After(time.Unix(c.Expiry, 0).Add(leeway)) {
+		return nil, errors.New("token expired")
+	}
+	if time.Unix(c.IssuedAt, 0).After(t.Add(leeway)) {
+		return nil, errors.New("token issued in the future")
+	}
+	claims := c.APIAccessTokenClaims
+	claims.Audience = c.Audience[0]
+	return &claims, nil
+}
+
+// stringOrList decodes a JWT claim that is a string or an array of strings
+// (RFC 7519 §4.1.3).
+type stringOrList []string
+
+func (s *stringOrList) UnmarshalJSON(b []byte) error {
+	var one string
+	if err := json.Unmarshal(b, &one); err == nil {
+		*s = stringOrList{one}
+		return nil
+	}
+	var many []string
+	if err := json.Unmarshal(b, &many); err != nil {
+		return err
+	}
+	*s = many
+	return nil
+}
+
+// ValidateAPIAccessToken validates an RFC 9068 access token this issuer
+// signed, for any resource, and returns its claims; tokens of any other kind
+// are ErrNotAPIAccessToken.
+func (i *Issuer) ValidateAPIAccessToken(ctx context.Context, raw string) (*APIAccessTokenClaims, error) {
+	v := &APIAccessTokenValidator{Issuer: i.issuerURL.String(), Keys: &signer.KeySet{Signer: i.signer, AcceptAccessTokens: true}, Now: i.now}
+	return v.Validate(ctx, raw, "")
+}

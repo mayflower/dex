@@ -59,6 +59,22 @@ func TestResourceGrantIsDefaultDeny(t *testing.T) {
 	}
 }
 
+func TestIntrospectionAccessTokenResourcesValidate(t *testing.T) {
+	ok := &ClientAuthorization{Introspection: &IntrospectionPolicy{Enabled: true, AccessTokenResources: []string{"https://api.example.com"}}}
+	require.NoError(t, ok.Validate())
+	for name, list := range map[string][]string{
+		"wildcard":  {"*"},
+		"empty":     {""},
+		"relative":  {"/api"},
+		"duplicate": {"https://a.example", "https://a.example"},
+	} {
+		a := &ClientAuthorization{Introspection: &IntrospectionPolicy{Enabled: true, AccessTokenResources: list}}
+		require.Error(t, a.Validate(), name)
+	}
+	disabled := &ClientAuthorization{Introspection: &IntrospectionPolicy{AccessTokenResources: []string{"https://a.example"}}}
+	require.Error(t, disabled.Validate(), "visibility without enabled")
+}
+
 type resourceStore struct {
 	Storage
 	stored map[string]Resource

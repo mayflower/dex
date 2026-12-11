@@ -60,6 +60,11 @@ type Request struct {
 	// ClientAuth is the outcome of the shared client-authentication phase. It is
 	// the zero Result for a grant that does not authenticate the client.
 	ClientAuth clientauth.Result
+
+	// Target is the authorized resource of a request with an RFC 8707
+	// resource indicator, set by the shared resource phase for grants that
+	// issue resource-bound tokens (ResourceIssued).
+	Target *ResourceTarget
 }
 
 // parseRequest reads the whole token request form once. Client credentials come
@@ -262,10 +267,16 @@ func (h *Handler) dispatch(w http.ResponseWriter, r *http.Request, grantType str
 		}
 	}
 
-	// 2. Validate the requested scopes.
-	if oerr := h.validateScopes(ctx, client, req, grant.ScopePolicy()); oerr != nil {
+	// 2. Authorize the requested resource (RFC 8707) and its scopes, or
+	// validate the ordinary scopes.
+	if handled, oerr := h.authorizeResource(ctx, grant, req, client); oerr != nil {
 		h.writeError(ctx, w, oerr)
 		return true
+	} else if !handled {
+		if oerr := h.validateScopes(ctx, client, req, grant.ScopePolicy()); oerr != nil {
+			h.writeError(ctx, w, oerr)
+			return true
+		}
 	}
 
 	// The client and its request are authorized as far as the shared phases

@@ -56,6 +56,18 @@ func (h *Handler) handle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// A resource-bound access token (RFC 9068, carrying client_id) is for its
+	// resource, not for Dex's userinfo endpoint: accepting it here would
+	// widen its audience.
+	var kind struct {
+		ClientID string `json:"client_id"`
+	}
+	if err := json.Unmarshal(claims, &kind); err != nil || kind.ClientID != "" {
+		w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token"`)
+		h.writeError(w, oauth2.InvalidToken, "Invalid bearer token.", http.StatusUnauthorized)
+		return
+	}
+
 	w.Header().Set("Content-Type", "application/json")
 	w.Write(claims)
 }

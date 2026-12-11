@@ -15,6 +15,7 @@ import (
 
 	conns "github.com/dexidp/dex/server/connectors"
 	"github.com/dexidp/dex/server/oauth2"
+	"github.com/dexidp/dex/server/resources"
 	"github.com/dexidp/dex/server/signer"
 	"github.com/dexidp/dex/server/tokens"
 	"github.com/dexidp/dex/storage"
@@ -249,6 +250,18 @@ func (h *Handler) parseAuthorizationRequest(r *http.Request) (*storage.AuthReque
 	// https://openid.net/specs/openid-connect-core-1_0.html#6.1
 	if q.Get("request") != "" {
 		return nil, "", newredirectedAuthErr(oauth2.RequestNotSupported, "Server does not support request parameter.")
+	}
+
+	// Resource indicators (RFC 8707) are not supported for interactive flows
+	// yet. Once a resource is registered, ignoring one would issue a token
+	// without the audience restriction the client asked for; before, it is
+	// ignored as it always was.
+	resource, oerr := resources.Indicator(ctx, h.Storage, h.Logger, q["resource"])
+	if oerr != nil && oerr.Type == oauth2.ServerError {
+		return nil, "", newDisplayedErr(http.StatusInternalServerError, "Database error.")
+	}
+	if oerr != nil || resource != "" {
+		return nil, "", newredirectedAuthErr(oauth2.InvalidTarget, "Resource indicators are not supported for this flow.")
 	}
 
 	if codeChallenge != "" && !slices.Contains(h.PKCE.CodeChallengeMethodsSupported, codeChallengeMethod) {

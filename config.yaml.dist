@@ -214,6 +214,16 @@ web:
 #         # Only if it really needs to inspect refresh tokens:
 #         # refreshTokenClients: [example-app]
 #
+#   # A resource server for a resource-bound API (see resources above). It
+#   # sees only tokens issued for the resources it lists.
+#   - id: orders-gateway
+#     name: 'Orders Gateway'
+#     secret: b3JkZXJzLWdhdGV3YXktc2VjcmV0
+#     authorization:
+#       introspection:
+#         enabled: true
+#         accessTokenResources: [https://orders.example.com/api]
+#
 #   # Example of a service authenticating with private_key_jwt (RFC 7523)
 #   # instead of a secret. Give either inline public keys (jwks) or a key
 #   # URL (jwksURI), not both. A client restricted to private_key_jwt needs

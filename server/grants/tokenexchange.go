@@ -39,6 +39,16 @@ func (g *tokenExchange) ScopePolicy() ScopePolicy {
 	return ScopePolicy{}
 }
 
+// ResourceMode forwards the resource indicator of an ID-JAG request into the
+// ID-JAG's resource claim, for the resource's own authorization server. Token
+// exchange for Dex tokens cannot issue resource-bound tokens.
+func (g *tokenExchange) ResourceMode(req *Request) ResourceMode {
+	if g.idJAG != nil && req.RequestedTokenType == oauth2.TokenTypeIDJAG {
+		return ResourceForwarded
+	}
+	return ResourceUnsupported
+}
+
 // ConnectorID reads the required connector_id parameter (an RFC 8693 extension).
 func (g *tokenExchange) ConnectorID(ctx context.Context, req *Request, client storage.Client) (string, *oauth2.Error) {
 	return req.ConnectorID, nil

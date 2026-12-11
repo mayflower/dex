@@ -181,4 +181,10 @@ func TestVisible(t *testing.T) {
 	require.False(t, Visible(p, VerifiedToken{Class: AccessToken}), "a token without a client is never visible")
 	require.False(t, Visible(nil, VerifiedToken{Class: AccessToken, ClientID: "a"}))
 	require.False(t, Visible(&storage.IntrospectionPolicy{AccessTokenClients: []string{"a"}}, VerifiedToken{Class: AccessToken, ClientID: "a"}), "a disabled policy shows nothing")
+
+	const api = "https://api.example.com"
+	rp := &storage.IntrospectionPolicy{Enabled: true, AccessTokenClients: []string{"a"}, AccessTokenResources: []string{api}}
+	require.True(t, Visible(rp, VerifiedToken{Class: AccessToken, ClientID: "x", Resource: api}), "the resource decides, not the client")
+	require.False(t, Visible(rp, VerifiedToken{Class: AccessToken, ClientID: "a", Resource: "https://other.example.com"}), "listing the client does not reveal another resource's tokens")
+	require.False(t, Visible(p, VerifiedToken{Class: AccessToken, ClientID: "a", Resource: api}), "a resource-bound token needs its resource listed")
 }

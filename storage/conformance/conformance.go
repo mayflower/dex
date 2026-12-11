@@ -326,9 +326,10 @@ func testClientCRUD(t *testing.T, s storage.Storage) {
 		RefreshTokenLifetime:   storage.RefreshTokenLifetimeSession,
 		Authorization: &storage.ClientAuthorization{
 			Introspection: &storage.IntrospectionPolicy{
-				Enabled:             true,
-				AccessTokenClients:  []string{"api-client"},
-				RefreshTokenClients: []string{"api-client"},
+				Enabled:              true,
+				AccessTokenClients:   []string{"api-client"},
+				RefreshTokenClients:  []string{"api-client"},
+				AccessTokenResources: []string{"https://api.example.com/orders"},
 			},
 		},
 	}

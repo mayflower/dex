@@ -88,3 +88,25 @@ func TestResourceAPI(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, gone.NotFound)
 }
+
+func TestClientIntrospectionResourcesAPI(t *testing.T) {
+	ctx := t.Context()
+	logger := newLogger(t)
+	s := memory.New(logger)
+	client := newAPI(t, s, logger)
+	defer client.Close()
+
+	policy := &api.ClientAuthorization{Introspection: &api.IntrospectionPolicy{Enabled: true, AccessTokenResources: []string{"https://orders.example.com/api"}}}
+	_, err := client.CreateClient(ctx, &api.CreateClientReq{Client: &api.Client{Id: "rs", Secret: "s", Name: "rs", Authorization: policy}})
+	require.NoError(t, err)
+	stored, err := s.GetClient(ctx, "rs")
+	require.NoError(t, err)
+	require.Equal(t, []string{"https://orders.example.com/api"}, stored.Authorization.Introspection.AccessTokenResources)
+	got, err := client.GetClient(ctx, &api.GetClientReq{Id: "rs"})
+	require.NoError(t, err)
+	require.Equal(t, []string{"https://orders.example.com/api"}, got.Client.Authorization.Introspection.AccessTokenResources)
+
+	bad := &api.ClientAuthorization{Introspection: &api.IntrospectionPolicy{Enabled: true, AccessTokenResources: []string{"*"}}}
+	_, err = client.UpdateClient(ctx, &api.UpdateClientReq{Id: "rs", Authorization: bad})
+	require.Equal(t, codes.InvalidArgument, status.Code(err))
+}

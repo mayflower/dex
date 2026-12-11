@@ -44,6 +44,12 @@ func (g *clientCredentials) ScopePolicy() ScopePolicy {
 	return clientCredentialsScopePolicy
 }
 
+// ResourceMode makes client_credentials issue resource-bound access tokens for
+// a request with a resource indicator.
+func (g *clientCredentials) ResourceMode(*Request) ResourceMode {
+	return ResourceIssued
+}
+
 // ConnectorID is empty: client_credentials involves no connector.
 func (g *clientCredentials) ConnectorID(ctx context.Context, req *Request, client storage.Client) (string, *oauth2.Error) {
 	return "", nil
@@ -54,6 +60,30 @@ func (g *clientCredentials) Authorize(ctx context.Context, req *Request, client 
 	// the shared phase only identifies a public client.
 	if client.Public || !req.ClientAuth.Authenticated {
 		return nil, &oauth2.Error{Type: oauth2.UnauthorizedClient, Description: "Public clients cannot use client_credentials grant.", Status: http.StatusBadRequest}
+	}
+
+	// A resource-bound request gets an RFC 9068 access token for the
+	// authorized target only. The service principal keeps its existing subject
+	// namespace; its configured identity claims (groups) confer no API
+	// permission.
+	if req.Target != nil {
+		subject, err := tokens.GenSubject(client.ID, "")
+		if err != nil {
+			g.logger.ErrorContext(ctx, "failed to build subject", "err", err)
+			return nil, &oauth2.Error{Type: oauth2.ServerError, Status: http.StatusInternalServerError}
+		}
+		resp, err := issueAPIAccessToken(ctx, g.issuer, tokens.APIAuthorization{
+			ClientID: client.ID,
+			Subject:  subject,
+			Resource: req.Target.Resource.ID,
+			Scopes:   req.Target.Scopes,
+			Lifetime: req.Target.Lifetime(),
+		})
+		if err != nil {
+			g.logger.ErrorContext(ctx, "failed to issue API access token", "err", err)
+			return nil, &oauth2.Error{Type: oauth2.ServerError, Status: http.StatusInternalServerError}
+		}
+		return resp, nil
 	}
 
 	// Build claims from the client itself — no user involved.

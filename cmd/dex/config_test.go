@@ -980,6 +980,14 @@ resources:
   - clientID: billing-service
     grantTypes: [client_credentials]
     scopes: [orders.read]
+staticClients:
+- id: orders-api
+  secret: orders-secret
+  name: 'Orders API'
+  authorization:
+    introspection:
+      enabled: true
+      accessTokenResources: [https://orders.example.com/api]
 `)
 	var c Config
 	require.NoError(t, yaml.Unmarshal(rawConfig, &c))
@@ -990,6 +998,7 @@ resources:
 		AccessTokenLifetime: 5 * time.Minute,
 		Grants:              []storage.ResourceGrant{{ClientID: "billing-service", GrantTypes: []string{"client_credentials"}, Scopes: []string{"orders.read"}}},
 	}}, resources)
+	require.Equal(t, []string{"https://orders.example.com/api"}, c.StaticClients[0].Authorization.Introspection.AccessTokenResources)
 }
 
 func TestInvalidResources(t *testing.T) {

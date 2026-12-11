@@ -50,6 +50,10 @@ message IntrospectionPolicy {
   repeated string access_token_clients = 2;
   // Clients whose refresh tokens the caller may introspect.
   repeated string refresh_token_clients = 3;
+  // Resources (exact identifiers) whose resource-bound access tokens the
+  // caller may introspect. Resource-bound tokens are visible only through
+  // this list.
+  repeated string access_token_resources = 4;
 }
 
 // ClientAuthentication is a client's authentication policy at the token

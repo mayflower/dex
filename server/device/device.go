@@ -20,6 +20,7 @@ import (
 	"github.com/dexidp/dex/server/clientauth"
 	"github.com/dexidp/dex/server/grants"
 	"github.com/dexidp/dex/server/oauth2"
+	"github.com/dexidp/dex/server/resources"
 	"github.com/dexidp/dex/server/router"
 	"github.com/dexidp/dex/server/templates"
 	"github.com/dexidp/dex/storage"
@@ -161,6 +162,22 @@ func (h *Handler) parseDeviceCodeRequest(r *http.Request) (deviceCodeRequest, *d
 			status:  http.StatusBadRequest,
 			code:    oauth2.InvalidRequest,
 			message: fmt.Sprintf("Unsupported PKCE challenge method (%q).", method),
+		}
+	}
+
+	// Resource indicators (RFC 8707) are not supported for the device flow
+	// yet. Once a resource is registered, ignoring one would issue a token
+	// without the requested audience restriction; before, it is ignored as it
+	// always was.
+	resource, oerr := resources.Indicator(r.Context(), h.Storage, h.Logger, r.Form["resource"])
+	if oerr != nil && oerr.Type == oauth2.ServerError {
+		return deviceCodeRequest{}, oauth2FlowError(oerr)
+	}
+	if oerr != nil || resource != "" {
+		return deviceCodeRequest{}, &deviceFlowError{
+			status:  http.StatusBadRequest,
+			code:    oauth2.InvalidTarget,
+			message: "Resource indicators are not supported for this flow.",
 		}
 	}
 
