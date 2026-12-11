@@ -62,7 +62,60 @@ func RunTests(t *testing.T, newStorage func(t *testing.T) storage.Storage) {
 		{"AuthSessionLogoutState", testAuthSessionLogoutState},
 		{"UnsetAuthTime", testUnsetAuthTime},
 		{"UnsetBlockedUntil", testUnsetBlockedUntil},
+		{"AuthorizationControlCRUD", testAuthorizationControlCRUD},
 	})
+}
+
+func testAuthorizationControlCRUD(t *testing.T, s storage.Storage) {
+	ctx := t.Context()
+	// Unique per run: controls are never deleted.
+	sub := "user-" + storage.NewID()
+	target := storage.AuthorizationTarget{Scope: storage.ControlPrincipal, ConnectorID: "ldap", Subject: sub}
+	require.NoError(t, target.Validate())
+	now := time.Now().UTC().Round(time.Millisecond)
+	c := storage.AuthorizationControl{
+		ID: target.ID(), Target: target, Disabled: true, RevokedBefore: now, Reason: "retired", UpdatedAt: now,
+	}
+	require.NoError(t, c.Validate())
+	require.NoError(t, s.CreateAuthorizationControl(ctx, c))
+	require.ErrorIs(t, s.CreateAuthorizationControl(ctx, c), storage.ErrAlreadyExists)
+
+	got, err := s.GetAuthorizationControl(ctx, c.ID)
+	require.NoError(t, err)
+	require.Equal(t, c.Target, got.Target)
+	require.True(t, got.Disabled)
+	require.True(t, c.RevokedBefore.Equal(got.RevokedBefore), "%v != %v", c.RevokedBefore, got.RevokedBefore)
+	require.Equal(t, "retired", got.Reason)
+
+	_, err = s.GetAuthorizationControl(ctx, storage.AuthorizationTarget{Scope: storage.ControlPrincipal, ConnectorID: "ldap", Subject: sub + "-other"}.ID())
+	require.ErrorIs(t, err, storage.ErrNotFound)
+
+	later := now.Add(time.Minute)
+	require.NoError(t, s.UpdateAuthorizationControl(ctx, c.ID, func(old storage.AuthorizationControl) (storage.AuthorizationControl, error) {
+		old.Disabled = false
+		old.RevokedBefore = later
+		return old, nil
+	}))
+	got, err = s.GetAuthorizationControl(ctx, c.ID)
+	require.NoError(t, err)
+	require.False(t, got.Disabled)
+	require.True(t, later.Equal(got.RevokedBefore))
+	require.Equal(t, c.Target, got.Target)
+
+	require.ErrorIs(t, s.UpdateAuthorizationControl(ctx, "authz-missing-"+storage.NewID(), func(old storage.AuthorizationControl) (storage.AuthorizationControl, error) {
+		return old, nil
+	}), storage.ErrNotFound)
+
+	list, err := s.ListAuthorizationControls(ctx)
+	require.NoError(t, err)
+	found := false
+	for _, l := range list {
+		if l.ID == c.ID {
+			found = true
+			require.Equal(t, c.Target, l.Target)
+		}
+	}
+	require.True(t, found)
 }
 
 func mustLoadJWK(b string) *jose.JSONWebKey {

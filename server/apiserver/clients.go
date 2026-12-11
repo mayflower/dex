@@ -5,7 +5,11 @@ import (
 	"errors"
 	"fmt"
 
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+
 	"github.com/dexidp/dex/api/v2"
+	"github.com/dexidp/dex/server/lifecycle"
 	"github.com/dexidp/dex/storage"
 )
 
@@ -127,13 +131,52 @@ func (d dexAPI) UpdateClient(ctx context.Context, req *api.UpdateClientReq) (*ap
 }
 
 func (d dexAPI) DeleteClient(ctx context.Context, req *api.DeleteClientReq) (*api.DeleteClientResp, error) {
-	err := d.s.DeleteClient(ctx, req.Id)
-	if err != nil {
-		if err == storage.ErrNotFound {
-			return &api.DeleteClientResp{NotFound: true}, nil
+	// Everything issued to the client is retired: a client created later
+	// with the same ID must not inherit its codes, refresh tokens or access
+	// tokens. Revoked before the deletion, so a failure leaves the client in
+	// place, and again after it (with the settle window), so tokens issued
+	// in between or by requests still in flight are retired too.
+	target := storage.AuthorizationTarget{Scope: storage.ControlClient, ClientID: req.Id}
+	// A client from the configuration file cannot be deleted: refuse before
+	// anything is revoked, or the failed call would end all its grants.
+	if storage.IsStaticClient(d.s, req.Id) {
+		return nil, status.Errorf(codes.FailedPrecondition, "client %q is defined in the configuration file and cannot be deleted", req.Id)
+	}
+	revoke := func(lc *lifecycle.Checker) error {
+		if _, err := lc.Apply(ctx, target, lifecycle.Revoke, "client deleted"); err != nil {
+			d.logger.Error("failed to revoke the deleted client's authorizations", "err", err)
+			return fmt.Errorf("delete client: %v", err)
 		}
-		d.logger.Error("failed to delete client", "err", err)
+		return nil
+	}
+	_, err := d.s.GetClient(ctx, req.Id)
+	switch {
+	case err == nil:
+		immediate := d.lifecycle()
+		immediate.Settle = 0
+		if err := revoke(immediate); err != nil {
+			return nil, err
+		}
+	case !errors.Is(err, storage.ErrNotFound):
+		d.logger.Error("failed to get client", "err", err)
 		return nil, fmt.Errorf("delete client: %v", err)
+	}
+
+	if err := d.s.DeleteClient(ctx, req.Id); err != nil {
+		if !errors.Is(err, storage.ErrNotFound) {
+			d.logger.Error("failed to delete client", "err", err)
+			return nil, fmt.Errorf("delete client: %v", err)
+		}
+		// A retry after a revocation that failed post-deletion completes it.
+		if _, cerr := d.s.GetAuthorizationControl(ctx, target.ID()); cerr == nil {
+			if err := revoke(d.lifecycle()); err != nil {
+				return nil, err
+			}
+		}
+		return &api.DeleteClientResp{NotFound: true}, nil
+	}
+	if err := revoke(d.lifecycle()); err != nil {
+		return nil, err
 	}
 	return &api.DeleteClientResp{}, nil
 }

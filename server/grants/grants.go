@@ -13,6 +13,7 @@ import (
 	"github.com/dexidp/dex/connector"
 	"github.com/dexidp/dex/server/connectors"
 	"github.com/dexidp/dex/server/internal"
+	"github.com/dexidp/dex/server/lifecycle"
 	"github.com/dexidp/dex/server/oauth2"
 	"github.com/dexidp/dex/server/router"
 	"github.com/dexidp/dex/server/session"
@@ -158,6 +159,9 @@ type Handler struct {
 	SupportedGrantTypes []string
 	IDJAG               *IDJAGConfig
 	IDJAGMetrics        *IDJAGMetrics
+	// Lifecycle checks authorization controls in every grant before it
+	// issues anything. Nil checks nothing.
+	Lifecycle *lifecycle.Checker
 
 	grants map[string]Grant
 }
@@ -176,11 +180,11 @@ func (h *Handler) register(supported []string, gs ...Grant) {
 func (h *Handler) Mount(m router.Mux) {
 	h.grants = map[string]Grant{}
 	h.register(h.SupportedGrantTypes,
-		&clientCredentials{issuer: h.Issuer, logger: h.Logger},
-		&password{issuer: h.Issuer, logger: h.Logger, connectorID: h.PasswordConnector, storage: h.Storage, sessionsEnabled: h.SessionsEnabled, now: h.Now},
-		&tokenExchange{issuer: h.Issuer, logger: h.Logger, idJAG: newIDJAG(h.IDJAG, h.Issuer, h.Sessions, h.IDJAGMetrics, h.Logger)},
-		&authorizationCode{issuer: h.Issuer, storage: h.Storage, connectors: h.Connectors, now: h.Now, logger: h.Logger},
-		&refresh{storage: h.Storage, issuer: h.Issuer, policy: h.RefreshPolicy, sessions: h.Sessions, sessionsEnabled: h.SessionsEnabled, now: h.Now, logger: h.Logger},
+		&clientCredentials{issuer: h.Issuer, logger: h.Logger, lifecycle: h.Lifecycle},
+		&password{issuer: h.Issuer, logger: h.Logger, connectorID: h.PasswordConnector, storage: h.Storage, sessionsEnabled: h.SessionsEnabled, now: h.Now, lifecycle: h.Lifecycle},
+		&tokenExchange{issuer: h.Issuer, logger: h.Logger, idJAG: newIDJAG(h.IDJAG, h.Issuer, h.Sessions, h.IDJAGMetrics, h.Logger, h.Lifecycle), lifecycle: h.Lifecycle},
+		&authorizationCode{issuer: h.Issuer, storage: h.Storage, connectors: h.Connectors, now: h.Now, logger: h.Logger, lifecycle: h.Lifecycle},
+		&refresh{storage: h.Storage, issuer: h.Issuer, policy: h.RefreshPolicy, sessions: h.Sessions, sessionsEnabled: h.SessionsEnabled, now: h.Now, logger: h.Logger, lifecycle: h.Lifecycle},
 		&deviceCode{storage: h.Storage, now: h.Now, logger: h.Logger},
 	)
 	m.HandleCORS("/token", h.handleToken)

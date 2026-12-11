@@ -14,6 +14,7 @@ import (
 	"github.com/dexidp/dex/connector"
 	"github.com/dexidp/dex/server/connectors"
 	"github.com/dexidp/dex/server/internal"
+	"github.com/dexidp/dex/server/lifecycle"
 	"github.com/dexidp/dex/server/oauth2"
 	"github.com/dexidp/dex/server/session"
 	"github.com/dexidp/dex/server/tokens"
@@ -32,6 +33,7 @@ type refresh struct {
 	sessionsEnabled bool
 	now             func() time.Time
 	logger          *slog.Logger
+	lifecycle       *lifecycle.Checker
 }
 
 func (g *refresh) GrantType() string {
@@ -78,6 +80,15 @@ func (g *refresh) Authorize(ctx context.Context, req *Request, client storage.Cl
 	scopes, oerr := g.refreshScopes(req, refreshToken)
 	if oerr != nil {
 		return nil, oerr
+	}
+
+	// The authorization must still be current. The refresh token's CreatedAt
+	// is its original grant, kept across rotation: a revocation retires the
+	// whole chain, and re-enabling the principal does not revive it.
+	subject := lifecycle.Subject{ConnectorID: refreshToken.ConnectorID, UserID: refreshToken.Claims.UserID, ClientID: client.ID}
+	if err := g.lifecycle.Active(ctx, subject, refreshToken.CreatedAt); err != nil {
+		g.logger.InfoContext(ctx, "refresh refused by authorization control", "client_id", client.ID, "err", err)
+		return nil, lifecycle.GrantError(err)
 	}
 
 	// Resolved before anything is rotated or read from the connector: a token whose
@@ -150,6 +161,16 @@ func (g *refresh) Authorize(ctx context.Context, req *Request, client storage.Cl
 			g.logger.ErrorContext(ctx, "failed to rotate refresh token", "err", err)
 		}
 		return nil, rotateError(err)
+	}
+
+	// The rotation may have waited for the upstream connector, longer than
+	// the settle window of a revocation (lifecycle.Checker): check again, so
+	// a revocation committed meanwhile is not answered with an active access
+	// token. The rotated refresh token keeps the grant's CreatedAt, so the
+	// revocation retires it as well.
+	if err := g.lifecycle.Active(ctx, subject, refreshToken.CreatedAt); err != nil {
+		g.logger.InfoContext(ctx, "refresh refused by authorization control after rotation", "client_id", client.ID, "err", err)
+		return nil, lifecycle.GrantError(err)
 	}
 
 	auth := tokens.Authorization{

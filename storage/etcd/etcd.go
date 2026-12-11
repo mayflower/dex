@@ -26,6 +26,7 @@ const (
 	deviceTokenPrefix    = "device_token/"
 	userIdentityPrefix   = "user_identity/"
 	authSessionPrefix    = "auth_session/"
+	authzControlPrefix   = "authz_control/"
 
 	// defaultStorageTimeout will be applied to all storage's operations.
 	defaultStorageTimeout = 5 * time.Second

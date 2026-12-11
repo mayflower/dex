@@ -23,6 +23,7 @@ import (
 	"github.com/dexidp/dex/server/grants"
 	"github.com/dexidp/dex/server/home"
 	"github.com/dexidp/dex/server/introspection"
+	"github.com/dexidp/dex/server/lifecycle"
 	"github.com/dexidp/dex/server/logout"
 	"github.com/dexidp/dex/server/mfa"
 	"github.com/dexidp/dex/server/oauth2"
@@ -265,6 +266,11 @@ func (s *Server) mount(routes router.Mux, c Config, rc resolvedConfig) {
 	// rest.
 	sessions := s.sessions
 
+	// One authorization-control checker for every issuance path and
+	// introspection: a control committed to storage is observed by the next
+	// check on every replica.
+	lc := &lifecycle.Checker{Storage: s.storage, Logger: s.logger, Now: rc.now}
+
 	for _, h := range []router.Handler{
 		s.discovery,
 		&grants.Handler{
@@ -280,11 +286,13 @@ func (s *Server) mount(routes router.Mux, c Config, rc resolvedConfig) {
 			SupportedGrantTypes: rc.grantTypes,
 			IDJAG:               c.IDJAG,
 			IDJAGMetrics:        idJAGMetrics(c),
+			Lifecycle:           lc,
 		},
 		&userinfo.Handler{
-			Issuer: s.issuerURL.String(),
-			Signer: c.Signer,
-			Logger: s.logger,
+			Issuer:    s.issuerURL.String(),
+			Signer:    c.Signer,
+			Logger:    s.logger,
+			Lifecycle: lc,
 		},
 		&introspection.Handler{
 			Issuer:        s.issuerURL.String(),
@@ -293,6 +301,7 @@ func (s *Server) mount(routes router.Mux, c Config, rc resolvedConfig) {
 			Logger:        s.logger,
 			RefreshPolicy: c.RefreshTokenPolicy,
 			Sessions:      sessions,
+			Lifecycle:     lc,
 		},
 		&device.Handler{
 			IssuerURL:        s.issuerURL,
@@ -303,6 +312,7 @@ func (s *Server) mount(routes router.Mux, c Config, rc resolvedConfig) {
 			Logger:           s.logger,
 			Issuer:           s.issuer,
 			Connectors:       s.connectors,
+			Lifecycle:        lc,
 		},
 		&home.Handler{
 			IssuerURL: s.issuerURL,
@@ -328,6 +338,7 @@ func (s *Server) mount(routes router.Mux, c Config, rc resolvedConfig) {
 			MFAEnabled:             len(c.MFAProviders) > 0,
 			DefaultMFAChain:        c.DefaultMFAChain,
 			SkipApproval:           c.SkipApprovalScreen,
+			Lifecycle:              lc,
 		},
 		&mfa.Handler{
 			Storage:         s.storage,

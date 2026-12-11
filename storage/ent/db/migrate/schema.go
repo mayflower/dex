@@ -92,6 +92,17 @@ var (
 		Columns:    AuthSessionsColumns,
 		PrimaryKey: []*schema.Column{AuthSessionsColumns[0]},
 	}
+	// AuthorizationControlsColumns holds the columns for the "authorization_controls" table.
+	AuthorizationControlsColumns = []*schema.Column{
+		{Name: "id", Type: field.TypeString, Unique: true, Size: 2147483647, SchemaType: map[string]string{"mysql": "varchar(384)", "postgres": "text", "sqlite3": "text"}},
+		{Name: "data", Type: field.TypeBytes},
+	}
+	// AuthorizationControlsTable holds the schema information for the "authorization_controls" table.
+	AuthorizationControlsTable = &schema.Table{
+		Name:       "authorization_controls",
+		Columns:    AuthorizationControlsColumns,
+		PrimaryKey: []*schema.Column{AuthorizationControlsColumns[0]},
+	}
 	// ConnectorsColumns holds the columns for the "connectors" table.
 	ConnectorsColumns = []*schema.Column{
 		{Name: "id", Type: field.TypeString, Unique: true, Size: 100, SchemaType: map[string]string{"mysql": "varchar(384)", "postgres": "text", "sqlite3": "text"}},
@@ -264,6 +275,7 @@ var (
 		AuthCodesTable,
 		AuthRequestsTable,
 		AuthSessionsTable,
+		AuthorizationControlsTable,
 		ConnectorsTable,
 		DeviceRequestsTable,
 		DeviceTokensTable,

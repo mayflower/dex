@@ -2,15 +2,18 @@ package userinfo
 
 import (
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"strings"
 
 	"github.com/coreos/go-oidc/v3/oidc"
 
+	"github.com/dexidp/dex/server/lifecycle"
 	"github.com/dexidp/dex/server/oauth2"
 	"github.com/dexidp/dex/server/router"
 	"github.com/dexidp/dex/server/signer"
+	"github.com/dexidp/dex/server/tokens"
 )
 
 // Handler serves the OIDC /userinfo endpoint.
@@ -18,6 +21,9 @@ type Handler struct {
 	Issuer string
 	Signer signer.Signer
 	Logger *slog.Logger
+	// Lifecycle rejects tokens whose authorization a control disabled or
+	// retired. Nil checks nothing.
+	Lifecycle *lifecycle.Checker
 }
 
 // Mount registers the userinfo route.
@@ -37,15 +43,19 @@ func (h *Handler) handle(w http.ResponseWriter, r *http.Request) {
 	}
 	rawIDToken := auth[len(prefix):]
 
+	// RFC 6750 §3.1, referenced by OIDC Core §5.3.3: an expired, malformed or
+	// otherwise invalid access token is answered with 401 and invalid_token,
+	// so that a client knows to refresh it rather than give up.
+	invalidToken := func() {
+		w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token"`)
+		h.writeError(w, oauth2.InvalidToken, "Invalid bearer token.", http.StatusUnauthorized)
+	}
+
 	verifier := oidc.NewVerifier(h.Issuer, &signer.KeySet{Signer: h.Signer, AcceptAccessTokens: true}, &oidc.Config{SkipClientIDCheck: true})
 	idToken, err := verifier.Verify(ctx, rawIDToken)
 	if err != nil {
 		h.Logger.ErrorContext(ctx, "failed to verify ID token", "err", err)
-		// RFC 6750 §3.1, referenced by OIDC Core §5.3.3: an expired, malformed or
-		// otherwise invalid access token is answered with 401 and invalid_token,
-		// so that a client knows to refresh it rather than give up.
-		w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token"`)
-		h.writeError(w, oauth2.InvalidToken, "Invalid bearer token.", http.StatusUnauthorized)
+		invalidToken()
 		return
 	}
 
@@ -53,6 +63,30 @@ func (h *Handler) handle(w http.ResponseWriter, r *http.Request) {
 	if err := idToken.Claims(&claims); err != nil {
 		h.Logger.ErrorContext(ctx, "failed to decode ID token claims", "err", err)
 		h.writeError(w, oauth2.ServerError, "", http.StatusInternalServerError)
+		return
+	}
+
+	// An online check: a token whose authorization was disabled or revoked
+	// is invalid here, as at introspection.
+	var party struct {
+		AZP string `json:"azp"`
+	}
+	if err := json.Unmarshal(claims, &party); err != nil {
+		invalidToken()
+		return
+	}
+	userID, connID, err := tokens.ParseSubject(idToken.Subject)
+	if err != nil {
+		invalidToken()
+		return
+	}
+	clientID, _ := tokens.GetClientID(idToken.Audience, party.AZP)
+	if err := h.Lifecycle.Active(ctx, lifecycle.Subject{ConnectorID: connID, UserID: userID, ClientID: clientID}, idToken.IssuedAt); err != nil {
+		if errors.Is(err, lifecycle.ErrUnavailable) {
+			h.writeError(w, oauth2.ServerError, "", http.StatusInternalServerError)
+			return
+		}
+		invalidToken()
 		return
 	}
 

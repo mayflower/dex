@@ -150,6 +150,13 @@ type Storage interface {
 	UpdateConnector(ctx context.Context, id string, updater func(c Connector) (Connector, error)) error
 	UpdateDeviceToken(ctx context.Context, deviceCode string, updater func(t DeviceToken) (DeviceToken, error)) error
 
+	// Authorization controls (lifecycle state per target). CreateAuthorizationControl
+	// returns ErrAlreadyExists for an existing ID; controls are never deleted.
+	CreateAuthorizationControl(ctx context.Context, c AuthorizationControl) error
+	GetAuthorizationControl(ctx context.Context, id string) (AuthorizationControl, error)
+	ListAuthorizationControls(ctx context.Context) ([]AuthorizationControl, error)
+	UpdateAuthorizationControl(ctx context.Context, id string, updater func(c AuthorizationControl) (AuthorizationControl, error)) error
+
 	// GarbageCollect deletes all expired AuthCodes,
 	// AuthRequests, DeviceRequests, and DeviceTokens.
 	GarbageCollect(ctx context.Context, now time.Time) (GCResult, error)

@@ -153,3 +153,12 @@ func GenSubject(userID string, connID string) (string, error) {
 
 	return internal.Marshal(sub)
 }
+
+// ParseSubject decodes an ID token subject into its user and connector IDs.
+func ParseSubject(sub string) (userID, connID string, err error) {
+	var s internal.IDTokenSubject
+	if err := internal.Unmarshal(sub, &s); err != nil {
+		return "", "", err
+	}
+	return s.UserId, s.ConnId, nil
+}

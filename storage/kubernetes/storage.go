@@ -27,6 +27,7 @@ const (
 	kindDeviceToken     = "DeviceToken"
 	kindUserIdentity    = "UserIdentity"
 	kindAuthSession     = "AuthSession"
+	kindAuthzControl    = "AuthorizationControl"
 )
 
 const (
@@ -42,6 +43,7 @@ const (
 	resourceDeviceToken     = "devicetokens"
 	resourceUserIdentity    = "useridentities"
 	resourceAuthSession     = "authsessions"
+	resourceAuthzControl    = "authorizationcontrols"
 )
 
 const (

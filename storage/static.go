@@ -38,6 +38,23 @@ func (s staticClientsStorage) GetClient(ctx context.Context, id string) (Client,
 	return s.Storage.GetClient(ctx, id)
 }
 
+// IsStaticClient reports whether id names a client from the configuration
+// file, which the storage holds read-only: it cannot be updated or deleted.
+func IsStaticClient(s Storage, id string) bool {
+	for {
+		switch v := s.(type) {
+		case staticClientsStorage:
+			return v.isStatic(id)
+		case staticPasswordsStorage:
+			s = v.Storage
+		case staticConnectorsStorage:
+			s = v.Storage
+		default:
+			return false
+		}
+	}
+}
+
 func (s staticClientsStorage) isStatic(id string) bool {
 	_, ok := s.clientsByID[id]
 	return ok

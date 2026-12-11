@@ -176,6 +176,44 @@ func createAndListClients(cli api.DexClient) error {
 	return nil
 }
 
+// disableAndEnableClient disables a client through its authorization
+// control, which stops new tokens and retires the ones it holds, lists the
+// controls and enables it again; the retired tokens stay retired.
+func disableAndEnableClient(cli api.DexClient) error {
+	target := &api.AuthorizationTarget{Scope: "client", ClientId: "billing-service"}
+
+	resp, err := cli.UpdateAuthorizationControl(context.TODO(), &api.UpdateAuthorizationControlReq{
+		Target: target,
+		Action: api.AuthorizationAction_AUTHORIZATION_ACTION_DISABLE,
+		Reason: "example: key compromise",
+	})
+	if err != nil {
+		return fmt.Errorf("failed to disable client: %v", err)
+	}
+	log.Printf("Disabled client %s: disabled=%t, revoked before %d", target.ClientId, resp.Control.Disabled, resp.Control.RevokedBefore)
+
+	listResp, err := cli.ListAuthorizationControls(context.TODO(), &api.ListAuthorizationControlsReq{})
+	if err != nil {
+		return fmt.Errorf("failed to list authorization controls: %v", err)
+	}
+
+	log.Print("Listing Authorization Controls:\n")
+	for _, c := range listResp.Controls {
+		log.Printf("Scope: %s, Client: %s, Disabled: %t, Reason: %s", c.Target.Scope, c.Target.ClientId, c.Disabled, c.Reason)
+	}
+
+	if _, err := cli.UpdateAuthorizationControl(context.TODO(), &api.UpdateAuthorizationControlReq{
+		Target: target,
+		Action: api.AuthorizationAction_AUTHORIZATION_ACTION_ENABLE,
+		Reason: "example: key rotated",
+	}); err != nil {
+		return fmt.Errorf("failed to enable client: %v", err)
+	}
+	log.Printf("Enabled client %s", target.ClientId)
+
+	return nil
+}
+
 func main() {
 	caCrt := flag.String("ca-crt", "", "CA certificate")
 	clientCrt := flag.String("client-crt", "", "Client certificate")
@@ -197,5 +235,9 @@ func main() {
 
 	if err := createAndListClients(client); err != nil {
 		log.Fatalf("testClients failed: %v", err)
+	}
+
+	if err := disableAndEnableClient(client); err != nil {
+		log.Fatalf("testAuthorizationControls failed: %v", err)
 	}
 }

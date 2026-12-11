@@ -8,12 +8,14 @@ package authflow
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/url"
 	"slices"
 	"strconv"
 	"time"
 
+	"github.com/dexidp/dex/server/lifecycle"
 	"github.com/dexidp/dex/server/oauth2"
 	"github.com/dexidp/dex/server/tokens"
 	"github.com/dexidp/dex/storage"
@@ -23,9 +25,29 @@ import (
 // it mints the code (and, for implicit/hybrid flows, the tokens) and redirects
 // the browser back to the client, or renders the out-of-band page.
 func (h *Handler) writeResponse(w http.ResponseWriter, r *http.Request, authReq storage.AuthRequest) {
-	h.Sessions.UpdateTokenIssuedAt(r, authReq.ClientID)
-
 	ctx := r.Context()
+	// No code or token for a principal, client or relationship an
+	// authorization control disabled. The code is checked again when it is
+	// redeemed; implicit and hybrid tokens are issued right here. Checked
+	// before anything is recorded or consumed.
+	if err := h.Lifecycle.Authorize(ctx, lifecycle.Subject{ConnectorID: authReq.ConnectorID, UserID: authReq.Claims.UserID, ClientID: authReq.ClientID}); err != nil {
+		h.Logger.InfoContext(ctx, "authorization refused by authorization control", "client_id", authReq.ClientID, "err", err)
+		if errors.Is(err, lifecycle.ErrUnavailable) {
+			h.renderError(r, w, http.StatusInternalServerError, "Internal server error.")
+			return
+		}
+		if authReq.RedirectURI == oauth2.RedirectURIOOB {
+			// No client to redirect to: the out-of-band page is Dex's own.
+			h.renderError(r, w, http.StatusForbidden, "This authorization has been disabled.")
+			return
+		}
+		// The redirect URI was verified when the request was parsed, so the
+		// refusal goes to the client (RFC 6749 §4.1.2.1).
+		h.redirectWithError(w, r, &authReq, oauth2.AccessDenied, "This authorization has been disabled.")
+		return
+	}
+
+	h.Sessions.UpdateTokenIssuedAt(r, authReq.ClientID)
 	if h.Now().After(authReq.Expiry) {
 		h.renderError(r, w, http.StatusBadRequest, "User session has expired.")
 		return
@@ -171,7 +193,7 @@ func (h *Handler) issueCode(ctx context.Context, w http.ResponseWriter, r *http.
 		Nonce:         authReq.Nonce,
 		Scopes:        authReq.Scopes,
 		Claims:        authReq.Claims,
-		Expiry:        h.Now().Add(time.Minute * 30),
+		Expiry:        h.Now().Add(tokens.AuthCodeLifetime),
 		RedirectURI:   authReq.RedirectURI,
 		ConnectorData: authReq.ConnectorData,
 		PKCE:          authReq.PKCE,

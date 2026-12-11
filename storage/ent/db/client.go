@@ -15,6 +15,7 @@ import (
 	"entgo.io/ent/dialect"
 	"entgo.io/ent/dialect/sql"
 	"github.com/dexidp/dex/storage/ent/db/authcode"
+	"github.com/dexidp/dex/storage/ent/db/authorizationcontrol"
 	"github.com/dexidp/dex/storage/ent/db/authrequest"
 	"github.com/dexidp/dex/storage/ent/db/authsession"
 	"github.com/dexidp/dex/storage/ent/db/connector"
@@ -39,6 +40,8 @@ type Client struct {
 	AuthRequest *AuthRequestClient
 	// AuthSession is the client for interacting with the AuthSession builders.
 	AuthSession *AuthSessionClient
+	// AuthorizationControl is the client for interacting with the AuthorizationControl builders.
+	AuthorizationControl *AuthorizationControlClient
 	// Connector is the client for interacting with the Connector builders.
 	Connector *ConnectorClient
 	// DeviceRequest is the client for interacting with the DeviceRequest builders.
@@ -71,6 +74,7 @@ func (c *Client) init() {
 	c.AuthCode = NewAuthCodeClient(c.config)
 	c.AuthRequest = NewAuthRequestClient(c.config)
 	c.AuthSession = NewAuthSessionClient(c.config)
+	c.AuthorizationControl = NewAuthorizationControlClient(c.config)
 	c.Connector = NewConnectorClient(c.config)
 	c.DeviceRequest = NewDeviceRequestClient(c.config)
 	c.DeviceToken = NewDeviceTokenClient(c.config)
@@ -170,20 +174,21 @@ func (c *Client) Tx(ctx context.Context) (*Tx, error) {
 	cfg := c.config
 	cfg.driver = tx
 	return &Tx{
-		ctx:            ctx,
-		config:         cfg,
-		AuthCode:       NewAuthCodeClient(cfg),
-		AuthRequest:    NewAuthRequestClient(cfg),
-		AuthSession:    NewAuthSessionClient(cfg),
-		Connector:      NewConnectorClient(cfg),
-		DeviceRequest:  NewDeviceRequestClient(cfg),
-		DeviceToken:    NewDeviceTokenClient(cfg),
-		Keys:           NewKeysClient(cfg),
-		OAuth2Client:   NewOAuth2ClientClient(cfg),
-		OfflineSession: NewOfflineSessionClient(cfg),
-		Password:       NewPasswordClient(cfg),
-		RefreshToken:   NewRefreshTokenClient(cfg),
-		UserIdentity:   NewUserIdentityClient(cfg),
+		ctx:                  ctx,
+		config:               cfg,
+		AuthCode:             NewAuthCodeClient(cfg),
+		AuthRequest:          NewAuthRequestClient(cfg),
+		AuthSession:          NewAuthSessionClient(cfg),
+		AuthorizationControl: NewAuthorizationControlClient(cfg),
+		Connector:            NewConnectorClient(cfg),
+		DeviceRequest:        NewDeviceRequestClient(cfg),
+		DeviceToken:          NewDeviceTokenClient(cfg),
+		Keys:                 NewKeysClient(cfg),
+		OAuth2Client:         NewOAuth2ClientClient(cfg),
+		OfflineSession:       NewOfflineSessionClient(cfg),
+		Password:             NewPasswordClient(cfg),
+		RefreshToken:         NewRefreshTokenClient(cfg),
+		UserIdentity:         NewUserIdentityClient(cfg),
 	}, nil
 }
 
@@ -201,20 +206,21 @@ func (c *Client) BeginTx(ctx context.Context, opts *sql.TxOptions) (*Tx, error) 
 	cfg := c.config
 	cfg.driver = &txDriver{tx: tx, drv: c.driver}
 	return &Tx{
-		ctx:            ctx,
-		config:         cfg,
-		AuthCode:       NewAuthCodeClient(cfg),
-		AuthRequest:    NewAuthRequestClient(cfg),
-		AuthSession:    NewAuthSessionClient(cfg),
-		Connector:      NewConnectorClient(cfg),
-		DeviceRequest:  NewDeviceRequestClient(cfg),
-		DeviceToken:    NewDeviceTokenClient(cfg),
-		Keys:           NewKeysClient(cfg),
-		OAuth2Client:   NewOAuth2ClientClient(cfg),
-		OfflineSession: NewOfflineSessionClient(cfg),
-		Password:       NewPasswordClient(cfg),
-		RefreshToken:   NewRefreshTokenClient(cfg),
-		UserIdentity:   NewUserIdentityClient(cfg),
+		ctx:                  ctx,
+		config:               cfg,
+		AuthCode:             NewAuthCodeClient(cfg),
+		AuthRequest:          NewAuthRequestClient(cfg),
+		AuthSession:          NewAuthSessionClient(cfg),
+		AuthorizationControl: NewAuthorizationControlClient(cfg),
+		Connector:            NewConnectorClient(cfg),
+		DeviceRequest:        NewDeviceRequestClient(cfg),
+		DeviceToken:          NewDeviceTokenClient(cfg),
+		Keys:                 NewKeysClient(cfg),
+		OAuth2Client:         NewOAuth2ClientClient(cfg),
+		OfflineSession:       NewOfflineSessionClient(cfg),
+		Password:             NewPasswordClient(cfg),
+		RefreshToken:         NewRefreshTokenClient(cfg),
+		UserIdentity:         NewUserIdentityClient(cfg),
 	}, nil
 }
 
@@ -244,9 +250,9 @@ func (c *Client) Close() error {
 // In order to add hooks to a specific client, call: `client.Node.Use(...)`.
 func (c *Client) Use(hooks ...Hook) {
 	for _, n := range []interface{ Use(...Hook) }{
-		c.AuthCode, c.AuthRequest, c.AuthSession, c.Connector, c.DeviceRequest,
-		c.DeviceToken, c.Keys, c.OAuth2Client, c.OfflineSession, c.Password,
-		c.RefreshToken, c.UserIdentity,
+		c.AuthCode, c.AuthRequest, c.AuthSession, c.AuthorizationControl, c.Connector,
+		c.DeviceRequest, c.DeviceToken, c.Keys, c.OAuth2Client, c.OfflineSession,
+		c.Password, c.RefreshToken, c.UserIdentity,
 	} {
 		n.Use(hooks...)
 	}
@@ -256,9 +262,9 @@ func (c *Client) Use(hooks ...Hook) {
 // In order to add interceptors to a specific client, call: `client.Node.Intercept(...)`.
 func (c *Client) Intercept(interceptors ...Interceptor) {
 	for _, n := range []interface{ Intercept(...Interceptor) }{
-		c.AuthCode, c.AuthRequest, c.AuthSession, c.Connector, c.DeviceRequest,
-		c.DeviceToken, c.Keys, c.OAuth2Client, c.OfflineSession, c.Password,
-		c.RefreshToken, c.UserIdentity,
+		c.AuthCode, c.AuthRequest, c.AuthSession, c.AuthorizationControl, c.Connector,
+		c.DeviceRequest, c.DeviceToken, c.Keys, c.OAuth2Client, c.OfflineSession,
+		c.Password, c.RefreshToken, c.UserIdentity,
 	} {
 		n.Intercept(interceptors...)
 	}
@@ -273,6 +279,8 @@ func (c *Client) Mutate(ctx context.Context, m Mutation) (Value, error) {
 		return c.AuthRequest.mutate(ctx, m)
 	case *AuthSessionMutation:
 		return c.AuthSession.mutate(ctx, m)
+	case *AuthorizationControlMutation:
+		return c.AuthorizationControl.mutate(ctx, m)
 	case *ConnectorMutation:
 		return c.Connector.mutate(ctx, m)
 	case *DeviceRequestMutation:
@@ -692,6 +700,139 @@ func (c *AuthSessionClient) mutate(ctx context.Context, m *AuthSessionMutation) 
 		return (&AuthSessionDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
 	default:
 		return nil, fmt.Errorf("db: unknown AuthSession mutation op: %q", m.Op())
+	}
+}
+
+// AuthorizationControlClient is a client for the AuthorizationControl schema.
+type AuthorizationControlClient struct {
+	config
+}
+
+// NewAuthorizationControlClient returns a client for the AuthorizationControl from the given config.
+func NewAuthorizationControlClient(c config) *AuthorizationControlClient {
+	return &AuthorizationControlClient{config: c}
+}
+
+// Use adds a list of mutation hooks to the hooks stack.
+// A call to `Use(f, g, h)` equals to `authorizationcontrol.Hooks(f(g(h())))`.
+func (c *AuthorizationControlClient) Use(hooks ...Hook) {
+	c.hooks.AuthorizationControl = append(c.hooks.AuthorizationControl, hooks...)
+}
+
+// Intercept adds a list of query interceptors to the interceptors stack.
+// A call to `Intercept(f, g, h)` equals to `authorizationcontrol.Intercept(f(g(h())))`.
+func (c *AuthorizationControlClient) Intercept(interceptors ...Interceptor) {
+	c.inters.AuthorizationControl = append(c.inters.AuthorizationControl, interceptors...)
+}
+
+// Create returns a builder for creating a AuthorizationControl entity.
+func (c *AuthorizationControlClient) Create() *AuthorizationControlCreate {
+	mutation := newAuthorizationControlMutation(c.config, OpCreate)
+	return &AuthorizationControlCreate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// CreateBulk returns a builder for creating a bulk of AuthorizationControl entities.
+func (c *AuthorizationControlClient) CreateBulk(builders ...*AuthorizationControlCreate) *AuthorizationControlCreateBulk {
+	return &AuthorizationControlCreateBulk{config: c.config, builders: builders}
+}
+
+// MapCreateBulk creates a bulk creation builder from the given slice. For each item in the slice, the function creates
+// a builder and applies setFunc on it.
+func (c *AuthorizationControlClient) MapCreateBulk(slice any, setFunc func(*AuthorizationControlCreate, int)) *AuthorizationControlCreateBulk {
+	rv := reflect.ValueOf(slice)
+	if rv.Kind() != reflect.Slice {
+		return &AuthorizationControlCreateBulk{err: fmt.Errorf("calling to AuthorizationControlClient.MapCreateBulk with wrong type %T, need slice", slice)}
+	}
+	builders := make([]*AuthorizationControlCreate, rv.Len())
+	for i := 0; i < rv.Len(); i++ {
+		builders[i] = c.Create()
+		setFunc(builders[i], i)
+	}
+	return &AuthorizationControlCreateBulk{config: c.config, builders: builders}
+}
+
+// Update returns an update builder for AuthorizationControl.
+func (c *AuthorizationControlClient) Update() *AuthorizationControlUpdate {
+	mutation := newAuthorizationControlMutation(c.config, OpUpdate)
+	return &AuthorizationControlUpdate{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOne returns an update builder for the given entity.
+func (c *AuthorizationControlClient) UpdateOne(_m *AuthorizationControl) *AuthorizationControlUpdateOne {
+	mutation := newAuthorizationControlMutation(c.config, OpUpdateOne, withAuthorizationControl(_m))
+	return &AuthorizationControlUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// UpdateOneID returns an update builder for the given id.
+func (c *AuthorizationControlClient) UpdateOneID(id string) *AuthorizationControlUpdateOne {
+	mutation := newAuthorizationControlMutation(c.config, OpUpdateOne, withAuthorizationControlID(id))
+	return &AuthorizationControlUpdateOne{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// Delete returns a delete builder for AuthorizationControl.
+func (c *AuthorizationControlClient) Delete() *AuthorizationControlDelete {
+	mutation := newAuthorizationControlMutation(c.config, OpDelete)
+	return &AuthorizationControlDelete{config: c.config, hooks: c.Hooks(), mutation: mutation}
+}
+
+// DeleteOne returns a builder for deleting the given entity.
+func (c *AuthorizationControlClient) DeleteOne(_m *AuthorizationControl) *AuthorizationControlDeleteOne {
+	return c.DeleteOneID(_m.ID)
+}
+
+// DeleteOneID returns a builder for deleting the given entity by its id.
+func (c *AuthorizationControlClient) DeleteOneID(id string) *AuthorizationControlDeleteOne {
+	builder := c.Delete().Where(authorizationcontrol.ID(id))
+	builder.mutation.id = &id
+	builder.mutation.op = OpDeleteOne
+	return &AuthorizationControlDeleteOne{builder}
+}
+
+// Query returns a query builder for AuthorizationControl.
+func (c *AuthorizationControlClient) Query() *AuthorizationControlQuery {
+	return &AuthorizationControlQuery{
+		config: c.config,
+		ctx:    &QueryContext{Type: TypeAuthorizationControl},
+		inters: c.Interceptors(),
+	}
+}
+
+// Get returns a AuthorizationControl entity by its id.
+func (c *AuthorizationControlClient) Get(ctx context.Context, id string) (*AuthorizationControl, error) {
+	return c.Query().Where(authorizationcontrol.ID(id)).Only(ctx)
+}
+
+// GetX is like Get, but panics if an error occurs.
+func (c *AuthorizationControlClient) GetX(ctx context.Context, id string) *AuthorizationControl {
+	obj, err := c.Get(ctx, id)
+	if err != nil {
+		panic(err)
+	}
+	return obj
+}
+
+// Hooks returns the client hooks.
+func (c *AuthorizationControlClient) Hooks() []Hook {
+	return c.hooks.AuthorizationControl
+}
+
+// Interceptors returns the client interceptors.
+func (c *AuthorizationControlClient) Interceptors() []Interceptor {
+	return c.inters.AuthorizationControl
+}
+
+func (c *AuthorizationControlClient) mutate(ctx context.Context, m *AuthorizationControlMutation) (Value, error) {
+	switch m.Op() {
+	case OpCreate:
+		return (&AuthorizationControlCreate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdate:
+		return (&AuthorizationControlUpdate{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpUpdateOne:
+		return (&AuthorizationControlUpdateOne{config: c.config, hooks: c.Hooks(), mutation: m}).Save(ctx)
+	case OpDelete, OpDeleteOne:
+		return (&AuthorizationControlDelete{config: c.config, hooks: c.Hooks(), mutation: m}).Exec(ctx)
+	default:
+		return nil, fmt.Errorf("db: unknown AuthorizationControl mutation op: %q", m.Op())
 	}
 }
 
@@ -1895,12 +2036,13 @@ func (c *UserIdentityClient) mutate(ctx context.Context, m *UserIdentityMutation
 // hooks and interceptors per client, for fast access.
 type (
 	hooks struct {
-		AuthCode, AuthRequest, AuthSession, Connector, DeviceRequest, DeviceToken, Keys,
-		OAuth2Client, OfflineSession, Password, RefreshToken, UserIdentity []ent.Hook
+		AuthCode, AuthRequest, AuthSession, AuthorizationControl, Connector,
+		DeviceRequest, DeviceToken, Keys, OAuth2Client, OfflineSession, Password,
+		RefreshToken, UserIdentity []ent.Hook
 	}
 	inters struct {
-		AuthCode, AuthRequest, AuthSession, Connector, DeviceRequest, DeviceToken, Keys,
-		OAuth2Client, OfflineSession, Password, RefreshToken,
-		UserIdentity []ent.Interceptor
+		AuthCode, AuthRequest, AuthSession, AuthorizationControl, Connector,
+		DeviceRequest, DeviceToken, Keys, OAuth2Client, OfflineSession, Password,
+		RefreshToken, UserIdentity []ent.Interceptor
 	}
 )

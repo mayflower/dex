@@ -534,6 +534,68 @@ message RevokeConsentResp {
   bool not_found = 1;
 }
 
+// AuthorizationTarget names what an authorization control applies to. Field
+// numbers 2, 3 and 7 are kept free for the fields of target scopes added
+// later.
+message AuthorizationTarget {
+  // scope is one of "principal" (connector_id and subject), "client"
+  // (client_id) or "user_client" (connector_id, subject and client_id).
+  string scope = 1;
+  // connector_id is the principal's connector. It is empty for a client
+  // acting for itself through client_credentials, as in the tokens Dex
+  // issues for that grant; no connector can have an empty ID.
+  string connector_id = 4;
+  // subject is the principal's user ID in that connector, or the client ID
+  // for a client acting for itself.
+  string subject = 5;
+  string client_id = 6;
+}
+
+// AuthorizationControl is the lifecycle state of one target.
+message AuthorizationControl {
+  AuthorizationTarget target = 1;
+  // disabled blocks new authority for the target.
+  bool disabled = 2;
+  // revoked_before (Unix seconds) retires every credential issued earlier.
+  int64 revoked_before = 3;
+  string reason = 4;
+  int64 updated_at = 5;
+}
+
+// AuthorizationAction changes an authorization control.
+enum AuthorizationAction {
+  AUTHORIZATION_ACTION_UNSPECIFIED = 0;
+  // DISABLE stops new authority and retires existing credentials.
+  AUTHORIZATION_ACTION_DISABLE = 1;
+  // ENABLE allows new authority again; earlier credentials stay retired.
+  AUTHORIZATION_ACTION_ENABLE = 2;
+  // REVOKE retires existing credentials without disabling the target.
+  AUTHORIZATION_ACTION_REVOKE = 3;
+}
+
+// UpdateAuthorizationControlReq is a request to apply an action to the
+// control of one target. The reason (at most 1024 bytes) is stored with the
+// control.
+message UpdateAuthorizationControlReq {
+  AuthorizationTarget target = 1;
+  AuthorizationAction action = 2;
+  string reason = 3;
+}
+
+// UpdateAuthorizationControlResp returns the control after the action.
+message UpdateAuthorizationControlResp {
+  AuthorizationControl control = 1;
+}
+
+// ListAuthorizationControlsReq is a request to enumerate authorization
+// controls.
+message ListAuthorizationControlsReq {}
+
+// ListAuthorizationControlsResp returns a list of authorization controls.
+message ListAuthorizationControlsResp {
+  repeated AuthorizationControl controls = 1;
+}
+
 // Dex represents the dex gRPC service.
 service Dex {
   // GetClient gets a client.
@@ -601,4 +663,10 @@ service Dex {
   rpc DeleteMFASecret(DeleteMFASecretReq) returns (DeleteMFASecretResp) {};
   // RevokeConsent revokes consent for a specific client.
   rpc RevokeConsent(RevokeConsentReq) returns (RevokeConsentResp) {};
+  // UpdateAuthorizationControl disables, re-enables or revokes the
+  // authorization of a principal, a client or a principal's relationship
+  // with a client.
+  rpc UpdateAuthorizationControl(UpdateAuthorizationControlReq) returns (UpdateAuthorizationControlResp) {};
+  // ListAuthorizationControls lists all authorization controls.
+  rpc ListAuthorizationControls(ListAuthorizationControlsReq) returns (ListAuthorizationControlsResp) {};
 }

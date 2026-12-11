@@ -13,6 +13,7 @@ import (
 	"entgo.io/ent/dialect/sql"
 	"entgo.io/ent/dialect/sql/sqlgraph"
 	"github.com/dexidp/dex/storage/ent/db/authcode"
+	"github.com/dexidp/dex/storage/ent/db/authorizationcontrol"
 	"github.com/dexidp/dex/storage/ent/db/authrequest"
 	"github.com/dexidp/dex/storage/ent/db/authsession"
 	"github.com/dexidp/dex/storage/ent/db/connector"
@@ -84,18 +85,19 @@ var (
 func checkColumn(t, c string) error {
 	initCheck.Do(func() {
 		columnCheck = sql.NewColumnCheck(map[string]func(string) bool{
-			authcode.Table:       authcode.ValidColumn,
-			authrequest.Table:    authrequest.ValidColumn,
-			authsession.Table:    authsession.ValidColumn,
-			connector.Table:      connector.ValidColumn,
-			devicerequest.Table:  devicerequest.ValidColumn,
-			devicetoken.Table:    devicetoken.ValidColumn,
-			keys.Table:           keys.ValidColumn,
-			oauth2client.Table:   oauth2client.ValidColumn,
-			offlinesession.Table: offlinesession.ValidColumn,
-			password.Table:       password.ValidColumn,
-			refreshtoken.Table:   refreshtoken.ValidColumn,
-			useridentity.Table:   useridentity.ValidColumn,
+			authcode.Table:             authcode.ValidColumn,
+			authrequest.Table:          authrequest.ValidColumn,
+			authsession.Table:          authsession.ValidColumn,
+			authorizationcontrol.Table: authorizationcontrol.ValidColumn,
+			connector.Table:            connector.ValidColumn,
+			devicerequest.Table:        devicerequest.ValidColumn,
+			devicetoken.Table:          devicetoken.ValidColumn,
+			keys.Table:                 keys.ValidColumn,
+			oauth2client.Table:         oauth2client.ValidColumn,
+			offlinesession.Table:       offlinesession.ValidColumn,
+			password.Table:             password.ValidColumn,
+			refreshtoken.Table:         refreshtoken.ValidColumn,
+			useridentity.Table:         useridentity.ValidColumn,
 		})
 	})
 	return columnCheck(t, c)

@@ -10,6 +10,7 @@ import (
 
 	"github.com/dexidp/dex/connector"
 	"github.com/dexidp/dex/server/connectors"
+	"github.com/dexidp/dex/server/lifecycle"
 	"github.com/dexidp/dex/server/oauth2"
 	"github.com/dexidp/dex/server/tokens"
 	"github.com/dexidp/dex/server/useridentity"
@@ -25,6 +26,7 @@ type password struct {
 	storage         storage.Storage
 	sessionsEnabled bool
 	now             func() time.Time
+	lifecycle       *lifecycle.Checker
 }
 
 func (g *password) GrantType() string {
@@ -70,6 +72,10 @@ func (g *password) Authorize(ctx context.Context, req *Request, client storage.C
 	}
 	if !ok {
 		return nil, &oauth2.Error{Type: oauth2.AccessDenied, Description: "Invalid username or password", Status: http.StatusUnauthorized}
+	}
+	if err := g.lifecycle.Authorize(ctx, lifecycle.Subject{ConnectorID: g.connectorID, UserID: identity.UserID, ClientID: client.ID}); err != nil {
+		g.logger.InfoContext(ctx, "password grant refused by authorization control", "client_id", client.ID, "err", err)
+		return nil, lifecycle.GrantError(err)
 	}
 
 	// Enforce the account lock and persist the user identity the same way the

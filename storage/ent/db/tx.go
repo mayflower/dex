@@ -18,6 +18,8 @@ type Tx struct {
 	AuthRequest *AuthRequestClient
 	// AuthSession is the client for interacting with the AuthSession builders.
 	AuthSession *AuthSessionClient
+	// AuthorizationControl is the client for interacting with the AuthorizationControl builders.
+	AuthorizationControl *AuthorizationControlClient
 	// Connector is the client for interacting with the Connector builders.
 	Connector *ConnectorClient
 	// DeviceRequest is the client for interacting with the DeviceRequest builders.
@@ -170,6 +172,7 @@ func (tx *Tx) init() {
 	tx.AuthCode = NewAuthCodeClient(tx.config)
 	tx.AuthRequest = NewAuthRequestClient(tx.config)
 	tx.AuthSession = NewAuthSessionClient(tx.config)
+	tx.AuthorizationControl = NewAuthorizationControlClient(tx.config)
 	tx.Connector = NewConnectorClient(tx.config)
 	tx.DeviceRequest = NewDeviceRequestClient(tx.config)
 	tx.DeviceToken = NewDeviceTokenClient(tx.config)

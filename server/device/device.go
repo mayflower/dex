@@ -16,6 +16,7 @@ import (
 
 	"github.com/dexidp/dex/server/connectors"
 	"github.com/dexidp/dex/server/grants"
+	"github.com/dexidp/dex/server/lifecycle"
 	"github.com/dexidp/dex/server/oauth2"
 	"github.com/dexidp/dex/server/router"
 	"github.com/dexidp/dex/server/templates"
@@ -53,6 +54,9 @@ type Handler struct {
 	// via grants.ExchangeAuthCode.
 	Issuer     *tokens.Issuer
 	Connectors *connectors.Cache
+	// Lifecycle refuses the exchange for an authorization a control disabled
+	// or retired. Nil checks nothing.
+	Lifecycle *lifecycle.Checker
 }
 
 // Mount registers the device authorization routes.
@@ -411,8 +415,15 @@ func (h *Handler) completeDeviceAuthorization(w http.ResponseWriter, r *http.Req
 
 	// ExchangeAuthCode consumes the code (its atomic single-use gate) and returns
 	// what to issue; the tokens are minted here.
-	auth, withRefresh, err := grants.ExchangeAuthCode(ctx, h.Storage, h.Connectors, h.Logger, authCode, client)
+	auth, withRefresh, err := grants.ExchangeAuthCode(ctx, h.Storage, h.Connectors, h.Logger, h.Lifecycle, authCode, client)
 	if err != nil {
+		var oerr *oauth2.Error
+		if errors.As(err, &oerr) && oerr.Status < http.StatusInternalServerError {
+			// Refused, for example by an authorization control: not a server
+			// failure.
+			h.Logger.InfoContext(ctx, "auth code exchange refused", "client_id", deviceReq.ClientID, "err", err)
+			return "", &deviceFlowError{status: oerr.Status, message: "Authorization failed."}
+		}
 		h.Logger.ErrorContext(ctx, "could not exchange auth code for client", "client_id", deviceReq.ClientID, "err", err)
 		return "", &deviceFlowError{status: http.StatusInternalServerError, message: "Failed to exchange auth code."}
 	}
