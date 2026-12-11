@@ -175,6 +175,8 @@ web:
 #       # On behalf of a user: the code flow with resource=<id> and S256 PKCE.
 #       # The user approves the resource and its scopes on the approval page,
 #       # even with skipApprovalScreen; remembered consent skips it later.
+#       # With offline_access the refresh token stays bound to the resource
+#       # and to at most the approved scopes, under the grant's current scopes.
 #       - clientID: example-app
 #         grantTypes: [authorization_code]
 #         scopes: [orders.read, orders.write]

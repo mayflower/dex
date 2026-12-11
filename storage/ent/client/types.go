@@ -151,6 +151,7 @@ func toStorageRefreshToken(r *db.RefreshToken) storage.RefreshToken {
 		ConnectorData: *r.ConnectorData,
 		Scopes:        r.Scopes,
 		Nonce:         r.Nonce,
+		Resource:      r.Resource,
 		Claims: storage.Claims{
 			UserID:            r.ClaimsUserID,
 			Username:          r.ClaimsUsername,

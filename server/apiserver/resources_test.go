@@ -10,6 +10,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/dexidp/dex/api/v2"
+	"github.com/dexidp/dex/server/internal"
 	"github.com/dexidp/dex/storage"
 	"github.com/dexidp/dex/storage/memory"
 )
@@ -109,4 +110,32 @@ func TestClientIntrospectionResourcesAPI(t *testing.T) {
 	bad := &api.ClientAuthorization{Introspection: &api.IntrospectionPolicy{Enabled: true, AccessTokenResources: []string{"*"}}}
 	_, err = client.UpdateClient(ctx, &api.UpdateClientReq{Id: "rs", Authorization: bad})
 	require.Equal(t, codes.InvalidArgument, status.Code(err))
+}
+
+// TestListRefreshResource: ListRefresh names the resource a refresh token is
+// bound to, and nothing for an OIDC refresh token.
+func TestListRefreshResource(t *testing.T) {
+	ctx := t.Context()
+	logger := newLogger(t)
+	s := memory.New(logger)
+	client := newAPI(t, s, logger)
+	defer client.Close()
+
+	now := time.Now().UTC().Round(time.Millisecond)
+	require.NoError(t, s.CreateOfflineSessions(ctx, storage.OfflineSessions{
+		UserID: "1", ConnID: "mock",
+		Refresh: map[string]*storage.RefreshTokenRef{
+			"crm-app": {ID: "a", ClientID: "crm-app", CreatedAt: now, LastUsed: now, Resource: "https://crm.example.com/api"},
+			"web":     {ID: "b", ClientID: "web", CreatedAt: now, LastUsed: now},
+		},
+	}))
+	subject, err := internal.Marshal(&internal.IDTokenSubject{UserId: "1", ConnId: "mock"})
+	require.NoError(t, err)
+	resp, err := client.ListRefresh(ctx, &api.ListRefreshReq{UserId: subject})
+	require.NoError(t, err)
+	got := map[string]string{}
+	for _, ref := range resp.RefreshTokens {
+		got[ref.ClientId] = ref.Resource
+	}
+	require.Equal(t, map[string]string{"crm-app": "https://crm.example.com/api", "web": ""}, got)
 }

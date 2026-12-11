@@ -9,6 +9,7 @@ import (
 	"maps"
 	"net/http"
 	"slices"
+	"strings"
 
 	"github.com/coreos/go-oidc/v3/oidc"
 	"github.com/prometheus/client_golang/prometheus"
@@ -16,6 +17,7 @@ import (
 	"github.com/dexidp/dex/server/clientauth"
 	"github.com/dexidp/dex/server/internal"
 	"github.com/dexidp/dex/server/oauth2"
+	"github.com/dexidp/dex/server/resources"
 	"github.com/dexidp/dex/server/router"
 	"github.com/dexidp/dex/server/session"
 	"github.com/dexidp/dex/server/signer"
@@ -89,6 +91,11 @@ type Introspection struct {
 
 	// Extra is arbitrary data set from the token claims.
 	Extra IntrospectionExtra `json:"ext,omitempty"`
+
+	// Resource is the RFC 8707 resource a refresh token is bound to. It
+	// describes the token and grants the caller nothing: refresh-token
+	// visibility stays with refreshTokenClients.
+	Resource string `json:"resource,omitempty"`
 
 	// resource is the governed resource of a resource-bound access token,
 	// empty for other tokens. Visibility reads it; it is not serialized
@@ -313,6 +320,25 @@ func (h *Handler) introspectRefreshToken(ctx context.Context, token string) (*In
 		return nil, newIntrospectInternalServerError()
 	}
 
+	// A resource-bound refresh token reports what a refresh would grant now:
+	// its stored authorization (the ceiling of every refresh) under the
+	// current resource policy, as the refresh grant applies it. When the
+	// policy no longer permits any of it, the refresh would fail, so the
+	// token is inactive.
+	var scope string
+	if refresh.Resource != "" {
+		identity, resourceScopes := resources.SplitScopes(refresh.Scopes)
+		target, err := resources.Permitted(ctx, h.Storage, h.Logger, refresh.Resource, refresh.ClientID, resources.RefreshGrantType(refresh), resourceScopes)
+		if err != nil {
+			h.Logger.ErrorContext(ctx, "introspection: failed to read resource policy", "resource", refresh.Resource, "err", err)
+			return nil, newIntrospectInternalServerError()
+		}
+		if target == nil {
+			return nil, newIntrospectInactiveTokenError()
+		}
+		scope = strings.Join(append(identity, target.Scopes...), " ")
+	}
+
 	// Without an absolute lifetime a refresh token never expires on a fixed date,
 	// so exp is left out rather than reported as the issue time.
 	var expiry int64
@@ -342,6 +368,8 @@ func (h *Handler) introspectRefreshToken(ctx context.Context, token string) (*In
 		},
 		TokenType: "Bearer",
 		TokenUse:  "refresh_token",
+		Resource:  refresh.Resource,
+		Scope:     scope,
 	}, nil
 }
 

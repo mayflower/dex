@@ -15,6 +15,7 @@ import (
 	"github.com/dexidp/dex/server/connectors"
 	"github.com/dexidp/dex/server/internal"
 	"github.com/dexidp/dex/server/oauth2"
+	"github.com/dexidp/dex/server/resources"
 	"github.com/dexidp/dex/server/session"
 	"github.com/dexidp/dex/server/tokens"
 	"github.com/dexidp/dex/storage"
@@ -75,7 +76,16 @@ func (g *refresh) ConnectorID(ctx context.Context, req *Request, client storage.
 func (g *refresh) Authorize(ctx context.Context, req *Request, client storage.Client, conn connectors.Connector) (Responder, error) {
 	refreshToken := req.refresh
 
-	scopes, oerr := g.refreshScopes(req, refreshToken)
+	var (
+		scopes []string
+		target *ResourceTarget
+		oerr   *oauth2.Error
+	)
+	if refreshToken.Resource != "" || len(req.Resource) > 0 {
+		scopes, target, oerr = g.resourceScopes(ctx, req, client, refreshToken)
+	} else {
+		scopes, oerr = g.refreshScopes(req, refreshToken)
+	}
 	if oerr != nil {
 		return nil, oerr
 	}
@@ -162,6 +172,10 @@ func (g *refresh) Authorize(ctx context.Context, req *Request, client storage.Cl
 		SessionID:   sessionID,
 	}
 
+	if target != nil {
+		return issueResourceTokens(ctx, g.logger, g.issuer, auth, target, "", rawNewToken)
+	}
+
 	accessToken, _, err := g.issuer.SignAccessToken(ctx, auth)
 	if err != nil {
 		g.logger.ErrorContext(ctx, "failed to create new access token", "err", err)
@@ -241,6 +255,58 @@ func sessionEndedError() *oauth2.Error {
 		Description: "The session this refresh token belongs to has ended.",
 		Status:      http.StatusBadRequest,
 	}
+}
+
+// ResourceMode lets a refresh request name the resource its refresh token is
+// bound to (RFC 8707 §2.2); the token fixes the resource.
+func (g *refresh) ResourceMode(*Request) ResourceMode {
+	return ResourceSelected
+}
+
+// resourceScopes resolves a refresh of a resource-bound refresh token. The
+// stored token is the ceiling: the request may repeat its resource and narrow
+// its scopes, but never select another resource or add a scope, and a token
+// issued without a resource never becomes a resource grant. The result is
+// then intersected with the current resource policy, so removed permissions
+// narrow the issued token; when none remain the refresh fails with
+// invalid_grant. Nothing is rotated before this check.
+//
+// It returns the identity scopes for the ID token and the resource target.
+func (g *refresh) resourceScopes(ctx context.Context, req *Request, client storage.Client, refreshToken *storage.RefreshToken) ([]string, *ResourceTarget, *oauth2.Error) {
+	if refreshToken.Resource == "" {
+		return nil, nil, resources.InvalidTarget("The refresh token was not issued for a resource.")
+	}
+	if len(req.Resource) > 0 && req.Resource[0] != refreshToken.Resource {
+		return nil, nil, resources.InvalidTarget("The requested resource was not authorized for this refresh token.")
+	}
+
+	requested := refreshToken.Scopes
+	if len(req.Scopes) > 0 {
+		var unauthorized []string
+		for _, scope := range req.Scopes {
+			if !slices.Contains(refreshToken.Scopes, scope) {
+				unauthorized = append(unauthorized, scope)
+			}
+		}
+		if len(unauthorized) > 0 {
+			return nil, nil, oauth2.Errorf(oauth2.InvalidScope, http.StatusBadRequest, "Requested scopes exceed the authorization: %q.", unauthorized)
+		}
+		requested = req.Scopes
+	}
+	identity, resourceScopes := resources.SplitScopes(requested)
+	if len(resourceScopes) == 0 {
+		return nil, nil, &oauth2.Error{Type: oauth2.InvalidScope, Description: "A resource scope is required.", Status: http.StatusBadRequest}
+	}
+
+	target, err := resources.Permitted(ctx, g.storage, g.logger, refreshToken.Resource, client.ID, resources.RefreshGrantType(refreshToken), resourceScopes)
+	if err != nil {
+		g.logger.ErrorContext(ctx, "failed to read resource policy", "resource", refreshToken.Resource, "err", err)
+		return nil, nil, &oauth2.Error{Type: oauth2.ServerError, Status: http.StatusInternalServerError}
+	}
+	if target == nil {
+		return nil, nil, &oauth2.Error{Type: oauth2.InvalidGrant, Description: "The authorization for this resource is no longer permitted.", Status: http.StatusBadRequest}
+	}
+	return identity, target, nil
 }
 
 // refreshScopes resolves the scopes for this refresh. Per RFC 6749 §6 the client

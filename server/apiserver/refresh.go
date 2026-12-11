@@ -33,6 +33,7 @@ func (d dexAPI) ListRefresh(ctx context.Context, req *api.ListRefreshReq) (*api.
 			ClientId:  session.ClientID,
 			CreatedAt: session.CreatedAt.Unix(),
 			LastUsed:  session.LastUsed.Unix(),
+			Resource:  session.Resource,
 		}
 		refreshTokenRefs = append(refreshTokenRefs, &r)
 	}

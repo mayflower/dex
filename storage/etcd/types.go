@@ -182,6 +182,8 @@ type RefreshToken struct {
 	Scopes []string `json:"scopes"`
 
 	Nonce string `json:"nonce"`
+
+	Resource string `json:"resource,omitempty"`
 }
 
 func toStorageRefreshToken(r RefreshToken) storage.RefreshToken {
@@ -196,6 +198,7 @@ func toStorageRefreshToken(r RefreshToken) storage.RefreshToken {
 		ConnectorData: r.ConnectorData,
 		Scopes:        r.Scopes,
 		Nonce:         r.Nonce,
+		Resource:      r.Resource,
 		Claims:        toStorageClaims(r.Claims),
 	}
 }
@@ -212,6 +215,7 @@ func fromStorageRefreshToken(r storage.RefreshToken) RefreshToken {
 		ConnectorData: r.ConnectorData,
 		Scopes:        r.Scopes,
 		Nonce:         r.Nonce,
+		Resource:      r.Resource,
 		Claims:        fromStorageClaims(r.Claims),
 	}
 }

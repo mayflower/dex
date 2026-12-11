@@ -239,7 +239,6 @@ func TestResourceAuthorizationCode(t *testing.T) {
 			"disallowed scope":           {e.conf, crmResource, []string{"crm.write"}, nil, "invalid_scope"},
 			"undefined scope":            {e.conf, crmResource, []string{"crm.delete"}, nil, "invalid_scope"},
 			"unauthorized client":        {other, crmResource, []string{"crm.read"}, nil, "invalid_target"},
-			"offline_access":             {e.conf, crmResource, []string{"openid", "offline_access", "crm.read"}, nil, "invalid_scope"},
 			"identity without openid":    {e.conf, crmResource, []string{"email", "crm.read"}, nil, "invalid_scope"},
 			"no API scope":               {e.conf, crmResource, []string{"openid"}, nil, "invalid_scope"},
 			"fragment":                   {e.conf, crmResource + "#x", []string{"crm.read"}, nil, "invalid_target"},

@@ -706,6 +706,8 @@ type RefreshToken struct {
 	Claims        Claims `json:"claims,omitempty"`
 	ConnectorID   string `json:"connectorID,omitempty"`
 	ConnectorData []byte `json:"connectorData,omitempty"`
+
+	Resource string `json:"resource,omitempty"`
 }
 
 // RefreshList is a list of refresh tokens.
@@ -727,6 +729,7 @@ func toStorageRefreshToken(r RefreshToken) storage.RefreshToken {
 		ConnectorData: r.ConnectorData,
 		Scopes:        r.Scopes,
 		Nonce:         r.Nonce,
+		Resource:      r.Resource,
 		Claims:        toStorageClaims(r.Claims),
 	}
 }
@@ -750,6 +753,7 @@ func (cli *client) fromStorageRefreshToken(r storage.RefreshToken) RefreshToken 
 		ConnectorData: r.ConnectorData,
 		Scopes:        r.Scopes,
 		Nonce:         r.Nonce,
+		Resource:      r.Resource,
 		Claims:        fromStorageClaims(r.Claims),
 	}
 }

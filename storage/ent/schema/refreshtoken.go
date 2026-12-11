@@ -76,6 +76,11 @@ func (RefreshToken) Fields() []ent.Field {
 		field.Text("obsolete_token").
 			SchemaType(textSchema).
 			Default(""),
+		// The RFC 8707 resource the token is bound to; empty for legacy and
+		// OIDC refresh tokens.
+		field.Text("resource").
+			SchemaType(textSchema).
+			Default(""),
 
 		field.Time("created_at").
 			SchemaType(timeSchema).

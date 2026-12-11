@@ -2080,4 +2080,48 @@ func testResourceAuthorizationContext(t *testing.T, s storage.Storage) {
 	require.Equal(t, map[string]map[string][]string{"client1": {resource: {"crm.read"}, "https://billing.example.com/api": {"read"}}}, gotUI.ResourceConsents)
 	require.Equal(t, map[string][]string{"client1": {"openid"}}, gotUI.Consents, "identity consent is unaffected")
 	require.NoError(t, s.DeleteUserIdentity(ctx, userID, "conn1"))
+	// A refresh token keeps its resource across rotation; a legacy token
+	// (no resource) stays without one.
+	refresh := storage.RefreshToken{
+		ID: storage.NewID(), Token: "t1", ClientID: "client1", ConnectorID: "conn1",
+		Scopes: []string{"openid", "offline_access", "crm.read"}, Claims: storage.Claims{UserID: userID},
+		ConnectorData: []byte(`{}`), CreatedAt: now, LastUsed: now, Resource: resource,
+	}
+	legacy := storage.RefreshToken{
+		ID: storage.NewID(), Token: "t2", ClientID: "client2", ConnectorID: "conn1",
+		Scopes: []string{"openid", "offline_access"}, Claims: storage.Claims{UserID: userID},
+		ConnectorData: []byte(`{}`), CreatedAt: now, LastUsed: now,
+	}
+	for _, r := range []storage.RefreshToken{refresh, legacy} {
+		require.NoError(t, s.CreateRefresh(ctx, r))
+	}
+	require.NoError(t, s.UpdateRefreshToken(ctx, refresh.ID, func(r storage.RefreshToken) (storage.RefreshToken, error) {
+		r.ObsoleteToken, r.Token = r.Token, "t3"
+		return r, nil
+	}))
+	gotRefresh, err := s.GetRefresh(ctx, refresh.ID)
+	require.NoError(t, err)
+	require.Equal(t, resource, gotRefresh.Resource, "rotation keeps the resource")
+	require.Equal(t, refresh.Scopes, gotRefresh.Scopes)
+	gotLegacy, err := s.GetRefresh(ctx, legacy.ID)
+	require.NoError(t, err)
+	require.Empty(t, gotLegacy.Resource)
+
+	offline := storage.OfflineSessions{
+		UserID: userID, ConnID: "conn1",
+		Refresh: map[string]*storage.RefreshTokenRef{
+			"client1": {ID: refresh.ID, ClientID: "client1", CreatedAt: now, LastUsed: now, Resource: resource},
+			"client2": {ID: legacy.ID, ClientID: "client2", CreatedAt: now, LastUsed: now},
+		},
+		ConnectorData: []byte(`{}`),
+	}
+	require.NoError(t, s.CreateOfflineSessions(ctx, offline))
+	gotOffline, err := s.GetOfflineSessions(ctx, userID, "conn1")
+	require.NoError(t, err)
+	require.Equal(t, resource, gotOffline.Refresh["client1"].Resource)
+	require.Empty(t, gotOffline.Refresh["client2"].Resource)
+	require.NoError(t, s.DeleteOfflineSessions(ctx, userID, "conn1"))
+	for _, r := range []storage.RefreshToken{refresh, legacy} {
+		require.NoError(t, s.DeleteRefresh(ctx, r.ID))
+	}
 }
