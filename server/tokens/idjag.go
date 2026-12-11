@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
+	jose "github.com/go-jose/go-jose/v4"
 	"github.com/google/uuid"
 
 	"github.com/dexidp/dex/server/oauth2"
@@ -50,12 +51,28 @@ func (i *Issuer) SignIDJAG(ctx context.Context, claims IDJAGClaims, validFor tim
 	return token, claims, nil
 }
 
-// VerifyIDToken verifies an ID token this issuer signed and issued to clientID.
-// The access tokens of a client with an ID-JAG policy are typed at+jwt, which
-// the KeySet refuses here. An untyped access token of another client fails the
-// audience and azp checks below. An untyped access token issued to clientID
-// before it had a policy still passes until it expires.
+// typedIDToken reports whether a compact JWS carries exactly the typ of Dex
+// ID tokens.
+func typedIDToken(raw string) bool {
+	jws, err := jose.ParseSigned(raw, []jose.SignatureAlgorithm{jose.RS256, jose.RS384, jose.RS512, jose.ES256, jose.ES384, jose.ES512, jose.MLDSA44, jose.MLDSA65, jose.MLDSA87})
+	if err != nil || len(jws.Signatures) != 1 {
+		return false
+	}
+	typ, _ := jws.Signatures[0].Protected.ExtraHeaders[jose.HeaderType].(string)
+	return typ == TypeIDToken
+}
+
+// VerifyIDToken verifies an ID token this issuer signed and issued to clientID,
+// for use as an identity assertion. Only tokens typed "JWT" are accepted:
+// SignIDToken types every ID token, while access tokens and back-channel
+// logout tokens are untyped or dex-access+jwt, and ID-JAGs have their own
+// type. An access token therefore never passes, whenever it was issued and
+// whatever its claims, and neither does an ID token signed before ID tokens
+// were typed.
 func (i *Issuer) VerifyIDToken(ctx context.Context, rawIDToken, clientID string) (*oidc.IDToken, error) {
+	if !typedIDToken(rawIDToken) {
+		return nil, fmt.Errorf("token is not typed as an ID token")
+	}
 	verifier := oidc.NewVerifier(i.issuerURL.String(), &signer.KeySet{Signer: i.signer}, &oidc.Config{
 		ClientID:             clientID,
 		Now:                  i.now,

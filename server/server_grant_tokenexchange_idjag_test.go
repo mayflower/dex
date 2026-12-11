@@ -636,10 +636,62 @@ func TestTokenExchangeIDJAGAccessTokenSubject(t *testing.T) {
 		ConnectorID: "mock",
 	})
 	require.NoError(t, err)
-	require.Equal(t, signer.TypeAccessToken, tokenTyp(t, accessToken))
+	require.Equal(t, signer.TypeDexAccessToken, tokenTyp(t, accessToken), "typed, but not as an RFC 9068 token")
 
 	rr := postToken(t, s, httpServer, idJAGRequest(accessToken))
 	require.Equal(t, http.StatusBadRequest, rr.Code, "an access token is not an Identity Assertion: %s", rr.Body.String())
+}
+
+// TestTokenExchangeIDJAGUntypedSubject checks that only tokens typed as ID
+// tokens are Identity Assertions: neither an untyped access token issued to
+// the client before it had an ID-JAG policy, an at+jwt access token of an
+// earlier version, nor an untyped ID token signed before ID tokens were typed
+// is accepted.
+func TestTokenExchangeIDJAGUntypedSubject(t *testing.T) {
+	var sig signer.Signer
+	httpServer, s := newIDJAGTestServer(t, map[string]grants.IDJAGPolicy{
+		"client_1": {AllowedAudiences: []string{idJAGAudience}},
+	}, func(c *Config) {
+		sig = c.Signer
+	})
+	defer httpServer.Close()
+
+	// resign signs the payload of a Dex token again with the given typ,
+	// omitted when empty, as an earlier version would have.
+	resign := func(token, typ string) string {
+		jws, err := jose.ParseSigned(token, []jose.SignatureAlgorithm{jose.RS256})
+		require.NoError(t, err)
+		signed, err := sig.SignWithType(t.Context(), jws.UnsafePayloadWithoutVerification(), typ)
+		require.NoError(t, err)
+		return signed
+	}
+
+	auth := tokens.Authorization{
+		Client:      storage.Client{ID: "client_1"},
+		Claims:      storage.Claims{UserID: "0-385-28089-0", Email: "kilgore@kilgore.trout", EmailVerified: true},
+		Scopes:      []string{"openid", "email"},
+		ConnectorID: "mock",
+	}
+	accessToken, _, err := s.issuer.SignAccessToken(t.Context(), auth)
+	require.NoError(t, err)
+	idToken, _, err := s.issuer.SignIDToken(t.Context(), auth, "", "")
+	require.NoError(t, err)
+	require.Equal(t, tokens.TypeIDToken, tokenTyp(t, idToken))
+
+	rr := postToken(t, s, httpServer, idJAGRequest(idToken))
+	require.Equal(t, http.StatusOK, rr.Code, "a typed ID token is an Identity Assertion: %s", rr.Body.String())
+
+	for name, token := range map[string]string{
+		"untyped access token":           resign(accessToken, ""),
+		"at+jwt access token":            resign(accessToken, signer.TypeAccessToken),
+		"untyped ID token":               resign(idToken, ""),
+		"ID token typed application/jwt": resign(idToken, "application/jwt"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			rr := postToken(t, s, httpServer, idJAGRequest(token))
+			require.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
+		})
+	}
 }
 
 // tokenTyp returns the typ header of a signed token, empty when it has none.

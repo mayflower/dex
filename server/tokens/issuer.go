@@ -26,7 +26,7 @@ type Issuer struct {
 	logger           *slog.Logger
 
 	// TypedAccessTokenClients lists the clients whose access tokens are typed
-	// at+jwt. The server fills it with the clients that have an ID-JAG policy,
+	// dex-access+jwt (signer.TypeDexAccessToken). The server fills it with the clients that have an ID-JAG policy,
 	// so every other client keeps untyped access tokens.
 	TypedAccessTokenClients map[string]bool
 
@@ -90,21 +90,32 @@ func (i *Issuer) IssueResponse(ctx context.Context, auth Authorization, code str
 
 // SignAccessToken mints an opaque-looking JWT access token. Dex's access token
 // carries ID token claims bound to a random value, so each access token is
-// unique. For a client in TypedAccessTokenClients it is typed at+jwt, so it
-// is not accepted where an ID token is required.
+// unique. For a client in TypedAccessTokenClients it is typed
+// dex-access+jwt, so it is not accepted where an ID token is required. It is
+// not typed at+jwt: it has no client_id and its aud is the client, not a
+// resource server, so it is no RFC 9068 token (RFC 9068 §2.2).
 func (i *Issuer) SignAccessToken(ctx context.Context, auth Authorization) (string, time.Time, error) {
 	typ := ""
 	if i.TypedAccessTokenClients[auth.Client.ID] {
-		typ = signer.TypeAccessToken
+		typ = signer.TypeDexAccessToken
 	}
 	return i.signToken(ctx, auth, storage.NewID(), "", typ)
 }
 
 // SignIDToken mints an ID token. accessToken/code, when set, contribute
 // at_hash/c_hash.
+//
+// ID tokens carry the typ "JWT" (RFC 7519 §5.1), which Dex's access tokens
+// never do: they are untyped or dex-access+jwt. The typ lets VerifyIDToken
+// accept ID tokens as identity assertions while refusing every access token
+// (RFC 8725 §3.11), also untyped ones issued before a client had an ID-JAG
+// policy.
 func (i *Issuer) SignIDToken(ctx context.Context, auth Authorization, accessToken, code string) (string, time.Time, error) {
-	return i.signToken(ctx, auth, accessToken, code, "")
+	return i.signToken(ctx, auth, accessToken, code, TypeIDToken)
 }
+
+// TypeIDToken is the JWT "typ" header of the ID tokens Dex signs.
+const TypeIDToken = "JWT"
 
 // signToken mints a JWT with ID token claims and the given typ header, omitted
 // when typ is empty.
