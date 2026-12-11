@@ -53,9 +53,10 @@ func toStorageAuthRequest(a *db.AuthRequest) storage.AuthRequest {
 			}
 			return nil
 		}(),
-		Prompt:   a.Prompt,
-		MaxAge:   a.MaxAge,
-		AuthTime: a.AuthTime,
+		Prompt:             a.Prompt,
+		MaxAge:             a.MaxAge,
+		AuthTime:           a.AuthTime,
+		IDTokenHintSubject: a.IDTokenHintSubject,
 	}
 }
 

@@ -101,6 +101,8 @@ type AuthRequest struct {
 	Prompt   string    `json:"prompt,omitempty"`
 	MaxAge   int       `json:"max_age"`
 	AuthTime time.Time `json:"auth_time"`
+
+	IDTokenHintSubject string `json:"id_token_hint_subject,omitempty"`
 }
 
 func fromStorageAuthRequest(a storage.AuthRequest) AuthRequest {
@@ -126,6 +128,7 @@ func fromStorageAuthRequest(a storage.AuthRequest) AuthRequest {
 		Prompt:              a.Prompt,
 		MaxAge:              a.MaxAge,
 		AuthTime:            a.AuthTime,
+		IDTokenHintSubject:  a.IDTokenHintSubject,
 	}
 }
 
@@ -154,6 +157,7 @@ func toStorageAuthRequest(a AuthRequest) storage.AuthRequest {
 		Prompt:              a.Prompt,
 		MaxAge:              a.MaxAge,
 		AuthTime:            a.AuthTime,
+		IDTokenHintSubject:  a.IDTokenHintSubject,
 	}
 }
 

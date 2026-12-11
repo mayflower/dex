@@ -226,6 +226,20 @@ func (_c *AuthRequestCreate) SetNillableAuthTime(v *time.Time) *AuthRequestCreat
 	return _c
 }
 
+// SetIDTokenHintSubject sets the "id_token_hint_subject" field.
+func (_c *AuthRequestCreate) SetIDTokenHintSubject(v string) *AuthRequestCreate {
+	_c.mutation.SetIDTokenHintSubject(v)
+	return _c
+}
+
+// SetNillableIDTokenHintSubject sets the "id_token_hint_subject" field if the given value is not nil.
+func (_c *AuthRequestCreate) SetNillableIDTokenHintSubject(v *string) *AuthRequestCreate {
+	if v != nil {
+		_c.SetIDTokenHintSubject(*v)
+	}
+	return _c
+}
+
 // SetID sets the "id" field.
 func (_c *AuthRequestCreate) SetID(v string) *AuthRequestCreate {
 	_c.mutation.SetID(v)
@@ -291,6 +305,10 @@ func (_c *AuthRequestCreate) defaults() {
 		v := authrequest.DefaultMaxAge
 		_c.mutation.SetMaxAge(v)
 	}
+	if _, ok := _c.mutation.IDTokenHintSubject(); !ok {
+		v := authrequest.DefaultIDTokenHintSubject
+		_c.mutation.SetIDTokenHintSubject(v)
+	}
 }
 
 // check runs all checks and user-defined validators on the builder.
@@ -351,6 +369,9 @@ func (_c *AuthRequestCreate) check() error {
 	}
 	if _, ok := _c.mutation.MaxAge(); !ok {
 		return &ValidationError{Name: "max_age", err: errors.New(`db: missing required field "AuthRequest.max_age"`)}
+	}
+	if _, ok := _c.mutation.IDTokenHintSubject(); !ok {
+		return &ValidationError{Name: "id_token_hint_subject", err: errors.New(`db: missing required field "AuthRequest.id_token_hint_subject"`)}
 	}
 	if v, ok := _c.mutation.ID(); ok {
 		if err := authrequest.IDValidator(v); err != nil {
@@ -491,6 +512,10 @@ func (_c *AuthRequestCreate) createSpec() (*AuthRequest, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.AuthTime(); ok {
 		_spec.SetField(authrequest.FieldAuthTime, field.TypeTime, value)
 		_node.AuthTime = value
+	}
+	if value, ok := _c.mutation.IDTokenHintSubject(); ok {
+		_spec.SetField(authrequest.FieldIDTokenHintSubject, field.TypeString, value)
+		_node.IDTokenHintSubject = value
 	}
 	return _node, _spec
 }

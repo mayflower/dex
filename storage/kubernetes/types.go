@@ -424,6 +424,8 @@ type AuthRequest struct {
 	Prompt   string    `json:"prompt,omitempty"`
 	MaxAge   int       `json:"maxAge"`
 	AuthTime time.Time `json:"authTime,omitempty"`
+
+	IDTokenHintSubject string `json:"idTokenHintSubject,omitempty"`
 }
 
 // AuthRequestList is a list of AuthRequests.
@@ -458,6 +460,7 @@ func toStorageAuthRequest(req AuthRequest) storage.AuthRequest {
 		Prompt:              req.Prompt,
 		MaxAge:              req.MaxAge,
 		AuthTime:            req.AuthTime,
+		IDTokenHintSubject:  req.IDTokenHintSubject,
 	}
 	return a
 }
@@ -492,6 +495,7 @@ func (cli *client) fromStorageAuthRequest(a storage.AuthRequest) AuthRequest {
 		Prompt:              a.Prompt,
 		MaxAge:              a.MaxAge,
 		AuthTime:            a.AuthTime,
+		IDTokenHintSubject:  a.IDTokenHintSubject,
 	}
 	return req
 }

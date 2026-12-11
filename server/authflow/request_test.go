@@ -937,9 +937,10 @@ func TestParseAuthorizationRequest_IDTokenHint(t *testing.T) {
 		}
 		req := httptest.NewRequest("GET", httpServer.URL+"/auth?"+params.Encode(), nil)
 
-		_, hintSubject, err := server.parseAuthorizationRequest(req)
+		authReq, hintSubject, err := server.parseAuthorizationRequest(req)
 		require.NoError(t, err)
 		assert.Equal(t, "CgNmb28SA2Jhcg", hintSubject)
+		assert.Equal(t, "CgNmb28SA2Jhcg", authReq.IDTokenHintSubject, "the request is bound to the hinted user")
 	})
 
 	t.Run("invalid id_token_hint returns error", func(t *testing.T) {

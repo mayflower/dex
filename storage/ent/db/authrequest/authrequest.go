@@ -61,6 +61,8 @@ const (
 	FieldMaxAge = "max_age"
 	// FieldAuthTime holds the string denoting the auth_time field in the database.
 	FieldAuthTime = "auth_time"
+	// FieldIDTokenHintSubject holds the string denoting the id_token_hint_subject field in the database.
+	FieldIDTokenHintSubject = "id_token_hint_subject"
 	// Table holds the table name of the authrequest in the database.
 	Table = "auth_requests"
 )
@@ -93,6 +95,7 @@ var Columns = []string{
 	FieldPrompt,
 	FieldMaxAge,
 	FieldAuthTime,
+	FieldIDTokenHintSubject,
 }
 
 // ValidColumn reports if the column name is valid (part of the table columns).
@@ -118,6 +121,8 @@ var (
 	DefaultPrompt string
 	// DefaultMaxAge holds the default value on creation for the "max_age" field.
 	DefaultMaxAge int
+	// DefaultIDTokenHintSubject holds the default value on creation for the "id_token_hint_subject" field.
+	DefaultIDTokenHintSubject string
 	// IDValidator is a validator for the "id" field. It is called by the builders before save.
 	IDValidator func(string) error
 )
@@ -223,4 +228,9 @@ func ByMaxAge(opts ...sql.OrderTermOption) OrderOption {
 // ByAuthTime orders the results by the auth_time field.
 func ByAuthTime(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldAuthTime, opts...).ToFunc()
+}
+
+// ByIDTokenHintSubject orders the results by the id_token_hint_subject field.
+func ByIDTokenHintSubject(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldIDTokenHintSubject, opts...).ToFunc()
 }

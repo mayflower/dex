@@ -145,8 +145,9 @@ func testAuthRequestCRUD(t *testing.T, s storage.Storage) {
 			EmailVerified: true,
 			Groups:        []string{"a", "b"},
 		},
-		PKCE:    codeChallenge,
-		HMACKey: []byte("hmac_key"),
+		PKCE:               codeChallenge,
+		HMACKey:            []byte("hmac_key"),
+		IDTokenHintSubject: "CgExEgRsZGFw",
 	}
 
 	identity := storage.Claims{Email: "foobar"}
@@ -205,6 +206,16 @@ func testAuthRequestCRUD(t *testing.T, s storage.Storage) {
 
 	if !reflect.DeepEqual(got.PKCE, codeChallenge) {
 		t.Fatalf("storage does not support PKCE, wanted challenge=%#v got %#v", codeChallenge, got.PKCE)
+	}
+	if got.IDTokenHintSubject != a1.IDTokenHintSubject {
+		t.Fatalf("storage does not keep the id_token_hint subject, wanted %q got %q", a1.IDTokenHintSubject, got.IDTokenHintSubject)
+	}
+	got2, err := s.GetAuthRequest(ctx, a2.ID)
+	if err != nil {
+		t.Fatalf("failed to get auth req: %v", err)
+	}
+	if got2.IDTokenHintSubject != "" {
+		t.Fatalf("auth request without id_token_hint got subject %q", got2.IDTokenHintSubject)
 	}
 
 	if err := s.DeleteAuthRequest(ctx, a1.ID); err != nil {

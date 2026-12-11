@@ -341,6 +341,11 @@ type AuthRequest struct {
 	// WebAuthnSessionData stores temporary WebAuthn ceremony data (challenge, etc.)
 	// between Begin and Finish calls. JSON-encoded webauthn.SessionData.
 	WebAuthnSessionData []byte
+
+	// IDTokenHintSubject is the subject of a validated id_token_hint: the
+	// request is for that End-User only (OIDC Core 1.0 §3.1.2.2). Empty
+	// without a hint.
+	IDTokenHintSubject string
 }
 
 // AuthCode represents a code which can be exchanged for an OAuth2 token response.

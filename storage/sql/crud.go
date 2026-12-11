@@ -145,10 +145,11 @@ func (c *conn) CreateAuthRequest(ctx context.Context, a storage.AuthRequest) err
 			hmac_key,
 			mfa_validated,
 			webauthn_session_data,
-			prompt, max_age, auth_time
+			prompt, max_age, auth_time,
+			id_token_hint_subject
 		)
 		values (
-			$1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26
+			$1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27
 		);
 	`,
 		a.ID, a.ClientID, encoder(a.ResponseTypes), encoder(a.Scopes), a.RedirectURI, a.Nonce, a.State,
@@ -162,6 +163,7 @@ func (c *conn) CreateAuthRequest(ctx context.Context, a storage.AuthRequest) err
 		a.MFAValidated,
 		a.WebAuthnSessionData,
 		a.Prompt, a.MaxAge, a.AuthTime,
+		a.IDTokenHintSubject,
 	)
 	if err != nil {
 		if c.alreadyExistsCheck(err) {
@@ -197,8 +199,9 @@ func (c *conn) UpdateAuthRequest(ctx context.Context, id string, updater func(a 
 				hmac_key = $20,
 				mfa_validated = $21,
 				webauthn_session_data = $22,
-				prompt = $23, max_age = $24, auth_time = $25
-			where id = $26;
+				prompt = $23, max_age = $24, auth_time = $25,
+				id_token_hint_subject = $26
+			where id = $27;
 		`,
 			a.ClientID, encoder(a.ResponseTypes), encoder(a.Scopes), a.RedirectURI, a.Nonce, a.State,
 			a.ForceApprovalPrompt, a.LoggedIn,
@@ -211,6 +214,7 @@ func (c *conn) UpdateAuthRequest(ctx context.Context, id string, updater func(a 
 			a.MFAValidated,
 			a.WebAuthnSessionData,
 			a.Prompt, a.MaxAge, a.AuthTime,
+			a.IDTokenHintSubject,
 			r.ID,
 		)
 		if err != nil {
@@ -235,7 +239,8 @@ func getAuthRequest(ctx context.Context, q querier, id string) (a storage.AuthRe
 			code_challenge, code_challenge_method, hmac_key,
 			mfa_validated,
 			webauthn_session_data,
-			prompt, max_age, auth_time
+			prompt, max_age, auth_time,
+			id_token_hint_subject
 		from auth_request where id = $1;
 	`, id).Scan(
 		&a.ID, &a.ClientID, decoder(&a.ResponseTypes), decoder(&a.Scopes), &a.RedirectURI, &a.Nonce, &a.State,
@@ -248,6 +253,7 @@ func getAuthRequest(ctx context.Context, q querier, id string) (a storage.AuthRe
 		&a.MFAValidated,
 		&a.WebAuthnSessionData,
 		&a.Prompt, &a.MaxAge, &a.AuthTime,
+		&a.IDTokenHintSubject,
 	)
 	if err != nil {
 		if err == sql.ErrNoRows {

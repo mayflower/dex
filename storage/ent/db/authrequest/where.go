@@ -174,6 +174,11 @@ func AuthTime(v time.Time) predicate.AuthRequest {
 	return predicate.AuthRequest(sql.FieldEQ(FieldAuthTime, v))
 }
 
+// IDTokenHintSubject applies equality check predicate on the "id_token_hint_subject" field. It's identical to IDTokenHintSubjectEQ.
+func IDTokenHintSubject(v string) predicate.AuthRequest {
+	return predicate.AuthRequest(sql.FieldEQ(FieldIDTokenHintSubject, v))
+}
+
 // ClientIDEQ applies the EQ predicate on the "client_id" field.
 func ClientIDEQ(v string) predicate.AuthRequest {
 	return predicate.AuthRequest(sql.FieldEQ(FieldClientID, v))
@@ -1292,6 +1297,71 @@ func AuthTimeIsNil() predicate.AuthRequest {
 // AuthTimeNotNil applies the NotNil predicate on the "auth_time" field.
 func AuthTimeNotNil() predicate.AuthRequest {
 	return predicate.AuthRequest(sql.FieldNotNull(FieldAuthTime))
+}
+
+// IDTokenHintSubjectEQ applies the EQ predicate on the "id_token_hint_subject" field.
+func IDTokenHintSubjectEQ(v string) predicate.AuthRequest {
+	return predicate.AuthRequest(sql.FieldEQ(FieldIDTokenHintSubject, v))
+}
+
+// IDTokenHintSubjectNEQ applies the NEQ predicate on the "id_token_hint_subject" field.
+func IDTokenHintSubjectNEQ(v string) predicate.AuthRequest {
+	return predicate.AuthRequest(sql.FieldNEQ(FieldIDTokenHintSubject, v))
+}
+
+// IDTokenHintSubjectIn applies the In predicate on the "id_token_hint_subject" field.
+func IDTokenHintSubjectIn(vs ...string) predicate.AuthRequest {
+	return predicate.AuthRequest(sql.FieldIn(FieldIDTokenHintSubject, vs...))
+}
+
+// IDTokenHintSubjectNotIn applies the NotIn predicate on the "id_token_hint_subject" field.
+func IDTokenHintSubjectNotIn(vs ...string) predicate.AuthRequest {
+	return predicate.AuthRequest(sql.FieldNotIn(FieldIDTokenHintSubject, vs...))
+}
+
+// IDTokenHintSubjectGT applies the GT predicate on the "id_token_hint_subject" field.
+func IDTokenHintSubjectGT(v string) predicate.AuthRequest {
+	return predicate.AuthRequest(sql.FieldGT(FieldIDTokenHintSubject, v))
+}
+
+// IDTokenHintSubjectGTE applies the GTE predicate on the "id_token_hint_subject" field.
+func IDTokenHintSubjectGTE(v string) predicate.AuthRequest {
+	return predicate.AuthRequest(sql.FieldGTE(FieldIDTokenHintSubject, v))
+}
+
+// IDTokenHintSubjectLT applies the LT predicate on the "id_token_hint_subject" field.
+func IDTokenHintSubjectLT(v string) predicate.AuthRequest {
+	return predicate.AuthRequest(sql.FieldLT(FieldIDTokenHintSubject, v))
+}
+
+// IDTokenHintSubjectLTE applies the LTE predicate on the "id_token_hint_subject" field.
+func IDTokenHintSubjectLTE(v string) predicate.AuthRequest {
+	return predicate.AuthRequest(sql.FieldLTE(FieldIDTokenHintSubject, v))
+}
+
+// IDTokenHintSubjectContains applies the Contains predicate on the "id_token_hint_subject" field.
+func IDTokenHintSubjectContains(v string) predicate.AuthRequest {
+	return predicate.AuthRequest(sql.FieldContains(FieldIDTokenHintSubject, v))
+}
+
+// IDTokenHintSubjectHasPrefix applies the HasPrefix predicate on the "id_token_hint_subject" field.
+func IDTokenHintSubjectHasPrefix(v string) predicate.AuthRequest {
+	return predicate.AuthRequest(sql.FieldHasPrefix(FieldIDTokenHintSubject, v))
+}
+
+// IDTokenHintSubjectHasSuffix applies the HasSuffix predicate on the "id_token_hint_subject" field.
+func IDTokenHintSubjectHasSuffix(v string) predicate.AuthRequest {
+	return predicate.AuthRequest(sql.FieldHasSuffix(FieldIDTokenHintSubject, v))
+}
+
+// IDTokenHintSubjectEqualFold applies the EqualFold predicate on the "id_token_hint_subject" field.
+func IDTokenHintSubjectEqualFold(v string) predicate.AuthRequest {
+	return predicate.AuthRequest(sql.FieldEqualFold(FieldIDTokenHintSubject, v))
+}
+
+// IDTokenHintSubjectContainsFold applies the ContainsFold predicate on the "id_token_hint_subject" field.
+func IDTokenHintSubjectContainsFold(v string) predicate.AuthRequest {
+	return predicate.AuthRequest(sql.FieldContainsFold(FieldIDTokenHintSubject, v))
 }
 
 // And groups predicates with the AND operator between them.

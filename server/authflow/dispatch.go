@@ -14,6 +14,7 @@ import (
 	"github.com/dexidp/dex/server/consent"
 	"github.com/dexidp/dex/server/internal"
 	"github.com/dexidp/dex/server/oauth2"
+	"github.com/dexidp/dex/server/tokens"
 	"github.com/dexidp/dex/storage"
 )
 
@@ -59,6 +60,18 @@ func (h *Handler) handleContinue(w http.ResponseWriter, r *http.Request) {
 func (h *Handler) dispatch(w http.ResponseWriter, r *http.Request, authReq storage.AuthRequest, consentApproved bool) {
 	ctx := r.Context()
 	prompt, _ := oauth2.ParsePrompt(authReq.Prompt)
+
+	// id_token_hint (OIDC Core 1.0 §3.1.2.2): the request is for the
+	// End-User the hint names, and the server must not answer it for a
+	// different user. If anyone else authenticated, from a session or by
+	// logging in, nothing is issued: login_required.
+	if want := authReq.IDTokenHintSubject; want != "" {
+		if sub, err := tokens.GenSubject(authReq.Claims.UserID, authReq.ConnectorID); err != nil || sub != want {
+			h.Logger.InfoContext(ctx, "login by a user other than the id_token_hint user refused", "client_id", authReq.ClientID)
+			h.redirectWithError(w, r, &authReq, oauth2.LoginRequired, "The authenticated user is not the user named by id_token_hint.")
+			return
+		}
+	}
 
 	// MFA: if the client requires it and it is not yet satisfied, hand off to the
 	// MFA entry, which resolves the effective chain and picks the factor. The

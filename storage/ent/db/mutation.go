@@ -1414,6 +1414,7 @@ type AuthRequestMutation struct {
 	max_age                   *int
 	addmax_age                *int
 	auth_time                 *time.Time
+	id_token_hint_subject     *string
 	clearedFields             map[string]struct{}
 	done                      bool
 	oldValue                  func(context.Context) (*AuthRequest, error)
@@ -2570,6 +2571,42 @@ func (m *AuthRequestMutation) ResetAuthTime() {
 	delete(m.clearedFields, authrequest.FieldAuthTime)
 }
 
+// SetIDTokenHintSubject sets the "id_token_hint_subject" field.
+func (m *AuthRequestMutation) SetIDTokenHintSubject(s string) {
+	m.id_token_hint_subject = &s
+}
+
+// IDTokenHintSubject returns the value of the "id_token_hint_subject" field in the mutation.
+func (m *AuthRequestMutation) IDTokenHintSubject() (r string, exists bool) {
+	v := m.id_token_hint_subject
+	if v == nil {
+		return
+	}
+	return *v, true
+}
+
+// OldIDTokenHintSubject returns the old "id_token_hint_subject" field's value of the AuthRequest entity.
+// If the AuthRequest object wasn't provided to the builder, the object is fetched from the database.
+// An error is returned if the mutation operation is not UpdateOne, or the database query fails.
+func (m *AuthRequestMutation) OldIDTokenHintSubject(ctx context.Context) (v string, err error) {
+	if !m.op.Is(OpUpdateOne) {
+		return v, errors.New("OldIDTokenHintSubject is only allowed on UpdateOne operations")
+	}
+	if m.id == nil || m.oldValue == nil {
+		return v, errors.New("OldIDTokenHintSubject requires an ID field in the mutation")
+	}
+	oldValue, err := m.oldValue(ctx)
+	if err != nil {
+		return v, fmt.Errorf("querying old value for OldIDTokenHintSubject: %w", err)
+	}
+	return oldValue.IDTokenHintSubject, nil
+}
+
+// ResetIDTokenHintSubject resets all changes to the "id_token_hint_subject" field.
+func (m *AuthRequestMutation) ResetIDTokenHintSubject() {
+	m.id_token_hint_subject = nil
+}
+
 // Where appends a list predicates to the AuthRequestMutation builder.
 func (m *AuthRequestMutation) Where(ps ...predicate.AuthRequest) {
 	m.predicates = append(m.predicates, ps...)
@@ -2604,7 +2641,7 @@ func (m *AuthRequestMutation) Type() string {
 // order to get all numeric fields that were incremented/decremented, call
 // AddedFields().
 func (m *AuthRequestMutation) Fields() []string {
-	fields := make([]string, 0, 25)
+	fields := make([]string, 0, 26)
 	if m.client_id != nil {
 		fields = append(fields, authrequest.FieldClientID)
 	}
@@ -2680,6 +2717,9 @@ func (m *AuthRequestMutation) Fields() []string {
 	if m.auth_time != nil {
 		fields = append(fields, authrequest.FieldAuthTime)
 	}
+	if m.id_token_hint_subject != nil {
+		fields = append(fields, authrequest.FieldIDTokenHintSubject)
+	}
 	return fields
 }
 
@@ -2738,6 +2778,8 @@ func (m *AuthRequestMutation) Field(name string) (ent.Value, bool) {
 		return m.MaxAge()
 	case authrequest.FieldAuthTime:
 		return m.AuthTime()
+	case authrequest.FieldIDTokenHintSubject:
+		return m.IDTokenHintSubject()
 	}
 	return nil, false
 }
@@ -2797,6 +2839,8 @@ func (m *AuthRequestMutation) OldField(ctx context.Context, name string) (ent.Va
 		return m.OldMaxAge(ctx)
 	case authrequest.FieldAuthTime:
 		return m.OldAuthTime(ctx)
+	case authrequest.FieldIDTokenHintSubject:
+		return m.OldIDTokenHintSubject(ctx)
 	}
 	return nil, fmt.Errorf("unknown AuthRequest field %s", name)
 }
@@ -2981,6 +3025,13 @@ func (m *AuthRequestMutation) SetField(name string, value ent.Value) error {
 		}
 		m.SetAuthTime(v)
 		return nil
+	case authrequest.FieldIDTokenHintSubject:
+		v, ok := value.(string)
+		if !ok {
+			return fmt.Errorf("unexpected type %T for field %s", value, name)
+		}
+		m.SetIDTokenHintSubject(v)
+		return nil
 	}
 	return fmt.Errorf("unknown AuthRequest field %s", name)
 }
@@ -3158,6 +3209,9 @@ func (m *AuthRequestMutation) ResetField(name string) error {
 		return nil
 	case authrequest.FieldAuthTime:
 		m.ResetAuthTime()
+		return nil
+	case authrequest.FieldIDTokenHintSubject:
+		m.ResetIDTokenHintSubject()
 		return nil
 	}
 	return fmt.Errorf("unknown AuthRequest field %s", name)
