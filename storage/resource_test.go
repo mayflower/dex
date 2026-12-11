@@ -177,3 +177,52 @@ func TestStaticResources(t *testing.T) {
 	require.Error(t, s.DeleteResource(ctx, "https://a.example"))
 	require.Error(t, s.UpdateResource(ctx, "https://a.example", func(r Resource) (Resource, error) { return r, nil }))
 }
+
+func TestResourceIDJAGValidate(t *testing.T) {
+	valid := func() Resource {
+		return Resource{
+			ID: "https://orders.example.com/api", Scopes: []string{"orders.read", "orders.write"},
+			Grants: []ResourceGrant{{
+				ClientID: "agent", GrantTypes: []string{JWTBearerGrantType}, Scopes: []string{"orders.read"},
+				IDJAG: []IDJAGSource{
+					{Issuer: "https://idp.example.com", Scopes: []string{"orders.read"}},
+					{Issuer: "https://idp.example.com", Tenant: "acme", Scopes: []string{"orders.read"}},
+				},
+			}},
+		}
+	}
+	require.NoError(t, valid().Validate())
+	src := func(r *Resource, i int) *IDJAGSource { return &r.Grants[0].IDJAG[i] }
+	for name, mutate := range map[string]func(r *Resource){
+		"bearer grant without sources": func(r *Resource) { r.Grants[0].IDJAG = nil },
+		"sources without the bearer":   func(r *Resource) { r.Grants[0].GrantTypes = []string{"client_credentials"} },
+		"relative issuer":              func(r *Resource) { src(r, 0).Issuer = "/idp" },
+		"empty issuer":                 func(r *Resource) { src(r, 0).Issuer = "" },
+		"wildcard tenant":              func(r *Resource) { src(r, 1).Tenant = "*" },
+		"duplicate source":             func(r *Resource) { src(r, 1).Tenant = "" },
+		"no scopes":                    func(r *Resource) { src(r, 0).Scopes = nil },
+		"scope outside the grant":      func(r *Resource) { src(r, 0).Scopes = []string{"orders.write"} },
+		"duplicate scope":              func(r *Resource) { src(r, 0).Scopes = []string{"orders.read", "orders.read"} },
+	} {
+		r := valid()
+		mutate(&r)
+		require.Error(t, r.Validate(), name)
+	}
+
+	g := valid().Grants[0]
+	s, ok := g.IDJAGSourceFor("https://idp.example.com", "acme")
+	require.True(t, ok)
+	require.Equal(t, "acme", s.Tenant, "a tenant's own source first")
+	_, ok = g.IDJAGSourceFor("https://idp.example.com", "globex")
+	require.False(t, ok, "a source without a tenant admits no tenant")
+	s, ok = g.IDJAGSourceFor("https://idp.example.com", "")
+	require.True(t, ok)
+	require.Empty(t, s.Tenant, "an untenanted ID-JAG")
+	_, ok = g.IDJAGSourceFor("https://other.example.com", "")
+	require.False(t, ok)
+	g.IDJAG = g.IDJAG[1:]
+	_, ok = g.IDJAGSourceFor("https://idp.example.com", "globex")
+	require.False(t, ok, "a tenant source admits no other tenant")
+	_, ok = g.IDJAGSourceFor("https://idp.example.com", "")
+	require.False(t, ok, "nor an untenanted ID-JAG")
+}

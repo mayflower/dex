@@ -644,6 +644,23 @@ message ResourceGrant {
   // Subject tokens the client may exchange for the resource (RFC 8693);
   // required with the token-exchange grant type and allowed only with it.
   repeated TokenExchangeSource token_exchange = 4;
+  // Enterprise identity providers whose ID-JAGs the client may redeem for
+  // the resource (JWT bearer grant); required with that grant type and
+  // allowed only with it.
+  repeated IDJAGSource id_jag = 5;
+}
+
+// IDJAGSource permits ID-JAGs of one trusted issuer (and tenant) for a
+// resource grant.
+message IDJAGSource {
+  // The IdP's issuer identifier.
+  string issuer = 1;
+  // Only ID-JAGs verified for this tenant of the issuer. Empty admits only
+  // ID-JAGs of an issuer whose trust is not tenant-scoped, never the
+  // tenants of a tenant-scoped issuer.
+  string tenant = 2;
+  // The resource scopes its ID-JAGs may yield.
+  repeated string scopes = 3;
 }
 
 // TokenExchangeSource is one kind of subject token a client may exchange

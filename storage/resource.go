@@ -49,6 +49,28 @@ type ResourceGrant struct {
 	// token-exchange grant type and allowed only with it. A subject token
 	// that no source matches is refused.
 	TokenExchange []TokenExchangeSource `json:"tokenExchange,omitempty"`
+	// IDJAG lists the enterprise identity providers whose ID-JAGs the client
+	// may redeem for an access token to this resource (JWT bearer grant,
+	// draft-ietf-oauth-identity-assertion-authz-grant). It is required with
+	// the JWT bearer grant type and allowed only with it. An ID-JAG from an
+	// issuer that no source names is refused, however it is signed.
+	IDJAG []IDJAGSource `json:"idJAG,omitempty"`
+}
+
+// IDJAGSource permits ID-JAGs of one trusted issuer (and tenant) for a
+// resource grant, and the resource scopes they may yield. The issuer must
+// also be trusted for the id_jag profile (assertion trust); this source is
+// the local entitlement, the trust entry the cryptographic trust.
+type IDJAGSource struct {
+	// Issuer is the IdP's issuer identifier, compared exactly.
+	Issuer string `json:"issuer"`
+	// Tenant, when set, admits only ID-JAGs verified for this tenant of the
+	// issuer. Empty admits only ID-JAGs without a tenant: those of an issuer
+	// whose trust entry is not tenant-scoped.
+	Tenant string `json:"tenant,omitempty"`
+	// Scopes are the resource scopes ID-JAGs of this issuer may yield, at
+	// most those the ID-JAG itself grants.
+	Scopes []string `json:"scopes"`
 }
 
 // TokenExchangeSource is one kind of subject token a client may exchange for
@@ -87,9 +109,13 @@ type TokenExchangeScopeMapping struct {
 // TokenExchangeGrantType is the RFC 8693 token-exchange grant type.
 const TokenExchangeGrantType = "urn:ietf:params:oauth:grant-type:token-exchange"
 
+// JWTBearerGrantType is the RFC 7523 JWT bearer grant type, which redeems
+// ID-JAGs.
+const JWTBearerGrantType = "urn:ietf:params:oauth:grant-type:jwt-bearer"
+
 // ResourceGrantTypes are the grant types that can issue resource-bound access
 // tokens. Refresh tokens follow the grant that approved them.
-var ResourceGrantTypes = []string{"client_credentials", "authorization_code", "urn:ietf:params:oauth:grant-type:device_code", TokenExchangeGrantType}
+var ResourceGrantTypes = []string{"client_credentials", "authorization_code", "urn:ietf:params:oauth:grant-type:device_code", TokenExchangeGrantType, JWTBearerGrantType}
 
 // Resource limits.
 const (
@@ -188,6 +214,9 @@ func (r Resource) Validate() error {
 		if err := g.validateTokenExchange(); err != nil {
 			return fmt.Errorf("resource %q: grant for client %q: %w", r.ID, g.ClientID, err)
 		}
+		if err := g.validateIDJAG(); err != nil {
+			return fmt.Errorf("resource %q: grant for client %q: %w", r.ID, g.ClientID, err)
+		}
 	}
 	return nil
 }
@@ -266,6 +295,59 @@ func (g ResourceGrant) validateTokenExchange() error {
 		}
 	}
 	return nil
+}
+
+// validateIDJAG checks the grant's ID-JAG sources: present exactly when the
+// grant allows the JWT bearer grant, each naming an explicit issuer once per
+// tenant and yielding only scopes the grant permits.
+func (g ResourceGrant) validateIDJAG() error {
+	bearer := slices.Contains(g.GrantTypes, JWTBearerGrantType)
+	switch {
+	case bearer && len(g.IDJAG) == 0:
+		return fmt.Errorf("the JWT bearer grant type needs idJAG sources")
+	case !bearer && len(g.IDJAG) > 0:
+		return fmt.Errorf("idJAG sources need the %s grant type", JWTBearerGrantType)
+	}
+	seen := map[[2]string]bool{}
+	for _, src := range g.IDJAG {
+		u, err := url.Parse(src.Issuer)
+		switch {
+		case err != nil || !u.IsAbs() || u.Host == "":
+			return fmt.Errorf("idJAG issuer %q is not an absolute URL", src.Issuer)
+		case src.Tenant == "*":
+			return fmt.Errorf("idJAG issuer %q: tenant must be explicit", src.Issuer)
+		case seen[[2]string{src.Issuer, src.Tenant}]:
+			return fmt.Errorf("duplicate idJAG source %q (tenant %q)", src.Issuer, src.Tenant)
+		case len(src.Scopes) == 0:
+			return fmt.Errorf("idJAG issuer %q lists no scopes", src.Issuer)
+		}
+		seen[[2]string{src.Issuer, src.Tenant}] = true
+		dup := map[string]bool{}
+		for _, s := range src.Scopes {
+			if !slices.Contains(g.Scopes, s) {
+				return fmt.Errorf("idJAG issuer %q yields scope %q the grant does not permit", src.Issuer, s)
+			}
+			if dup[s] {
+				return fmt.Errorf("idJAG issuer %q: duplicate scope %q", src.Issuer, s)
+			}
+			dup[s] = true
+		}
+	}
+	return nil
+}
+
+// IDJAGSourceFor returns the grant's ID-JAG source for a verified issuer and
+// tenant: the source for exactly that partition. A source without a tenant
+// admits only ID-JAGs of an issuer the trust does not partition, never every
+// tenant of a partitioned one, so authority granted to one tenant cannot
+// reach another.
+func (g ResourceGrant) IDJAGSourceFor(issuer, tenant string) (IDJAGSource, bool) {
+	for _, src := range g.IDJAG {
+		if src.Issuer == issuer && src.Tenant == tenant {
+			return src, true
+		}
+	}
+	return IDJAGSource{}, false
 }
 
 // ExchangeSource returns the grant's token-exchange source for subject

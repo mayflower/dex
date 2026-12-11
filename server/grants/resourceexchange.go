@@ -61,6 +61,9 @@ type exchangeSubject struct {
 	// provenance is recorded in the issued token: the Dex access tokens it
 	// derives from, which must stay active for it to stay active.
 	provenance []tokens.ExchangeProvenance
+	// assertion is the subject token's assertion provenance, carried over so
+	// the issued token's federated subject stays recognizable.
+	assertion *tokens.AssertionProvenance
 }
 
 // exchangeResource exchanges a subject token for an RFC 9068 access token for
@@ -147,6 +150,7 @@ func (g *tokenExchange) exchangeResource(ctx context.Context, req *Request, clie
 		AuthTime:      subject.authTime,
 		ExchangedFrom: subject.provenance,
 		DPoPJKT:       proofJKT(req),
+		Assertion:     subject.assertion,
 	})
 	if err != nil {
 		g.logger.ErrorContext(ctx, "failed to issue API access token", "err", err)
@@ -234,7 +238,7 @@ func (g *tokenExchange) accessTokenAuthority(ctx context.Context, req *Request, 
 	return &exchangeSubject{
 		userID: userID, connectorID: connID, subject: claims.Subject,
 		ceiling: ceiling, notAfter: time.Unix(claims.Expiry, 0), authTime: authTime,
-		provenance: sources,
+		provenance: sources, assertion: claims.Assertion,
 	}, nil
 }
 

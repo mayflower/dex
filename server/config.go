@@ -313,6 +313,20 @@ func normalizeConfig(c *Config) (resolvedConfig, error) {
 	}, nil
 }
 
+// assertionAcceptance reports whether an issuer is trusted for profile. ID-JAG
+// acceptance enables the JWT bearer grant.
+func assertionAcceptance(c *Config, profile assertion.Profile) bool {
+	if c.AssertionTrust == nil {
+		return false
+	}
+	for _, e := range c.AssertionTrust.Issuers {
+		if slices.Contains(e.Profiles, profile) {
+			return true
+		}
+	}
+	return false
+}
+
 // supportedTypes resolves the response types the server accepts and the grant
 // types it advertises. A response type enabling the implicit flow adds the
 // implicit grant; AllowedGrantTypes, when set, narrows the result to it.
@@ -342,6 +356,9 @@ func supportedTypes(c *Config) (map[string]bool, []string, error) {
 
 	if c.PasswordConnector != "" {
 		allGrants[oauth2.GrantTypePassword] = true
+	}
+	if assertionAcceptance(c, assertion.ProfileIDJAG) {
+		allGrants[oauth2.GrantTypeJWTBearer] = true
 	}
 
 	var grantTypes []string

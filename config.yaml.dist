@@ -212,6 +212,22 @@ web:
 #           - connectorID: corp
 #             audiences: [api-gateway-upstream]
 #             scopes: [orders.read]
+#       # An agent redeems ID-JAGs its users' enterprise IdP issued for Dex
+#       # (JWT bearer grant, draft-ietf-oauth-identity-assertion-authz-grant).
+#       # The issuer must be trusted for id_jag in assertionTrust below; the
+#       # issuer and tenant are matched exactly. The ID-JAG's scope is the
+#       # ceiling, the source's scopes the local limit.
+#       - clientID: crm-agent
+#         grantTypes: ["urn:ietf:params:oauth:grant-type:jwt-bearer"]
+#         scopes: [orders.read]
+#         idJAG:
+#           - issuer: https://idp.example.com
+#             scopes: [orders.read]
+#           # One source per tenant of a tenant-scoped issuer (see the
+#           # tenants.example.com entry in assertionTrust below).
+#           - issuer: https://tenants.example.com
+#             tenant: acme
+#             scopes: [orders.read]
 
 # Issuers whose signed JWT assertions Dex verifies, per assertion profile
 # (id_jag, wag). Trust is keyed by the exact issuer, the profiles and an

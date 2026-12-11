@@ -168,6 +168,7 @@ func newServer(ctx context.Context, c Config) (*Server, error) {
 		PKCEMethods:     c.PKCE.CodeChallengeMethodsSupported,
 		SessionsEnabled: c.SessionConfig != nil,
 		IDJAGEnabled:    c.IDJAG != nil,
+		IDJAGAccepted:   slices.Contains(rc.grantTypes, oauth2.GrantTypeJWTBearer) && assertionAcceptance(&c, assertion.ProfileIDJAG),
 		DPoP:            s.dpop,
 	}
 
@@ -361,6 +362,8 @@ func (s *Server) mount(routes router.Mux, c Config, rc resolvedConfig) {
 			SupportedGrantTypes: rc.grantTypes,
 			IDJAG:               c.IDJAG,
 			IDJAGMetrics:        idJAGMetrics(c),
+			Replay:              s.replay,
+			Assertions:          s.assertions,
 			DPoP:                s.dpop,
 			TokenURL:            s.issuerURL.AbsURL("/token"),
 		},

@@ -42,6 +42,16 @@ type APIAuthorization struct {
 	// DPoPJKT binds the token to a DPoP key (cnf.jkt, RFC 9449), empty for
 	// a bearer token.
 	DPoPJKT string
+	// Assertion records, for a token issued on an external assertion (an
+	// ID-JAG), the verified issuer and tenant its subject belongs to.
+	Assertion *AssertionProvenance
+}
+
+// AssertionProvenance is the verified trust context of an external
+// assertion a token was issued on.
+type AssertionProvenance struct {
+	Issuer string `json:"iss"`
+	Tenant string `json:"tenant,omitempty"`
 }
 
 // ExchangeProvenance identifies a Dex access token another token was
@@ -73,6 +83,9 @@ type APIAccessTokenClaims struct {
 	ExchangedFrom []ExchangeProvenance `json:"exchanged_from,omitempty"`
 	// Confirmation binds the token to a DPoP key (RFC 9449 §6.1).
 	Confirmation *Confirmation `json:"cnf,omitempty"`
+	// Assertion is the issuer partition of the external assertion the token
+	// was issued on.
+	Assertion *AssertionProvenance `json:"assertion,omitempty"`
 }
 
 // JKT returns the DPoP key thumbprint the token is bound to, empty for a
@@ -120,6 +133,7 @@ func (i *Issuer) SignAPIAccessToken(ctx context.Context, a APIAuthorization) (st
 	}
 	claims.ExchangedFrom = a.ExchangedFrom
 	claims.Confirmation = ConfirmationFor(a.DPoPJKT)
+	claims.Assertion = a.Assertion
 	if !a.AuthTime.IsZero() {
 		claims.AuthTime = a.AuthTime.Unix()
 	}

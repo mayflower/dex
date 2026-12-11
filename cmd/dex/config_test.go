@@ -1253,3 +1253,51 @@ func TestDPoPConfig(t *testing.T) {
 	}
 	require.ErrorContains(t, invalid.Validate(), "oauth2.dpop")
 }
+
+func TestResourceIDJAGSourcesNeedAssertionTrust(t *testing.T) {
+	rawConfig := []byte(`
+assertionTrust:
+  issuers:
+  - issuer: https://idp.example.com
+    profiles: [id_jag]
+    principalKinds: [human]
+    algorithms: [RS256]
+    jwksURI: https://idp.example.com/jwks
+resources:
+- id: https://orders.example.com/api
+  scopes: [orders.read]
+  grants:
+  - clientID: agent
+    grantTypes: ["urn:ietf:params:oauth:grant-type:jwt-bearer"]
+    scopes: [orders.read]
+    idJAG:
+    - issuer: https://idp.example.com
+      scopes: [orders.read]
+`)
+	var c Config
+	require.NoError(t, yaml.Unmarshal(rawConfig, &c))
+	resources, err := c.storageResources()
+	require.NoError(t, err)
+	require.Equal(t, []storage.IDJAGSource{{Issuer: "https://idp.example.com", Scopes: []string{"orders.read"}}}, resources[0].Grants[0].IDJAG)
+
+	// A tenant source needs a trust entry scoped to that tenant.
+	c.Resources[0].Grants[0].IDJAG[0].Tenant = "acme"
+	_, err = c.storageResources()
+	require.ErrorContains(t, err, `tenant "acme"`)
+	c.AssertionTrust.Issuers[0].Tenant = &assertion.TenantConstraint{Claim: "tenant", Value: "acme"}
+	_, err = c.storageResources()
+	require.NoError(t, err)
+	c.Resources[0].Grants[0].IDJAG[0].Tenant = ""
+	_, err = c.storageResources()
+	require.ErrorContains(t, err, "without a tenant partition", "an untenanted source never matches a tenant-scoped issuer")
+	c.AssertionTrust.Issuers[0].Tenant = nil
+
+	// A source naming an issuer the trust configuration does not trust for
+	// ID-JAGs is a configuration error.
+	c.AssertionTrust.Issuers[0].Profiles = []assertion.Profile{assertion.ProfileWAG}
+	_, err = c.storageResources()
+	require.ErrorContains(t, err, "does not trust for the id_jag profile")
+	c.AssertionTrust = nil
+	_, err = c.storageResources()
+	require.ErrorContains(t, err, "does not trust for the id_jag profile")
+}

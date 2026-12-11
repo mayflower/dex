@@ -74,6 +74,20 @@ func TestResourceAPI(t *testing.T) {
 	stored, err = s.GetResource(ctx, r.Id)
 	require.NoError(t, err)
 	require.Equal(t, []storage.TokenExchangeScopeMapping{{Source: "fe.orders", Target: []string{"orders.read"}}}, stored.Grants[0].TokenExchange[0].ScopeMappings)
+
+	// ID-JAG sources round-trip.
+	r.Grants = []*api.ResourceGrant{{
+		ClientId: "agent", GrantTypes: []string{storage.JWTBearerGrantType}, Scopes: []string{"orders.read"},
+		IdJag: []*api.IDJAGSource{{Issuer: "https://idp.example.com", Tenant: "acme", Scopes: []string{"orders.read"}}},
+	}}
+	_, err = client.UpdateResource(ctx, &api.UpdateResourceReq{Resource: r})
+	require.NoError(t, err)
+	got, err = client.GetResource(ctx, &api.GetResourceReq{Id: r.Id})
+	require.NoError(t, err)
+	require.True(t, proto.Equal(r, got.Resource), "round trip: %v", got.Resource)
+	stored, err = s.GetResource(ctx, r.Id)
+	require.NoError(t, err)
+	require.Equal(t, []storage.IDJAGSource{{Issuer: "https://idp.example.com", Tenant: "acme", Scopes: []string{"orders.read"}}}, stored.Grants[0].IDJAG)
 	r.Grants = nil
 	_, err = client.UpdateResource(ctx, &api.UpdateResourceReq{Resource: r})
 	require.NoError(t, err)
@@ -89,6 +103,8 @@ func TestResourceAPI(t *testing.T) {
 		"unsupported type":         {Id: "https://a.example", Scopes: []string{"x"}, Grants: []*api.ResourceGrant{{ClientId: "c", GrantTypes: []string{"implicit"}, Scopes: []string{"x"}}}},
 		"nil grant":                {Id: "https://a.example", Scopes: []string{"x"}, Grants: []*api.ResourceGrant{nil}},
 		"exchange without sources": {Id: "https://a.example", Scopes: []string{"x"}, Grants: []*api.ResourceGrant{{ClientId: "c", GrantTypes: []string{storage.TokenExchangeGrantType}, Scopes: []string{"x"}}}},
+		"nil ID-JAG source":        {Id: "https://a.example", Scopes: []string{"x"}, Grants: []*api.ResourceGrant{{ClientId: "c", GrantTypes: []string{storage.JWTBearerGrantType}, Scopes: []string{"x"}, IdJag: []*api.IDJAGSource{nil}}}},
+		"bearer without sources":   {Id: "https://a.example", Scopes: []string{"x"}, Grants: []*api.ResourceGrant{{ClientId: "c", GrantTypes: []string{storage.JWTBearerGrantType}, Scopes: []string{"x"}}}},
 		"nil exchange source":      {Id: "https://a.example", Scopes: []string{"x"}, Grants: []*api.ResourceGrant{{ClientId: "c", GrantTypes: []string{storage.TokenExchangeGrantType}, Scopes: []string{"x"}, TokenExchange: []*api.TokenExchangeSource{nil}}}},
 		"connector without audiences": {Id: "https://a.example", Scopes: []string{"x"}, Grants: []*api.ResourceGrant{{
 			ClientId: "c", GrantTypes: []string{storage.TokenExchangeGrantType}, Scopes: []string{"x"},

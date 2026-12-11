@@ -35,6 +35,8 @@ type Handler struct {
 	PKCEMethods     []string
 	SessionsEnabled bool
 	IDJAGEnabled    bool
+	// IDJAGAccepted advertises redeeming ID-JAGs (the JWT bearer grant).
+	IDJAGAccepted bool
 	// DPoP advertises the accepted DPoP proof algorithms; nil when DPoP is
 	// disabled.
 	DPoP *dpop.Verifier
@@ -88,6 +90,10 @@ type Document struct {
 	// IdentityChainingTokenTypes advertises ID-JAG issuance
 	// (draft-ietf-oauth-identity-assertion-authz-grant §7.1).
 	IdentityChainingTokenTypes []string `json:"identity_chaining_requested_token_types_supported,omitempty"`
+	// AuthorizationGrantProfiles advertises accepting ID-JAGs
+	// (draft-ietf-oauth-identity-assertion-authz-grant §7.2). It names the
+	// profile only, never the trusted issuers.
+	AuthorizationGrantProfiles []string `json:"authorization_grant_profiles_supported,omitempty"`
 	// DPoPAlgorithms are the accepted DPoP proof algorithms (RFC 9449 §5.1).
 	DPoPAlgorithms []string `json:"dpop_signing_alg_values_supported,omitempty"`
 }
@@ -273,6 +279,9 @@ func (h *Handler) construct(ctx context.Context) (Document, error) {
 
 	if h.IDJAGEnabled {
 		d.IdentityChainingTokenTypes = []string{oauth2.TokenTypeIDJAG}
+	}
+	if h.IDJAGAccepted {
+		d.AuthorizationGrantProfiles = []string{"urn:ietf:params:oauth:grant-profile:id-jag"}
 	}
 	if h.DPoP != nil {
 		d.DPoPAlgorithms = h.DPoP.SupportedAlgorithms()

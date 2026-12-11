@@ -11,11 +11,13 @@ import (
 	"time"
 
 	"github.com/dexidp/dex/connector"
+	"github.com/dexidp/dex/server/assertion"
 	"github.com/dexidp/dex/server/clientauth"
 	"github.com/dexidp/dex/server/connectors"
 	"github.com/dexidp/dex/server/dpop"
 	"github.com/dexidp/dex/server/internal"
 	"github.com/dexidp/dex/server/oauth2"
+	"github.com/dexidp/dex/server/replay"
 	"github.com/dexidp/dex/server/router"
 	"github.com/dexidp/dex/server/session"
 	"github.com/dexidp/dex/server/tokens"
@@ -46,6 +48,9 @@ type Request struct {
 	Username string
 	Password string
 
+	// JWT bearer assertion (RFC 7523 §2.1)
+	Assertion string
+
 	// token exchange (RFC 8693)
 	SubjectToken       string
 	SubjectTokenType   string
@@ -68,6 +73,9 @@ type Request struct {
 	// exchangeSubject is the verified Dex access token a resource token
 	// exchange presents, verified once while resolving the connector.
 	exchangeSubject *tokens.APIAccessTokenClaims
+	// assertion is the verified assertion of a JWT bearer request, verified
+	// once while resolving the connector.
+	assertion *assertion.Verified
 
 	// ClientAuth is the outcome of the shared client-authentication phase. It is
 	// the zero Result for a grant that does not authenticate the client.
@@ -98,6 +106,7 @@ func parseRequest(r *http.Request) (*Request, *oauth2.Error) {
 		RefreshToken:       r.PostFormValue("refresh_token"),
 		Username:           r.PostFormValue("username"),
 		Password:           r.PostFormValue("password"),
+		Assertion:          r.PostFormValue("assertion"),
 		SubjectToken:       r.PostFormValue("subject_token"),
 		SubjectTokenType:   r.PostFormValue("subject_token_type"),
 		RequestedTokenType: r.PostFormValue("requested_token_type"),
@@ -156,6 +165,27 @@ type Grant interface {
 	Authorize(ctx context.Context, req *Request, client storage.Client, conn connectors.Connector) (Responder, error)
 }
 
+// ProfileAuth is how a request that selects an assertion profile identifies
+// its client.
+type ProfileAuth int
+
+const (
+	// ProfileClientAuth identifies the client as for every grant: through
+	// the shared client authentication, as RequiresClientAuth says.
+	ProfileClientAuth ProfileAuth = iota
+)
+
+// ProfileGrant is a grant whose client identification depends on the
+// assertion profile a request selects (the JWT bearer grant carries
+// ID-JAGs). The endpoint asks it before the shared client authentication,
+// scope and connector phases, so no profile can skip them. SelectProfile may
+// read only bounded routing hints and must not trust them; the grant
+// verifies the assertion before it authorizes anything.
+type ProfileGrant interface {
+	Grant
+	SelectProfile(req *Request) (ProfileAuth, *oauth2.Error)
+}
+
 // ScopePolicy configures the shared scope-validation phase for a grant. It is
 // the single place scope rules are enforced, so no grant re-implements the
 // cross-client trust check or scope filtering.
@@ -201,6 +231,13 @@ type Handler struct {
 	// path), the target URI DPoP proofs must name. Request headers never
 	// set it.
 	TokenURL string
+	// Replay is the replica-safe replay guard. Grants that consume single-use
+	// assertions call Consume on it after all validation and authorization
+	// succeeded and before issuing tokens.
+	Replay *replay.Guard
+	// Assertions is the trust store for external assertions. Non-nil enables
+	// the JWT bearer grant for the profiles it serves (ID-JAG).
+	Assertions *assertion.Store
 
 	grants map[string]Grant
 }
@@ -226,6 +263,11 @@ func (h *Handler) Mount(m router.Mux) {
 		&refresh{storage: h.Storage, issuer: h.Issuer, policy: h.RefreshPolicy, sessions: h.Sessions, sessionsEnabled: h.SessionsEnabled, now: h.Now, logger: h.Logger},
 		&deviceCode{issuer: h.Issuer, storage: h.Storage, connectors: h.Connectors, now: h.Now, logger: h.Logger},
 	)
+	if h.Assertions != nil {
+		h.register(h.SupportedGrantTypes,
+			&jwtBearer{store: h.Assertions, replay: h.Replay, storage: h.Storage, issuer: h.Issuer, logger: h.Logger},
+		)
+	}
 	m.HandleCORS("/token", h.handleToken)
 }
 
@@ -287,13 +329,28 @@ func (h *Handler) dispatch(w http.ResponseWriter, r *http.Request, grantType str
 		return true
 	}
 
-	// 1. Authenticate the client.
-	client := storage.Client{}
-	if grant.RequiresClientAuth() {
-		client, ok = h.authenticateClient(ctx, w, r, req)
-		if !ok {
+	// 1. Authenticate the client, as the grant (or the assertion profile the
+	// request selects) requires.
+	profile := ProfileClientAuth
+	if pg, isProfile := grant.(ProfileGrant); isProfile {
+		if profile, oerr = pg.SelectProfile(req); oerr != nil {
+			h.writeError(ctx, w, oerr)
 			return true
 		}
+	}
+	client := storage.Client{}
+	switch profile {
+	case ProfileClientAuth:
+		if grant.RequiresClientAuth() {
+			if client, ok = h.authenticateClient(ctx, w, r, req); !ok {
+				return true
+			}
+		}
+	default:
+		// An unknown profile must never skip client authentication.
+		h.Logger.ErrorContext(ctx, "unknown assertion profile client identification", "grant_type", grant.GrantType())
+		h.writeError(ctx, w, &oauth2.Error{Type: oauth2.ServerError, Status: http.StatusInternalServerError})
+		return true
 	}
 
 	// 2. Authorize the requested resource (RFC 8707) and its scopes, or
