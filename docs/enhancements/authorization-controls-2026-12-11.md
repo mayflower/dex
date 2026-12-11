@@ -41,8 +41,7 @@ two effects:
 Two new gRPC calls, `UpdateAuthorizationControl` (actions `DISABLE`,
 `ENABLE`, `REVOKE`) and `ListAuthorizationControls`, manage them; the gRPC
 API version becomes 5. `DeleteClient` revokes the client's control so a
-recreated client inherits nothing, and refuses static clients up front. The
-connector ID `client_credentials` becomes reserved.
+recreated client inherits nothing, and refuses static clients up front.
 
 ## Context
 
@@ -83,8 +82,8 @@ Upstream Dex today:
 - There is no way to disable a user at the Dex level when the upstream
   identity provider cannot be changed quickly (incident response), or to
   disable a compromised confidential client without deleting it.
-- Deleting a static client through the API fails in storage with a generic
-  error.
+- Deleting a static client through the API already fails, but only in
+  storage and with a generic `Unknown` error.
 
 Goals:
 
@@ -126,7 +125,7 @@ to; only the fields of its scope may be set:
 
 | `scope` | Fields | Covers |
 |---|---|---|
-| `principal` | `connector_id`, `subject` | one user of one connector, or (with `connector_id: client_credentials` and `subject` = client ID) a client acting for itself |
+| `principal` | `connector_id`, `subject` | one user of one connector, or (with an empty `connector_id` and `subject` = client ID) a client acting for itself |
 | `client` | `client_id` | everything issued to one client |
 | `user_client` | `connector_id`, `subject`, `client_id` | one user's relationship with one client |
 
@@ -179,7 +178,7 @@ Typical uses:
 - **Remove one user's grant at one client**: `REVOKE` or `DISABLE` the
   `user_client` target.
 - **Stop a service account** using `client_credentials`: `DISABLE` the
-  principal `{connector_id: "client_credentials", subject: "<client id>"}`
+  principal `{connector_id: "", subject: "<client id>"}`
   or the client.
 
 What a client sees when a control applies:
@@ -271,13 +270,12 @@ func (c *Checker) Authorize(ctx, s Subject) error                    // new auth
 func (c *Checker) Active(ctx, s Subject, issuedAt time.Time) error   // existing credential: not disabled, issuedAt >= RevokedBefore
 func (c *Checker) Apply(ctx, target, action Action, reason string) (storage.AuthorizationControl, error)
 func GrantError(err error) *oauth2.Error
-func ReservedConnectorID(id string) bool
 ```
 
 - A subject maps to up to three targets: `principal` and `user_client` when
-  a user ID is known, and `client` when a client ID is known. An empty
-  connector ID (the `client_credentials` principal) is written as
-  `client_credentials`.
+  a user ID is known, and `client` when a client ID is known. A client
+  acting for itself keeps the empty connector ID that upstream already gives
+  `client_credentials` tokens.
 - Each check reads the covering controls from storage; there is no cache.
   `ErrNotFound` means no control. Any other storage error, or a record whose
   stored target does not match the requested one, returns `ErrUnavailable`:
@@ -323,7 +321,7 @@ every handler:
 | `grants.ExchangeAuthCode` (authorization code grant and device callback), before the code is consumed | `Active` | code expiry minus `tokens.AuthCodeLifetime` (30 minutes, now a named constant) |
 | refresh grant, before rotation and again after the upstream connector answered | `Active` | refresh token `CreatedAt`, the original grant time kept across rotation |
 | password grant, after the connector verified the user | `Authorize` | — |
-| client credentials grant (principal `client_credentials`/client ID, and the client) | `Authorize` | — |
+| client credentials grant (principal with empty connector ID and the client ID as subject, and the client) | `Authorize` | — |
 | token exchange, after the connector verified the subject token | `Authorize` | — |
 | ID-JAG issuance | `Active` | `iat` of the subject ID token |
 | `/token/introspect`, access and refresh tokens | `Active` | `iat`, refresh `CreatedAt` |
@@ -355,31 +353,24 @@ rpc ListAuthorizationControls(ListAuthorizationControlsReq) returns (ListAuthori
 targets, an unspecified action and a reason over 1024 bytes are
 `InvalidArgument`; storage failures are `Internal`.
 
-#### Reserved connector ID
-
-`client_credentials` names the principal namespace of clients acting for
-themselves. A connector with that ID would let a control on one of its users
-apply to the client of the same ID. `cmd/dex/serve.go` refuses it in the
-configuration file and `CreateConnector` refuses it through the API.
-
 ### Backward Compatibility and Upgrade
 
 - **No change without controls.** Until an operator writes a control, every
-  check finds nothing and allows the request. The only cost is up to three
-  storage reads per checked request.
+  check finds nothing and allows the request. The cost is up to three
+  storage reads per checked request, and checks fail closed when storage
+  cannot be read, including at userinfo, which did not read storage before.
 - **gRPC API version 5.** Two new calls; existing calls and messages are
   unchanged. Clients can check `GetVersion` for `api >= 5`.
 - **`DeleteClient` behavior changes:**
-  - Static clients: `FailedPrecondition` instead of an `Unknown` error from
-    the read-only storage wrapper.
+  - Static clients: the call already failed; it now fails with
+    `FailedPrecondition` instead of an `Unknown` error from the read-only
+    storage wrapper, before anything is revoked.
   - Deleting a stored client writes a `client` control with
     `revoked_before` set; recreating the client with the same ID starts with
     no inherited codes or tokens. Previously issued refresh tokens of the old
     client stop working, even for a deliberate "delete and recreate" used as
     an update. Use `UpdateClient` for updates.
   - The call takes about one second (settle window).
-- **Reserved connector ID.** A deployment with a connector whose ID is
-  `client_credentials` fails to start and must rename it.
 - **Storage migration.** SQL runs one migration that creates
   `authorization_control`; ent creates the table through its schema
   migration. On Kubernetes with `crdHandling: ensure` (the default) the CRD is
@@ -420,8 +411,9 @@ configuration file and `CreateConnector` refuses it through the API.
 - **Reason field.** Stored verbatim (up to 1024 bytes) and returned by
   `ListAuthorizationControls`. Operators should not put personal data or
   secrets into it.
-- **Namespace aliasing.** The reserved connector ID prevents a connector user
-  and a `client_credentials` principal from sharing one control.
+- **Namespace aliasing.** A client acting for itself has an empty connector
+  ID. Connector IDs cannot be empty in the configuration or the API, so a
+  connector user never shares a control with a client principal.
 
 ### Testing
 
@@ -432,9 +424,10 @@ configuration file and `CreateConnector` refuses it through the API.
   authority, revoke retires without disabling, `RevokedBefore` never moves
   back, scope coverage, fail-closed storage errors and corrupt records,
   error mapping, nil checker, validation, concurrent `Apply`, enabling an
-  enabled target revokes nothing, the settle step, reserved connector ID.
+  enabled target revokes nothing, the settle step, the client principal
+  target.
 - `server/apiserver/authorizationcontrols_test.go`:
-  `TestAuthorizationControlAPI`, `TestCreateReservedConnector`,
+  `TestAuthorizationControlAPI`, `TestClientPrincipalTarget`,
   `TestDeleteStaticClient`.
 - `server/server_lifecycle_test.go`, end to end:
   `TestAuthorizationControlLifecycle`, `TestAuthorizationControlScopes`,
@@ -458,8 +451,7 @@ configuration file and `CreateConnector` refuses it through the API.
   the device callback, which was checked. A disablement between callback and
   poll does not block the poll itself, but `RevokedBefore` retires those
   tokens at refresh, introspection and userinfo.
-- **Breaking changes.** `DeleteClient` semantics and the reserved connector
-  ID, as described above.
+- **Breaking changes.** Only the `DeleteClient` semantics described above.
 
 ### Alternatives
 
