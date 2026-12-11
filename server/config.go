@@ -16,6 +16,7 @@ import (
 	gosundheit "github.com/AppsFlyer/go-sundheit"
 	"github.com/prometheus/client_golang/prometheus"
 
+	"github.com/dexidp/dex/server/assertion"
 	"github.com/dexidp/dex/server/authflow"
 	"github.com/dexidp/dex/server/grants"
 	"github.com/dexidp/dex/server/mfa"
@@ -115,6 +116,11 @@ type Config struct {
 
 	// IDJAG enables issuing ID-JAGs through token exchange. Nil disables it.
 	IDJAG *grants.IDJAGConfig
+
+	// AssertionTrust lists the external issuers whose JWT assertions Dex
+	// verifies. NewServer validates it and builds the trust store from it.
+	// Nil trusts no issuer.
+	AssertionTrust *assertion.Config
 
 	// ClientKeysHTTPClient fetches the jwksURI of private_key_jwt clients.
 	// Nil uses http.DefaultTransport. Whichever client is used, key fetches

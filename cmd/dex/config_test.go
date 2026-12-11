@@ -16,9 +16,12 @@ import (
 	"github.com/dexidp/dex/connector/mock"
 	"github.com/dexidp/dex/connector/oidc"
 	"github.com/dexidp/dex/server"
+	"github.com/dexidp/dex/server/assertion"
 	"github.com/dexidp/dex/server/oauth2"
+	"github.com/dexidp/dex/server/replay"
 	"github.com/dexidp/dex/server/signer"
 	"github.com/dexidp/dex/storage"
+	"github.com/dexidp/dex/storage/memory"
 	"github.com/dexidp/dex/storage/sql"
 )
 
@@ -888,6 +891,61 @@ staticClients:
 		}}}},
 	}
 	require.NoError(t, configuration.Validate())
+}
+
+func TestUnmarshalConfigAssertionTrust(t *testing.T) {
+	rawConfig := []byte(`
+assertionTrust:
+  issuers:
+  - issuer: https://idp.example.com
+    profiles: [id_jag]
+    principalKinds: [human]
+    algorithms: [RS256]
+    jwksURI: https://idp.example.com/jwks
+    maxLifetime: 5m
+    singleUse: true
+    identityBinding:
+      mode: connector
+      connectorID: corp
+      subjectClaim: sub
+  - issuer: https://agents.example.com
+    profiles: [wag]
+    principalKinds: [workload]
+    algorithms: [ES256]
+    jwks:
+      keys:
+      - kty: EC
+        crv: P-256
+        kid: k1
+        x: f83OJ3D2xF1Bg8vub9tLe1gHMzV76e8Tus9uPHvRVEU
+        "y": x_FEzRu9m36HLN_tue659LNpXW6pCyStikYjKIWI5a0  # quoted: YAML reads a bare y as a boolean
+    tenant: {claim: org, value: org-a}
+`)
+	var c Config
+	require.NoError(t, yaml.Unmarshal(rawConfig, &c))
+	require.NotNil(t, c.AssertionTrust)
+	require.Len(t, c.AssertionTrust.Issuers, 2)
+	idp, agents := c.AssertionTrust.Issuers[0], c.AssertionTrust.Issuers[1]
+	require.Equal(t, "https://idp.example.com", idp.Issuer)
+	require.Equal(t, []assertion.Profile{assertion.ProfileIDJAG}, idp.Profiles)
+	require.Equal(t, []assertion.PrincipalKind{assertion.KindHuman}, idp.PrincipalKinds)
+	require.Equal(t, []string{"RS256"}, idp.Algorithms)
+	require.Equal(t, "https://idp.example.com/jwks", idp.JWKSURI)
+	require.Equal(t, "5m", idp.MaxLifetime)
+	require.True(t, idp.SingleUse)
+	require.Equal(t, &assertion.IdentityBinding{Mode: assertion.BindingConnector, ConnectorID: "corp", SubjectClaim: "sub"}, idp.Binding)
+	require.Equal(t, []assertion.Profile{assertion.ProfileWAG}, agents.Profiles)
+	require.Equal(t, &assertion.TenantConstraint{Claim: "org", Value: "org-a"}, agents.Tenant)
+	set, err := storage.ParseClientJWKS(agents.JWKS)
+	require.NoError(t, err)
+	require.Equal(t, "k1", set.Keys[0].KeyID)
+
+	// The server validates the section at startup, against the profiles it
+	// registers.
+	logger := slog.New(slog.DiscardHandler)
+	guard := replay.New(memory.New(logger), logger, nil, nil)
+	_, err = assertion.NewStore(t.Context(), *c.AssertionTrust, []assertion.ProfileSpec{assertion.IDJAGSpec, assertion.WAGSpec}, guard, nil)
+	require.NoError(t, err)
 }
 
 func TestInvalidClientAuthentication(t *testing.T) {
