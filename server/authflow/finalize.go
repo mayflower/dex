@@ -6,6 +6,7 @@ package authflow
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/dexidp/dex/connector"
@@ -36,9 +37,29 @@ func (h *Handler) sessionAuthRequest(ctx context.Context, authReq storage.AuthRe
 	return authReq
 }
 
+// errLoggedInAsAnother refuses a login on an authorization request that
+// another user already logged in to.
+var errLoggedInAsAnother = errors.New("authorization request already has a login by another user")
+
+// checkSameLogin allows a login on an authorization request only if the
+// request has none yet, or has one by the same user through the same
+// connector (a resubmitted form). The request's MFA and consent state
+// belong to the user who logged in first; a login as someone else must not
+// inherit them.
+func checkSameLogin(a storage.AuthRequest, userID, connectorID string) error {
+	if a.LoggedIn && (a.Claims.UserID != userID || a.ConnectorID != connectorID) {
+		return errLoggedInAsAnother
+	}
+	return nil
+}
+
 // finalizeLogin associates the user's identity with the current AuthRequest, then returns
 // the approval page's path.
 func (h *Handler) finalizeLogin(ctx context.Context, identity connector.Identity, authReq storage.AuthRequest, conn connector.Connector) (storage.AuthRequest, error) {
+	if err := checkSameLogin(authReq, identity.UserID, authReq.ConnectorID); err != nil {
+		return storage.AuthRequest{}, err
+	}
+
 	// Enforce the account lock and persist the user's identity the same way
 	// every login path must. The UserIdentity row only exists when the
 	// sessions feature is on; a first-time login cannot be blocked.
@@ -58,6 +79,9 @@ func (h *Handler) finalizeLogin(ctx context.Context, identity connector.Identity
 	}
 
 	updater := func(a storage.AuthRequest) (storage.AuthRequest, error) {
+		if err := checkSameLogin(a, claims.UserID, a.ConnectorID); err != nil {
+			return a, err
+		}
 		a.LoggedIn = true
 		a.Claims = claims
 		a.ConnectorData = identity.ConnectorData
@@ -65,7 +89,7 @@ func (h *Handler) finalizeLogin(ctx context.Context, identity connector.Identity
 		return a, nil
 	}
 	if err := h.Storage.UpdateAuthRequest(ctx, authReq.ID, updater); err != nil {
-		return storage.AuthRequest{}, fmt.Errorf("failed to update auth request: %v", err)
+		return storage.AuthRequest{}, fmt.Errorf("failed to update auth request: %w", err)
 	}
 	// Keep the in-memory copy in sync with what was persisted so later reads
 	// (the next-step decision below) see the identity we just stored.

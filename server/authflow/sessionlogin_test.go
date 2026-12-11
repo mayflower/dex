@@ -2047,3 +2047,27 @@ func TestRememberMeDefault(t *testing.T) {
 func resetSessions(s *sessionTestServer, cfg *session.Config, issuer url.URL) {
 	s.Sessions = &session.Manager{Storage: s.Storage, Config: cfg, Now: s.Now, Logger: slog.Default(), IssuerURL: oauth2.IssuerURL{URL: issuer}}
 }
+
+// TestTrySessionLogin_AnotherUserLoggedIn: a session of one user does not
+// complete an authorization request another user already logged in to, and
+// so does not take over that login's MFA state.
+func TestTrySessionLogin_AnotherUserLoggedIn(t *testing.T) {
+	ctx := t.Context()
+	s := newTestSessionServer(t)
+	now := s.Now()
+	authReq := setupSessionWithIdentity(t, s, now, now.Add(-time.Minute))
+	require.NoError(t, s.Storage.UpdateAuthRequest(ctx, authReq.ID, func(a storage.AuthRequest) (storage.AuthRequest, error) {
+		a.LoggedIn = true
+		a.Claims = storage.Claims{UserID: "user-2"}
+		a.MFAValidated = true
+		return a, nil
+	}))
+
+	r := httptest.NewRequest(http.MethodGet, "/", nil)
+	r.AddCookie(&http.Cookie{Name: "dex_session", Value: internal.SessionCookieValue("test-nonce", "test-nonce", nil)})
+	require.False(t, s.trySessionLogin(ctx, r, httptest.NewRecorder(), &authReq))
+
+	got, err := s.Storage.GetAuthRequest(ctx, authReq.ID)
+	require.NoError(t, err)
+	require.Equal(t, "user-2", got.Claims.UserID)
+}

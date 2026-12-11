@@ -150,3 +150,39 @@ func TestSessionAuthRequestConnectorData(t *testing.T) {
 		require.Nil(t, got.ConnectorData)
 	})
 }
+
+// TestFinalizeLoginAnotherUser: a login as another user on an authorization
+// request that already has one is refused. It would inherit the first
+// login's MFA state: after passing MFA for one account, submitting the
+// password form of the same request with another account's credentials
+// would yield tokens for that account without its second factor. The same
+// user logging in again, as a resubmitted form does, is allowed.
+func TestFinalizeLoginAnotherUser(t *testing.T) {
+	httpServer, server := newTestHandler(t, nil)
+	defer httpServer.Close()
+	ctx := t.Context()
+	authReq := storage.AuthRequest{ID: "once-req", ClientID: "example-app", Expiry: time.Now().Add(time.Hour), ConnectorID: "mock"}
+	require.NoError(t, server.Storage.CreateAuthRequest(ctx, authReq))
+	_, err := server.finalizeLogin(ctx, connector.Identity{UserID: "user-a"}, authReq, nil)
+	require.NoError(t, err)
+	require.NoError(t, server.Storage.UpdateAuthRequest(ctx, authReq.ID, func(a storage.AuthRequest) (storage.AuthRequest, error) {
+		a.MFAValidated = true
+		return a, nil
+	}))
+
+	// The handlers pass the request as read from storage.
+	stored, err := server.Storage.GetAuthRequest(ctx, authReq.ID)
+	require.NoError(t, err)
+	_, err = server.finalizeLogin(ctx, connector.Identity{UserID: "user-b"}, stored, nil)
+	require.ErrorIs(t, err, errLoggedInAsAnother)
+	// Also when the caller's copy predates the first login.
+	_, err = server.finalizeLogin(ctx, connector.Identity{UserID: "user-b"}, authReq, nil)
+	require.ErrorIs(t, err, errLoggedInAsAnother)
+	got, err := server.Storage.GetAuthRequest(ctx, authReq.ID)
+	require.NoError(t, err)
+	require.Equal(t, "user-a", got.Claims.UserID)
+	require.True(t, got.MFAValidated)
+
+	_, err = server.finalizeLogin(ctx, connector.Identity{UserID: "user-a"}, stored, nil)
+	require.NoError(t, err)
+}

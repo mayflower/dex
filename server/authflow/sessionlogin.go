@@ -91,6 +91,9 @@ func (h *Handler) finishSessionLogin(ctx context.Context, r *http.Request, w htt
 
 	// Update AuthRequest with stored identity and auth_time from last login.
 	if err := h.Storage.UpdateAuthRequest(ctx, authReq.ID, func(a storage.AuthRequest) (storage.AuthRequest, error) {
+		if err := checkSameLogin(a, claims.UserID, session.ConnectorID); err != nil {
+			return a, err
+		}
 		a.LoggedIn = true
 		a.Claims = claims
 		a.ConnectorID = session.ConnectorID
