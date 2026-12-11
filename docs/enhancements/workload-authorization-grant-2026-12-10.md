@@ -480,8 +480,12 @@ ID-JAG redemption (#5182) can then be a small follow-up on steps 3 and 4.
 
 - ID-JAG redemption (`id_jag` profile, #5182), reusing this trust layer.
 - Bound WAGs and a JWT-DPoP WAG profile, if the draft defines them.
-- Delegated access: a user's token plus an agent's WAG as the actor of a
-  token exchange (the fork implements a local profile).
+- Delegated access: a user's token plus an agent's WAG as the `actor_token`
+  of an RFC 8693 token exchange (the fork implements a local profile with
+  delegation records). RFC 8693 leaves the actor authorization to the
+  server (`may_act`, §4.4, is its only signal) and the agent-specific
+  proposals are still individual drafts, so this waits until a working
+  group adopts an approach.
 - OpenID discovery of issuer keys from the issuer's metadata.
 - Trust entries managed through the gRPC API.
 - CEL conditions on workload grants.

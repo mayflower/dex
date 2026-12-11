@@ -78,7 +78,11 @@ ES256 ([upgrading.md](upgrading.md#id-token-signing-algorithm)).
 
 ## Upstream contribution status
 
-Nothing from this work has been proposed to `dexidp/dex` yet. Upstream
+Nothing from this work has been proposed to `dexidp/dex` yet. Branches for
+the candidates below are prepared in this repository as `upstream/NN-name`
+(for example `upstream/09-resources`): each starts from upstream's `master`,
+carries the commits of its prerequisites unchanged, and is ready for one
+upstream pull request. Upstream
 [PR #4611](https://github.com/dexidp/dex/pull/4611), merged, provides the
 ID-JAG issuer that [#9](https://github.com/mayflower/dex/issues/9) extends.
 [PR #4842](https://github.com/dexidp/dex/pull/4842) was closed without merge
@@ -99,7 +103,7 @@ planned. Upstream acceptance is not assumed.
 | WAG redemption, generic part (#11): clientless JWT bearer redemption of typed workload assertions, workload grants on resources, single-use replay and lifecycle checks | candidate, not yet proposed (DEP) | see [wag.md](wag.md#upstream-proposal); draft: [workload-authorization-grant-2026-12-10.md](../enhancements/workload-authorization-grant-2026-12-10.md) |
 | WAG provider profile (#11) | retained locally for now | pinned draft-02 revision with vendor-beta behavior |
 | Assertion trust, lifecycle controls, audit (#4, #8, #14) | candidate, not yet proposed | general facilities; issuer/tenant registrations stay deployment configuration |
-| Generic RFC 8693 actor processing (#12): verified actor token, nested `act`, bounded chains | candidate, not yet proposed | see [delegation.md](delegation.md#upstream-direction) |
+| Generic RFC 8693 actor processing (#12): verified actor token, nested `act`, bounded chains | deferred | RFC 8693 leaves the actor authorization to the server and the agent proposals are individual drafts; see [delegation.md](delegation.md#upstream-direction) |
 | Delegation records and WAG-as-actor composition (#12) | retained locally for now | deployment profile; agent task contracts are not Dex's |
 | RAR and step-up protocol behavior (#16, #17) | candidate, not yet proposed | RFC 9396, RFC 9470; detail types and assurance mappings stay configuration |
 | Interop harness and examples (#15) | retained locally | evidence for this fork's matrix |

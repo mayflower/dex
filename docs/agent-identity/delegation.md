@@ -263,8 +263,18 @@ Subject tokens, WAGs and issued tokens are never recorded
 ## Upstream direction
 
 Generic RFC 8693 actor processing (verified actor token, `act` with nested
-history, bounded chains, delegation references in lifecycle checks) is
-suitable for an upstream proposal. The WAG-as-actor composition and the
+history, bounded chains, delegation references in lifecycle checks) is not
+proposed upstream for now. RFC 8693 defines `actor_token` and `act` but
+leaves the decision whether an actor may act for a subject to the
+authorization server; its only in-protocol signal is `may_act` (§4.4). The
+agent proposals that would standardize that decision are individual drafts
+that differ: user consent to a named agent during authorization
+(`requested_actor`, draft-oauth-ai-agents-on-behalf-of-user), claim
+conventions for agents acting for users
+(draft-mcguinness-oauth-actor-profile, whose `sub`/`client_id`/`act.sub`
+split this profile already follows) and attenuated delegation chains
+(draft-asor-wimse-agent-delegation-chain). A proposal follows once a working
+group adopts an approach. The WAG-as-actor composition and the
 delegation record are this deployment profile. They are isolated
 (`server/grants/delegation.go`, `server/delegation`, `storage.Delegation`)
 and not claimed as upstream or cross-provider semantics.
