@@ -3,6 +3,7 @@ package kubernetes
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/base32"
@@ -78,6 +79,20 @@ type client struct {
 // idToName maps an arbitrary ID, such as an email or client ID to a Kubernetes object name.
 func (cli *client) idToName(s string) string {
 	return idToName(s, cli.hash)
+}
+
+// resourceName is the object name of an OAuth resource. idToName encodes
+// the ID itself, so a resource ID longer than about 150 bytes (the limit is
+// storage.MaxResourceIDLength) gives a name above Kubernetes' limit; such an
+// ID is named by its SHA-256 digest instead. The prefix contains a hyphen,
+// which idToName never produces, and every shorter ID keeps the name it was
+// stored under.
+func (cli *client) resourceName(id string) string {
+	if name := cli.idToName(id); len(name) <= kubeResourceMaxLen {
+		return name
+	}
+	sum := sha256.Sum256([]byte(id))
+	return "sha256-" + strings.TrimRight(encoding.EncodeToString(sum[:]), "=")
 }
 
 // offlineTokenName maps two arbitrary IDs, to a single Kubernetes object name.

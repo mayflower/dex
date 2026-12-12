@@ -628,4 +628,14 @@ var migrations = []migration{
 			`alter table refresh_token add column auth_context bytea;`,
 		},
 	},
+	{
+		// Resource IDs are compared byte for byte (storage.Resource). MySQL's
+		// default collation ignores case and accents, so a case variant of a
+		// registered resource ID found it; the binary collation compares
+		// bytes, as every other backend does.
+		stmts: []string{
+			`alter table oauth_resource modify id varchar(384) character set utf8mb4 collate utf8mb4_bin not null;`,
+		},
+		flavor: &flavorMySQL,
+	},
 }

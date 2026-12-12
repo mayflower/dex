@@ -13,7 +13,7 @@ func (cli *client) CreateResource(ctx context.Context, r storage.Resource) error
 
 func (cli *client) getOAuthResource(id string) (OAuthResource, error) {
 	var r OAuthResource
-	if err := cli.get(resourceOAuthResource, cli.idToName(id), &r); err != nil {
+	if err := cli.get(resourceOAuthResource, cli.resourceName(id), &r); err != nil {
 		return OAuthResource{}, err
 	}
 	if r.ID != id {

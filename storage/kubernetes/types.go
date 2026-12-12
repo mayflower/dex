@@ -1288,7 +1288,7 @@ func (cli *client) fromStorageResource(r storage.Resource) OAuthResource {
 			APIVersion: cli.apiVersion,
 		},
 		ObjectMeta: k8sapi.ObjectMeta{
-			Name:      cli.idToName(r.ID),
+			Name:      cli.resourceName(r.ID),
 			Namespace: cli.namespace,
 		},
 		ID:                       r.ID,

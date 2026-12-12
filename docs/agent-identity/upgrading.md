@@ -334,7 +334,9 @@ The migrations in `storage/sql/migrate.go` add:
 
 New columns are nullable or have empty defaults, so existing rows mean "no
 resource, no binding, no details". No column is dropped.
-`device_request.client_secret` is no longer written.
+`device_request.client_secret` is no longer written. On MySQL a later
+migration gives `oauth_resource.id` the binary collation `utf8mb4_bin`, so
+resource IDs are compared byte for byte as on the other backends.
 
 ### ent (SQLite, Postgres, MySQL)
 
@@ -357,7 +359,9 @@ existing CRDs. With `crdHandling: check`, apply
 `scripts/manifests/crds/{replayentries,oauthresources,authorizationcontrols,delegations}.yaml`
 before you upgrade. Otherwise Dex logs `storage is not initialized, CRDs are
 not created` and operations on the missing kinds fail. New fields of
-existing objects are optional JSON.
+existing objects are optional JSON. A resource whose ID would give an
+object name above Kubernetes' 253 characters (IDs longer than about 150
+bytes) is stored under a name derived from the ID's SHA-256 digest.
 
 ## Mixed versions during a rollout
 

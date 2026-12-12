@@ -1991,6 +1991,28 @@ func testResourceCRUD(t *testing.T, s storage.Storage) {
 	_, err = s.GetResource(ctx, id+"/missing")
 	require.ErrorIs(t, err, storage.ErrNotFound)
 
+	// Resource IDs are compared byte for byte: a case variant is another
+	// resource, and can be registered next to it.
+	variant := strings.Replace(id, "api.example.com", "API.example.com", 1)
+	_, err = s.GetResource(ctx, variant)
+	require.ErrorIs(t, err, storage.ErrNotFound, "a case variant does not find the resource")
+	require.ErrorIs(t, s.UpdateResource(ctx, variant, func(old storage.Resource) (storage.Resource, error) { return old, nil }), storage.ErrNotFound)
+	require.ErrorIs(t, s.DeleteResource(ctx, variant), storage.ErrNotFound)
+	require.NoError(t, s.CreateResource(ctx, storage.Resource{ID: variant, Name: "Variant", Scopes: []string{"a"}}))
+	got, err = s.GetResource(ctx, id)
+	require.NoError(t, err)
+	require.Equal(t, id, got.ID)
+	require.NoError(t, s.DeleteResource(ctx, variant))
+
+	// An ID of the maximum length is stored on every backend.
+	long := "https://api.example.com/" + storage.NewID()
+	long += strings.Repeat("x", storage.MaxResourceIDLength-len(long))
+	require.NoError(t, s.CreateResource(ctx, storage.Resource{ID: long, Name: "Long", Scopes: []string{"a"}}))
+	got, err = s.GetResource(ctx, long)
+	require.NoError(t, err)
+	require.Equal(t, long, got.ID)
+	require.NoError(t, s.DeleteResource(ctx, long))
+
 	require.NoError(t, s.DeleteResource(ctx, id))
 	require.NoError(t, s.DeleteResource(ctx, bare.ID))
 	_, err = s.GetResource(ctx, id)

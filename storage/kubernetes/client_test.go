@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -14,6 +15,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/dexidp/dex/storage"
 	"github.com/dexidp/dex/storage/kubernetes/k8sapi"
 )
 
@@ -320,3 +322,22 @@ func main() {
 	fmt.Println(token)
 }
 */
+
+// TestResourceName: every resource ID up to storage.MaxResourceIDLength
+// gets a valid object name, and IDs short enough keep their earlier name.
+func TestResourceName(t *testing.T) {
+	cli := &client{hash: func() hash.Hash { return fnv.New64() }}
+	base := "https://api.example.com/"
+	names := map[string]bool{}
+	for _, n := range []int{len(base) + 1, 150, 151, 200, storage.MaxResourceIDLength} {
+		id := base + strings.Repeat("x", n-len(base))
+		name := cli.resourceName(id)
+		require.LessOrEqual(t, len(name), kubeResourceMaxLen, n)
+		require.Regexp(t, kubeResourceNameRegex, name, n)
+		if old := cli.idToName(id); len(old) <= kubeResourceMaxLen {
+			require.Equal(t, old, name, "an ID that fit keeps its name")
+		}
+		require.False(t, names[name])
+		names[name] = true
+	}
+}

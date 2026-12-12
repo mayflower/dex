@@ -6,9 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 
+	"go.etcd.io/etcd/api/v3/mvccpb"
 	clientv3 "go.etcd.io/etcd/client/v3"
 
 	"github.com/dexidp/dex/storage"
@@ -47,8 +49,8 @@ func (c *conn) Close() error {
 	return c.db.Close()
 }
 
-func (c *conn) GarbageCollect(ctx context.Context, now time.Time) (result storage.GCResult, err error) {
-	ctx, cancel := context.WithTimeout(ctx, defaultStorageTimeout)
+func (c *conn) GarbageCollect(parent context.Context, now time.Time) (result storage.GCResult, err error) {
+	ctx, cancel := context.WithTimeout(parent, defaultStorageTimeout)
 	defer cancel()
 	authRequests, err := c.listAuthRequests(ctx)
 	if err != nil {
@@ -130,7 +132,9 @@ func (c *conn) GarbageCollect(ctx context.Context, now time.Time) (result storag
 		}
 	}
 
-	n, err := c.collectReplayEntries(ctx, now)
+	// Replay entries get time of their own per page: their backlog grows
+	// with the request rate and must not be cut short by the other kinds.
+	n, err := c.collectReplayEntries(parent, now)
 	result.ReplayEntries = n
 	if err != nil {
 		return result, err
@@ -138,43 +142,105 @@ func (c *conn) GarbageCollect(ctx context.Context, now time.Time) (result storag
 	return result, delErr
 }
 
-// gcPageSize is how many replay entries garbage collection reads at once.
-const gcPageSize = 500
+// gcPageSize is how many replay entries garbage collection reads at once,
+// and gcBatchSize how many it deletes in one transaction (below etcd's
+// default limit of 128 operations per transaction).
+const (
+	gcPageSize  = 500
+	gcBatchSize = 100
+)
 
 // collectReplayEntries deletes the expired replay entries. Replay entries are
 // written for every replay-protected request, so they are read in pages of
-// gcPageSize keys instead of all at once: the backlog never has to fit in
-// memory, and every expired entry is collected in one run.
-func (c *conn) collectReplayEntries(ctx context.Context, now time.Time) (collected int64, err error) {
+// gcPageSize keys instead of all at once, each page with a timeout of its
+// own, and deleted in batches: the backlog never has to fit in memory or in
+// one timeout, and every expired entry is collected in one run.
+func (c *conn) collectReplayEntries(parent context.Context, now time.Time) (collected int64, err error) {
 	end := clientv3.GetPrefixRangeEnd(replayEntryPrefix)
 	from := replayEntryPrefix
 	var delErr error
 	for {
-		res, err := c.db.Get(ctx, from, clientv3.WithRange(end), clientv3.WithLimit(gcPageSize))
-		if err != nil {
+		more, next, n, err := c.collectReplayPage(parent, from, end, now)
+		collected += n
+		switch {
+		case errors.Is(err, errReplayDelete):
+			delErr = err
+		case err != nil:
 			return collected, err
 		}
-		for _, kv := range res.Kvs {
-			var e ReplayEntry
-			if err := json.Unmarshal(kv.Value, &e); err != nil {
-				return collected, err
-			}
-			if !now.After(e.Expiry) {
-				continue
-			}
-			if err := c.deleteKey(ctx, string(kv.Key)); err != nil && !errors.Is(err, storage.ErrNotFound) {
-				c.logger.Error("failed to delete replay entry", "err", err)
-				delErr = fmt.Errorf("failed to delete replay entry: %v", err)
-			} else if err == nil {
-				collected++
-			}
-		}
-		if !res.More || len(res.Kvs) == 0 {
+		if !more {
 			return collected, delErr
 		}
-		// The next page starts right after the last key read.
-		from = string(res.Kvs[len(res.Kvs)-1].Key) + "\x00"
+		from = next
 	}
+}
+
+var errReplayDelete = errors.New("failed to delete replay entry")
+
+// collectReplayPage reads one page of replay entries from from and deletes
+// the expired ones. It returns whether more pages follow and where.
+func (c *conn) collectReplayPage(parent context.Context, from, end string, now time.Time) (more bool, next string, collected int64, err error) {
+	ctx, cancel := context.WithTimeout(parent, defaultStorageTimeout)
+	defer cancel()
+	res, err := c.db.Get(ctx, from, clientv3.WithRange(end), clientv3.WithLimit(gcPageSize))
+	if err != nil {
+		return false, "", 0, err
+	}
+	var expired []*mvccpb.KeyValue
+	for _, kv := range res.Kvs {
+		var e ReplayEntry
+		if err := json.Unmarshal(kv.Value, &e); err != nil {
+			return false, "", 0, err
+		}
+		if now.After(e.Expiry) {
+			expired = append(expired, kv)
+		}
+	}
+	var delErr error
+	for batch := range slices.Chunk(expired, gcBatchSize) {
+		n, err := c.deleteUnchanged(ctx, batch)
+		collected += n
+		if err != nil {
+			c.logger.Error("failed to delete replay entries", "err", err)
+			delErr = fmt.Errorf("%w: %v", errReplayDelete, err)
+		}
+	}
+	if !res.More || len(res.Kvs) == 0 {
+		return false, "", collected, delErr
+	}
+	// The next page starts right after the last key read.
+	return true, string(res.Kvs[len(res.Kvs)-1].Key) + "\x00", collected, delErr
+}
+
+// deleteUnchanged deletes the keys in one transaction, provided none was
+// written since it was read, so an entry created again under the same key
+// is never removed. When one was, it falls back to deleting them one by
+// one, each under the same condition.
+func (c *conn) deleteUnchanged(ctx context.Context, kvs []*mvccpb.KeyValue) (int64, error) {
+	cmps := make([]clientv3.Cmp, 0, len(kvs))
+	ops := make([]clientv3.Op, 0, len(kvs))
+	for _, kv := range kvs {
+		cmps = append(cmps, clientv3.Compare(clientv3.ModRevision(string(kv.Key)), "=", kv.ModRevision))
+		ops = append(ops, clientv3.OpDelete(string(kv.Key)))
+	}
+	res, err := c.db.Txn(ctx).If(cmps...).Then(ops...).Commit()
+	if err != nil {
+		return 0, err
+	}
+	if res.Succeeded {
+		return int64(len(kvs)), nil
+	}
+	var deleted int64
+	for i := range kvs {
+		res, err := c.db.Txn(ctx).If(cmps[i]).Then(ops[i]).Commit()
+		if err != nil {
+			return deleted, err
+		}
+		if res.Succeeded {
+			deleted++
+		}
+	}
+	return deleted, nil
 }
 
 // CreateReplayEntry relies on txnCreate's compare-on-create-revision, so
