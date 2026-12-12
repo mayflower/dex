@@ -489,7 +489,7 @@ func (h *Handler) sessionAlive(ctx context.Context, client storage.Client, subje
 // returns ok=false for any other token, which takes the legacy path. The
 // client is read from client_id, never inferred from the resource audience.
 func (h *Handler) introspectAPIAccessToken(ctx context.Context, token string) (*Introspection, bool, error) {
-	v := &tokens.APIAccessTokenValidator{Issuer: h.Issuer, Keys: &signer.KeySet{Signer: h.Signer, AcceptAccessTokens: true}, Now: h.now}
+	v := &tokens.APIAccessTokenValidator{Issuer: h.Issuer, Keys: &signer.KeySet{Signer: h.Signer, AcceptAccessTokens: true}, Now: h.now, Leeway: -1}
 	claims, err := v.Validate(ctx, token, "")
 	if errors.Is(err, tokens.ErrNotAPIAccessToken) {
 		return nil, false, nil
@@ -612,6 +612,13 @@ func (h *Handler) introspectAccessToken(ctx context.Context, token string) (*Int
 	}
 	if err := idToken.Claims(&bound); err != nil || bound.Confirmation != nil && bound.Confirmation.JKT == "" {
 		return nil, newIntrospectInactiveTokenError()
+	}
+	// An ID token states auth_time also without evidence, when the client
+	// asked for max_age (OIDC Core §2): it may be the time of an old upstream
+	// single sign-on. Access tokens state it only when evidenced, so only
+	// theirs is reported (step-up.md).
+	if tokens.IsIDToken(token) {
+		bound.AuthTime = 0
 	}
 
 	clientID, err := tokens.GetClientID(idToken.Audience, claims.AuthorizingParty)

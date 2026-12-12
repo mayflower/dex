@@ -68,9 +68,9 @@ func (c IDJAGClaims) MarshalJSON() ([]byte, error) {
 	}{plain(c), c.Resources})
 }
 
-// typedIDToken reports whether a compact JWS carries exactly the typ of Dex
-// ID tokens.
-func typedIDToken(raw string) bool {
+// IsIDToken reports whether a compact JWS carries exactly the typ of Dex ID
+// tokens.
+func IsIDToken(raw string) bool {
 	jws, err := jose.ParseSigned(raw, []jose.SignatureAlgorithm{jose.RS256, jose.RS384, jose.RS512, jose.ES256, jose.ES384, jose.ES512})
 	if err != nil || len(jws.Signatures) != 1 {
 		return false
@@ -106,7 +106,7 @@ func (i *Issuer) SignIDJAG(ctx context.Context, claims IDJAGClaims, validFor tim
 // its claims, and neither does an ID token signed before ID tokens were
 // typed.
 func (i *Issuer) VerifyIDToken(ctx context.Context, rawIDToken, clientID string) (*oidc.IDToken, error) {
-	if !typedIDToken(rawIDToken) {
+	if !IsIDToken(rawIDToken) {
 		return nil, fmt.Errorf("token is not typed as an ID token")
 	}
 	verifier := oidc.NewVerifier(i.issuerURL.String(), &signer.KeySet{Signer: i.signer}, &oidc.Config{

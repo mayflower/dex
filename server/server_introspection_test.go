@@ -545,3 +545,44 @@ func TestIntrospectionCallerAuthorization(t *testing.T) {
 		require.NotContains(t, logs.String(), secret, "logs must not contain credentials or tokens")
 	}
 }
+
+// TestIntrospectIDTokenAuthTime: an ID token states auth_time also without
+// evidence (max_age), so introspection does not report it; an access token
+// states it only when evidenced, and that one is reported.
+func TestIntrospectIDTokenAuthTime(t *testing.T) {
+	httpServer, s := newTestServer(t, nil)
+	defer httpServer.Close()
+	mockTestStorage(t, s.storage)
+	login := time.Now().Add(-time.Hour).Truncate(time.Second)
+	auth := tokens.Authorization{
+		Client:      storage.Client{ID: "test"},
+		Claims:      storage.Claims{UserID: "1", Username: "jane", Email: "jane.doe@example.com"},
+		Scopes:      []string{"openid", "email"},
+		ConnectorID: "test",
+	}
+
+	introspect := func(token string) map[string]any {
+		req, _ := http.NewRequest("POST", s.issuerURL.String()+"/token/introspect", bytes.NewBufferString(url.Values{"token": {token}}.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		authenticateIntrospection(req)
+		rr := httptest.NewRecorder()
+		s.ServeHTTP(rr, req)
+		require.Equal(t, http.StatusOK, rr.Code)
+		var resp map[string]any
+		require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
+		require.Equal(t, true, resp["active"], "body: %s", rr.Body.String())
+		return resp
+	}
+
+	unevidenced := auth
+	unevidenced.IDTokenAuthTime = login
+	idToken, _, err := s.issuer.SignIDToken(t.Context(), unevidenced, "", "")
+	require.NoError(t, err)
+	require.NotContains(t, introspect(idToken), "auth_time", "an ID token's auth_time is not evidence")
+
+	evidenced := auth
+	evidenced.AuthTime = login
+	accessToken, _, err := s.issuer.SignAccessToken(t.Context(), evidenced)
+	require.NoError(t, err)
+	require.Equal(t, float64(login.Unix()), introspect(accessToken)["auth_time"])
+}

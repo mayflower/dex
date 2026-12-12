@@ -115,3 +115,22 @@ func TestIssuerTokenTypes(t *testing.T) {
 	_, ok = headerType(ts.AccessToken)
 	require.False(t, ok, "another client's access token has a typ")
 }
+
+// TestOwnEndpointsNoLeeway: Dex's own endpoints (token exchange,
+// introspection) validate resource tokens with the clock that set exp, so an
+// expired token is expired at once; resource servers keep their leeway.
+func TestOwnEndpointsNoLeeway(t *testing.T) {
+	iss, _ := newTestIssuer(t)
+	clock := time.Now()
+	iss.now = func() time.Time { return clock }
+	raw, _, err := iss.SignAPIAccessToken(t.Context(), APIAuthorization{ClientID: "c", Subject: "s", Resource: "https://api.example.com/", Scopes: []string{"a"}, Lifetime: time.Minute})
+	require.NoError(t, err)
+
+	clock = clock.Add(time.Minute + 10*time.Second)
+	_, err = iss.ValidateAPIAccessToken(t.Context(), raw)
+	require.ErrorContains(t, err, "expired")
+
+	v := &APIAccessTokenValidator{Issuer: iss.URL(), Keys: &signer.KeySet{Signer: iss.signer, AcceptAccessTokens: true}, Now: iss.now}
+	_, err = v.Validate(t.Context(), raw, "https://api.example.com/")
+	require.NoError(t, err, "a resource server keeps the default leeway")
+}

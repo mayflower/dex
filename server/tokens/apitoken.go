@@ -237,7 +237,8 @@ type APIAccessTokenValidator struct {
 	Keys KeySet
 	// Now defaults to time.Now.
 	Now func() time.Time
-	// Leeway tolerates clock skew; zero means 30 seconds.
+	// Leeway tolerates clock skew; zero means 30 seconds, a negative value
+	// none. Dex's own endpoints use none: they share the clock that set exp.
 	Leeway time.Duration
 }
 
@@ -308,8 +309,11 @@ func (v *APIAccessTokenValidator) Validate(ctx context.Context, raw, resource st
 		now = v.Now
 	}
 	leeway := v.Leeway
-	if leeway == 0 {
+	switch {
+	case leeway == 0:
 		leeway = 30 * time.Second
+	case leeway < 0:
+		leeway = 0
 	}
 	t := now()
 	if t.After(time.Unix(c.Expiry, 0).Add(leeway)) {
@@ -346,6 +350,6 @@ func (s *stringOrList) UnmarshalJSON(b []byte) error {
 // to verify a subject token; tokens of any other kind are
 // ErrNotAPIAccessToken.
 func (i *Issuer) ValidateAPIAccessToken(ctx context.Context, raw string) (*APIAccessTokenClaims, error) {
-	v := &APIAccessTokenValidator{Issuer: i.issuerURL.String(), Keys: &signer.KeySet{Signer: i.signer, AcceptAccessTokens: true}, Now: i.now}
+	v := &APIAccessTokenValidator{Issuer: i.issuerURL.String(), Keys: &signer.KeySet{Signer: i.signer, AcceptAccessTokens: true}, Now: i.now, Leeway: -1}
 	return v.Validate(ctx, raw, "")
 }
