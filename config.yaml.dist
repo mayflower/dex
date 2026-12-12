@@ -161,6 +161,13 @@ web:
 #     # Only these may authenticate with private_key_jwt; all others are public.
 #     confidentialClients:
 #       - https://agent.example.com/oauth/client.json
+#     # Trust policy: only these client ID URLs, or URLs on these hosts, are
+#     # accepted; others are refused without a fetch. Unset: every https URL.
+#     allowedClients:
+#       - https://agent.example.com/oauth/client.json
+#     allowedDomains: ["*.example.com"]
+#     # Connectors metadata clients may log users in with. Unset: all.
+#     allowedConnectors: ["google"]
 #
 #   # DPoP (RFC 9449) sender-constrained tokens; on by default. A client that
 #   # sends a DPoP proof gets tokens bound to its key (docs/agent-identity/dpop.md).

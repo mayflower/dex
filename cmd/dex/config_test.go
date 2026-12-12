@@ -1198,6 +1198,27 @@ func TestClientIDMetadataDocumentsConfig(t *testing.T) {
 		"settings while disabled": {
 			ClientIDMetadataDocuments{GrantTypes: []string{"authorization_code"}}, "enabled is false",
 		},
+		"allowed clients and domains": {
+			ClientIDMetadataDocuments{Enabled: true, AllowedClients: []string{"https://claude.ai/oauth/client.json"}, AllowedDomains: []string{"claude.ai", "*.example.com"}, AllowedConnectors: []string{"google"}}, "",
+		},
+		"allowed client not a client ID URL": {
+			ClientIDMetadataDocuments{Enabled: true, AllowedClients: []string{"https://claude.ai/"}}, "allowedClients",
+		},
+		"allowed client with query": {
+			ClientIDMetadataDocuments{Enabled: true, AllowedClients: []string{"https://claude.ai/c.json?x=1"}}, "allowedClients",
+		},
+		"allowed domain is a URL": {
+			ClientIDMetadataDocuments{Enabled: true, AllowedDomains: []string{"https://claude.ai"}}, "allowedDomains",
+		},
+		"allowed domain covers a TLD": {
+			ClientIDMetadataDocuments{Enabled: true, AllowedDomains: []string{"*.ai"}}, "top-level domain",
+		},
+		"empty connector": {
+			ClientIDMetadataDocuments{Enabled: true, AllowedConnectors: []string{""}}, "allowedConnectors",
+		},
+		"policy while disabled": {
+			ClientIDMetadataDocuments{AllowedDomains: []string{"claude.ai"}}, "enabled is false",
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			err := tc.cfg.validate()
@@ -1213,6 +1234,13 @@ func TestClientIDMetadataDocumentsConfig(t *testing.T) {
 	require.NoError(t, configUnmarshaller([]byte(`{"oauth2":{"clientIDMetadataDocuments":{"enabled":true,"confidentialClients":["https://agent.example.com/c.json"]}}}`), &c))
 	require.True(t, c.OAuth2.ClientIDMetadataDocuments.Enabled)
 	require.Equal(t, []string{"https://agent.example.com/c.json"}, c.OAuth2.ClientIDMetadataDocuments.ConfidentialClients)
+
+	c = Config{}
+	require.NoError(t, configUnmarshaller([]byte(`{"oauth2":{"clientIDMetadataDocuments":{"enabled":true,"allowedClients":["https://claude.ai/c.json"],"allowedDomains":["*.example.com"],"allowedConnectors":["google"]}}}`), &c))
+	m := c.OAuth2.ClientIDMetadataDocuments
+	require.Equal(t, []string{"https://claude.ai/c.json"}, m.AllowedClients)
+	require.Equal(t, []string{"*.example.com"}, m.AllowedDomains)
+	require.Equal(t, []string{"google"}, m.AllowedConnectors)
 }
 
 func TestDPoPConfig(t *testing.T) {

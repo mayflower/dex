@@ -47,6 +47,7 @@ const (
 	ReasonCapacity              = "metadata_fetch_capacity"
 	ReasonCertificate           = "metadata_untrusted_certificate"
 	ReasonReservedCheck         = "reserved_client_id_check_failed"
+	ReasonNotAllowed            = "metadata_client_not_allowed"
 )
 
 // MaxIdentifierLength bounds a client identifier URL (local limit). The
@@ -155,6 +156,69 @@ type Policy struct {
 	// authenticate with private_key_jwt; every other metadata client must
 	// be public. Nil places no limit on AuthMethods.
 	ConfidentialClients []string
+	// AllowedClients and AllowedDomains limit which client IDs resolve at
+	// all (draft-03 §6.4: the server's trust policy). A client ID passes if
+	// it equals an AllowedClients entry or its host matches an
+	// AllowedDomains entry (see HostMatches). Both empty: every client ID
+	// that passes the other checks resolves.
+	AllowedClients []string
+	AllowedDomains []string
+	// AllowedConnectors, when not empty, are the connectors resolved
+	// clients may log users in with, like a registered client's
+	// allowedConnectors. Empty: all connectors.
+	AllowedConnectors []string
+}
+
+// allowed reports whether the trust policy admits clientID.
+func (p Policy) allowed(clientID string) bool {
+	if len(p.AllowedClients) == 0 && len(p.AllowedDomains) == 0 {
+		return true
+	}
+	if slices.Contains(p.AllowedClients, clientID) {
+		return true
+	}
+	u, err := url.Parse(clientID)
+	if err != nil {
+		return false
+	}
+	host := strings.ToLower(u.Hostname())
+	for _, d := range p.AllowedDomains {
+		if HostMatches(d, host) {
+			return true
+		}
+	}
+	return false
+}
+
+// HostMatches reports whether host matches pattern: the same host name, or
+// for "*.example.com" any host below example.com (not example.com itself).
+// Matching ignores case. host carries no port.
+func HostMatches(pattern, host string) bool {
+	pattern, host = strings.ToLower(pattern), strings.ToLower(host)
+	if suffix, ok := strings.CutPrefix(pattern, "*."); ok {
+		return strings.HasSuffix(host, "."+suffix)
+	}
+	return host == pattern
+}
+
+// ValidateDomainPattern checks an AllowedDomains entry: a host name, or
+// "*." followed by a host name with at least two labels, so a pattern
+// never covers a whole top-level domain.
+func ValidateDomainPattern(pattern string) error {
+	name, wildcard := strings.CutPrefix(pattern, "*.")
+	if name == "" || strings.ContainsAny(name, "*/:@?# ") {
+		return fmt.Errorf("%q is not a host name or *.host pattern", pattern)
+	}
+	labels := strings.Split(name, ".")
+	for _, l := range labels {
+		if l == "" {
+			return fmt.Errorf("%q has an empty label", pattern)
+		}
+	}
+	if wildcard && len(labels) < 2 {
+		return fmt.Errorf("%q would cover a whole top-level domain", pattern)
+	}
+	return nil
 }
 
 // authMethods are the methods policy permits for clientID.
@@ -351,6 +415,7 @@ func parseDocument(clientID string, body []byte, policy Policy) (clientlookup.Cl
 		PostLogoutRedirectURIs: doc.PostLogoutRedirectURIs,
 		Public:                 public,
 		Authentication:         auth,
+		AllowedConnectors:      slices.Clone(policy.AllowedConnectors),
 	}
 	if err := client.ValidateAuthentication(); err != nil {
 		return clientlookup.Client{}, "", terminal(ReasonAuthentication, err)

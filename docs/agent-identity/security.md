@@ -24,7 +24,10 @@ depend on the deployment. Each point links to the document with the details.
 - **Client ID Metadata Documents.** A document grants its client nothing: no
   introspection, no resource access, no `private_key_jwt` unless the client
   is listed in `confidentialClients`
-  ([client-metadata.md](client-metadata.md#client-lookup)).
+  ([client-metadata.md](client-metadata.md#client-lookup)). Without
+  `allowedClients` or `allowedDomains`, every `https` URL can start a login
+  through Dex; set them, and `allowedConnectors`, to limit metadata clients
+  to the ones you trust ([client-metadata.md](client-metadata.md#trust-policy)).
 
 ## Assertion trust
 

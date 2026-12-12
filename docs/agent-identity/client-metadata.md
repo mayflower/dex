@@ -28,12 +28,48 @@ oauth2:
     # PKCE only). Empty: all metadata clients are public.
     confidentialClients:
       - https://agent.example.com/oauth/client.json
+    # Trust policy (below): the client ID URLs that may be used, and the
+    # hosts whose client ID URLs may be used. Unset: every https URL.
+    allowedClients:
+      - https://agent.example.com/oauth/client.json
+    allowedDomains: ["*.example.com"]
+    # The connectors metadata clients may log users in with. Unset: all.
+    allowedConnectors: ["google"]
 ```
 
 Enabled, discovery advertises `client_id_metadata_document_supported: true`.
 The S256 PKCE method must be among `oauth2.pkce.codeChallengeMethodsSupported`
 (it is by default). API access needs a [resource](resources.md) grant naming
 the client's URL as `clientID`, like any other client.
+
+## Trust policy
+
+Without a trust policy, every `https` URL is a usable client ID: any website
+can publish a document and send users through Dex's login, for a plain
+OpenID Connect sign-in or to ask for API access it has no grant for. Users
+see the consent page, but the login itself is open. CIMD draft-03 §6.4
+leaves the decision to the authorization server; other servers restrict it
+with domain allowlists or by registering each document URL. Set at least one
+of:
+
+- `allowedClients`: exact client ID URLs, compared byte for byte;
+- `allowedDomains`: host names (`claude.ai`) or patterns (`*.example.com`,
+  every host below `example.com` but not `example.com` itself), compared
+  without case against the client ID URL's host. A pattern must have at
+  least two labels after `*.`.
+
+A client ID matching neither is refused like an unknown client
+(`metadata_client_not_allowed`), before its document is fetched. The policy
+covers the client ID only; the document's redirect URIs are checked as
+before ([below](#consent)).
+
+`allowedConnectors` works like a registered client's `allowedConnectors`:
+the login page offers only these connectors, and an authorization request
+for another one is refused. Use it to keep local accounts or customer
+connectors away from clients you do not operate.
+
+Dex logs a warning at startup while CIMD is enabled without
+`allowedClients` or `allowedDomains`.
 
 ## Client lookup
 
@@ -228,7 +264,8 @@ client may still use them.
 **Grant policy.** The default policy allows `authorization_code` and
 `refresh_token`, the grants that are bound to the client's source (above);
 `grantTypes` can narrow it. `private_key_jwt` is limited to
-`confidentialClients`.
+`confidentialClients`. Which client IDs resolve at all, and through which
+connectors, is the [trust policy](#trust-policy).
 
 ## Fetching
 

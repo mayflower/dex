@@ -463,8 +463,15 @@ func runServe(options serveOptions) error {
 			GrantTypes: m.GrantTypes,
 			// Not nil: only the listed clients may be confidential.
 			ConfidentialClients: append([]string{}, m.ConfidentialClients...),
+			AllowedClients:      m.AllowedClients,
+			AllowedDomains:      m.AllowedDomains,
+			AllowedConnectors:   m.AllowedConnectors,
 		}}
-		logger.Info("config client ID metadata documents enabled", "confidential_clients", len(m.ConfidentialClients))
+		logger.Info("config client ID metadata documents enabled", "confidential_clients", len(m.ConfidentialClients),
+			"allowed_clients", len(m.AllowedClients), "allowed_domains", m.AllowedDomains, "allowed_connectors", m.AllowedConnectors)
+		if len(m.AllowedClients) == 0 && len(m.AllowedDomains) == 0 {
+			logger.Warn("client ID metadata documents: every https client ID is accepted; set allowedClients or allowedDomains to limit them")
+		}
 	}
 	if serverConfig.DPoP, err = c.OAuth2.DPoP.serverConfig(); err != nil {
 		return err

@@ -23,6 +23,7 @@ import (
 	"github.com/dexidp/dex/server"
 	"github.com/dexidp/dex/server/assertion"
 	"github.com/dexidp/dex/server/authctx"
+	"github.com/dexidp/dex/server/cimd"
 	"github.com/dexidp/dex/server/connectors"
 	"github.com/dexidp/dex/server/oauth2"
 	"github.com/dexidp/dex/server/signer"
@@ -566,11 +567,21 @@ type ClientIDMetadataDocuments struct {
 	// ConfidentialClients are the client IDs that may authenticate with
 	// private_key_jwt; every other metadata client must be public (PKCE only).
 	ConfidentialClients []string `json:"confidentialClients"`
+	// AllowedClients are client ID URLs that may be used; AllowedDomains are
+	// host names ("claude.ai") or patterns ("*.example.com") whose client ID
+	// URLs may be used. A client ID outside both is refused like an unknown
+	// client, without a fetch. Both empty: every https client ID.
+	AllowedClients []string `json:"allowedClients"`
+	AllowedDomains []string `json:"allowedDomains"`
+	// AllowedConnectors limits the connectors metadata clients may log users
+	// in with, like a static client's allowedConnectors. Empty: all.
+	AllowedConnectors []string `json:"allowedConnectors"`
 }
 
 func (m ClientIDMetadataDocuments) validate() error {
 	if !m.Enabled {
-		if len(m.GrantTypes) > 0 || len(m.ConfidentialClients) > 0 {
+		if len(m.GrantTypes) > 0 || len(m.ConfidentialClients) > 0 || len(m.AllowedClients) > 0 ||
+			len(m.AllowedDomains) > 0 || len(m.AllowedConnectors) > 0 {
 			return errors.New("oauth2.clientIDMetadataDocuments: settings given but enabled is false")
 		}
 		return nil
@@ -584,6 +595,21 @@ func (m ClientIDMetadataDocuments) validate() error {
 	for _, id := range m.ConfidentialClients {
 		if u, err := url.Parse(id); err != nil || u.Scheme != "https" || u.Host == "" {
 			return fmt.Errorf("oauth2.clientIDMetadataDocuments.confidentialClients: %q is not an https client ID URL", id)
+		}
+	}
+	for _, id := range m.AllowedClients {
+		if err := cimd.ValidateIdentifier(id); err != nil {
+			return fmt.Errorf("oauth2.clientIDMetadataDocuments.allowedClients: %q is not a client ID URL: %v", id, err)
+		}
+	}
+	for _, d := range m.AllowedDomains {
+		if err := cimd.ValidateDomainPattern(d); err != nil {
+			return fmt.Errorf("oauth2.clientIDMetadataDocuments.allowedDomains: %v", err)
+		}
+	}
+	for _, c := range m.AllowedConnectors {
+		if c == "" {
+			return errors.New("oauth2.clientIDMetadataDocuments.allowedConnectors: empty connector ID")
 		}
 	}
 	return nil

@@ -109,6 +109,7 @@ The log line `client metadata rejected` carries the `reason`:
 | Reason | Cause |
 | --- | --- |
 | `invalid_client_id_url` | Not an `https` URL with a path, has a query or fragment, longer than 384 characters |
+| `metadata_client_not_allowed` | The URL is in neither `allowedClients` nor `allowedDomains`; nothing was fetched |
 | `reserved_client_id_url` | The URL equals Dex's issuer, a resource, a trusted issuer or a configured ID-JAG audience |
 | `metadata_disallowed_destination` | The host resolves to a non-public address (SSRF protection) |
 | `metadata_untrusted_certificate` | The host's certificate does not verify |

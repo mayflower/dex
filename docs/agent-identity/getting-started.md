@@ -52,6 +52,10 @@ metadata, so they need no registration at Dex. Enable the resolver:
 oauth2:
   clientIDMetadataDocuments:
     enabled: true
+    # Accept only the clients you trust; without this every https URL can
+    # start a login through Dex.
+    allowedClients:
+      - https://client.example.net/oauth/client.json
 ```
 
 The client's document at `https://client.example.net/oauth/client.json`
