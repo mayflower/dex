@@ -489,8 +489,9 @@ func TestRARAuthorizationRejections(t *testing.T) {
 		})
 	}
 
-	// A redirect to a device callback, in whatever form registered, is
-	// refused before any approval.
+	// A client callback whose path merely ends like the device callback is
+	// an ordinary client's: its details are not refused as the device
+	// flow's, and the request goes on to the approval page.
 	require.NoError(t, e.server.storage.CreateClient(t.Context(), storage.Client{ID: "device-app", Secret: "device-secret", RedirectURIs: []string{"https://app.example/device/callback"}}))
 	require.NoError(t, e.server.storage.UpdateResource(t.Context(), taskAPI, func(r storage.Resource) (storage.Resource, error) {
 		r.Grants = append(r.Grants, storage.ResourceGrant{ClientID: "device-app", GrantTypes: []string{"authorization_code"}, Scopes: []string{"tasks.write"}})
@@ -509,10 +510,8 @@ func TestRARAuthorizationRejections(t *testing.T) {
 		oauth2.SetAuthURLParam("resource", taskAPI), oauth2.SetAuthURLParam("authorization_details", detailsParam(t, taskDetail("t", "read")))))
 	require.NoError(t, err)
 	resp.Body.Close()
-	loc, err := url.Parse(resp.Header.Get("Location"))
-	require.NoError(t, err)
-	require.Equal(t, "app.example", loc.Host)
-	require.Equal(t, "invalid_authorization_details", loc.Query().Get("error"), loc.Query().Get("error_description"))
+	require.Empty(t, resp.Header.Get("Location"), "no error redirect to the client")
+	require.Equal(t, "/approval", resp.Request.URL.Path)
 
 	// The device flow does not support details; it refuses them.
 	resp, err = e.client.PostForm(e.issuer+"/device/code", url.Values{"client_id": {tasksAppID}, "client_secret": {tasksAppPass}, "resource": {taskAPI}, "scope": {"tasks.read"}, "authorization_details": {detailsParam(t, taskDetail("t", "read"))}})
