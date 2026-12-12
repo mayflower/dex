@@ -97,7 +97,9 @@ with `subject_token_type=urn:ietf:params:oauth:token-type:id_token`.
 - The client must **authenticate** (secret or `private_key_jwt`): it is
   trusted as a recipient of other tokens. Public clients get
   `unauthorized_client` before the subject token is examined.
-- `scope` is required and lists only resource scopes.
+- `scope` lists only resource scopes. It is required unless the request
+  carries `authorization_details` ([rar.md](rar.md)): a request with details
+  and no scope gets a token with only those details.
 - `requested_token_type` is omitted or `…:access_token`.
 - `audience`, if sent, must equal `resource`.
 - `actor_token` selects the local delegation profile: an agent's WAG acting
@@ -201,7 +203,7 @@ the client IDs and resources earlier in the chain.
 | Request | Result |
 | --- | --- |
 | Unknown resource, or no token-exchange grant for the client | `invalid_target` |
-| Scope outside the client's grant, identity scope, or no scope | `invalid_scope` |
+| Scope outside the client's grant, identity scope, or neither scope nor `authorization_details` | `invalid_scope` |
 | Scope beyond the subject token's ceiling (unmapped, or not in the connector source's scopes) | `invalid_scope` |
 | `authorization_details` that are malformed, unknown to the target resource, or beyond the subject token's details and ceiling ([rar.md](rar.md)) | `invalid_authorization_details` |
 | No exchange source for the subject token's resource or connector (forbidden transition) | `invalid_request` |
