@@ -77,10 +77,6 @@ type Handler struct {
 	// allowed grant types. Without it /device/code issues no codes: they
 	// could never be redeemed.
 	GrantEnabled bool
-	// CodeChallengeMethods are the PKCE methods the authorization endpoint
-	// accepts. The approval request Dex starts for a device code uses one of
-	// them (see approvalPKCEMethod). Empty accepts every method.
-	CodeChallengeMethods []string
 
 	limiterOnce sync.Once
 	limiter     *attemptLimiter
@@ -540,7 +536,7 @@ func (h *Handler) verifyUserCode(w http.ResponseWriter, r *http.Request) {
 		q.Set("resource", deviceRequest.Resource)
 	}
 	q.Set("code_challenge", challenge)
-	q.Set("code_challenge_method", h.approvalPKCEMethod())
+	q.Set("code_challenge_method", oauth2.PKCEMethodS256)
 	u.RawQuery = q.Encode()
 
 	http.Redirect(w, r, u.String(), http.StatusFound)
@@ -594,7 +590,7 @@ func (h *Handler) startApproval(ctx context.Context, userCode string) (storage.D
 		h.Logger.ErrorContext(ctx, "failed to bind device token to the browser", "err", err)
 		return storage.DeviceRequest{}, "", "", serverError
 	}
-	challenge, err := oauth2.CalculateCodeChallenge(verifier, h.approvalPKCEMethod())
+	challenge, err := oauth2.CalculateCodeChallenge(verifier, oauth2.PKCEMethodS256)
 	if err != nil {
 		h.Logger.ErrorContext(ctx, "failed to derive device approval challenge", "err", err)
 		return storage.DeviceRequest{}, "", "", &deviceFlowError{status: http.StatusInternalServerError}
@@ -710,11 +706,10 @@ func (h *Handler) completeDeviceAuthorization(w http.ResponseWriter, r *http.Req
 	// the auth flow recognizes the device callback.
 	redirectURL, err := url.Parse(authCode.RedirectURI)
 	validRedirect := err == nil && strings.HasSuffix(redirectURL.Path, oauth2.DeviceCallbackURI)
-	method := h.approvalPKCEMethod()
-	challenge, cerr := oauth2.CalculateCodeChallenge(binding.ApprovalVerifier, method)
+	challenge, cerr := oauth2.CalculateCodeChallenge(binding.ApprovalVerifier, oauth2.PKCEMethodS256)
 	if authCode.ClientID != binding.ClientID || authCode.ClientSource != binding.ClientSource || !validRedirect ||
 		authCode.Resource != binding.Resource || !sameScopes(authCode.Scopes, binding.Scopes) || len(authCode.AuthorizationDetails) > 0 ||
-		cerr != nil || authCode.PKCE.CodeChallengeMethod != method || authCode.PKCE.CodeChallenge != challenge {
+		cerr != nil || authCode.PKCE.CodeChallengeMethod != oauth2.PKCEMethodS256 || authCode.PKCE.CodeChallenge != challenge {
 		h.Logger.ErrorContext(ctx, "device callback: auth code does not match the device request",
 			"auth_code_client_id", authCode.ClientID, "device_client_id", binding.ClientID)
 		return "", &deviceFlowError{status: http.StatusBadRequest, message: "Invalid or expired auth code."}
@@ -876,15 +871,4 @@ func (h *Handler) sameOrigin(r *http.Request) bool {
 		return false
 	}
 	return strings.EqualFold(u.Scheme, h.IssuerURL.Scheme) && strings.EqualFold(u.Host, h.IssuerURL.Host)
-}
-
-// approvalPKCEMethod is the PKCE method of the authorization request Dex
-// starts for a device code: S256 when the authorization endpoint accepts it
-// (or accepts every method), else plain. Configuration validation allows
-// only these two methods, so one of them is always accepted.
-func (h *Handler) approvalPKCEMethod() string {
-	if len(h.CodeChallengeMethods) == 0 || slices.Contains(h.CodeChallengeMethods, oauth2.PKCEMethodS256) {
-		return oauth2.PKCEMethodS256
-	}
-	return oauth2.PKCEMethodPlain
 }

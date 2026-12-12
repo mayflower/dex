@@ -496,19 +496,21 @@ func TestDeviceDenialNeedsOwnRequest(t *testing.T) {
 }
 
 // TestDevicePKCEConfigs: the authorization request Dex starts for a device
-// code uses a PKCE method the authorization endpoint accepts, so the device
-// flow works under every PKCE configuration, including enforcement.
+// code always carries an S256 challenge Dex generated, which the
+// authorization endpoint accepts whatever methods it offers to clients. So
+// under every PKCE configuration, including plain only and enforcement, the
+// device flow completes, also for an API resource, and a refusal on the
+// approval page ends it.
 func TestDevicePKCEConfigs(t *testing.T) {
 	for _, tc := range []struct {
 		name    string
 		methods []string
 		enforce bool
-		want    string
 	}{
-		{name: "default", want: dexoauth2.PKCEMethodS256},
-		{name: "S256 only, enforced", methods: []string{dexoauth2.PKCEMethodS256}, enforce: true, want: dexoauth2.PKCEMethodS256},
-		{name: "plain only", methods: []string{dexoauth2.PKCEMethodPlain}, want: dexoauth2.PKCEMethodPlain},
-		{name: "plain only, enforced", methods: []string{dexoauth2.PKCEMethodPlain}, enforce: true, want: dexoauth2.PKCEMethodPlain},
+		{name: "default"},
+		{name: "S256 only, enforced", methods: []string{dexoauth2.PKCEMethodS256}, enforce: true},
+		{name: "plain only", methods: []string{dexoauth2.PKCEMethodPlain}},
+		{name: "plain only, enforced", methods: []string{dexoauth2.PKCEMethodPlain}, enforce: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			httpServer, s := newTestServer(t, func(c *Config) {
@@ -520,6 +522,12 @@ func TestDevicePKCEConfigs(t *testing.T) {
 			ctx := t.Context()
 			issuer, hc := s.issuerURL.String(), httpServer.Client()
 			require.NoError(t, s.storage.CreateClient(ctx, storage.Client{ID: "pub", Public: true, RedirectURIs: []string{dexoauth2.DeviceCallbackURI}}))
+			const api1 = "https://api.example.com/"
+			require.NoError(t, s.storage.CreateResource(ctx, storage.Resource{
+				ID: api1, Name: "API", Scopes: []string{"api.read"},
+				Grants: []storage.ResourceGrant{{ClientID: "pub", GrantTypes: []string{dexoauth2.GrantTypeDeviceCode}, Scopes: []string{"api.read"}}},
+			}))
+			pub := url.Values{"client_id": {"pub"}}
 
 			code := startDevice(t, hc, issuer, url.Values{"client_id": {"pub"}, "scope": {"openid"}})
 			noFollow := &http.Client{Transport: hc.Transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
@@ -528,12 +536,31 @@ func TestDevicePKCEConfigs(t *testing.T) {
 			resp.Body.Close()
 			loc, err := resp.Location()
 			require.NoError(t, err)
-			require.Equal(t, tc.want, loc.Query().Get("code_challenge_method"))
-
+			require.Equal(t, dexoauth2.PKCEMethodS256, loc.Query().Get("code_challenge_method"))
 			deviceSuccess(t, approveDeviceFully(t, hc.Transport, issuer, code.UserCode, "mock"))
-			status, body := pollDevice(t, hc, issuer, code.DeviceCode, url.Values{"client_id": {"pub"}})
+			status, body := pollDevice(t, hc, issuer, code.DeviceCode, pub)
 			require.Equal(t, http.StatusOK, status, body)
 			require.NotEmpty(t, body["id_token"])
+
+			t.Run("resource", func(t *testing.T) {
+				code := startDevice(t, hc, issuer, url.Values{"client_id": {"pub"}, "scope": {"api.read"}, "resource": {api1}})
+				c, page, _ := approveDevice(t, hc.Transport, issuer, code.UserCode, "mock")
+				deviceSuccess(t, approveConsent(t, c, page))
+				status, body := pollDevice(t, hc, issuer, code.DeviceCode, pub)
+				require.Equal(t, http.StatusOK, status, body)
+				require.Equal(t, "api.read", body["scope"])
+			})
+
+			t.Run("refused", func(t *testing.T) {
+				code := startDevice(t, hc, issuer, url.Values{"client_id": {"pub"}, "scope": {"openid"}})
+				c, page, _ := approveDevice(t, hc.Transport, issuer, code.UserCode, "mock")
+				resp, err := c.PostForm(page.Request.URL.String(), url.Values{"req": {page.Request.URL.Query().Get("req")}, "approval": {"rejected"}})
+				require.NoError(t, err)
+				resp.Body.Close()
+				status, body := pollDevice(t, hc, issuer, code.DeviceCode, pub)
+				require.Equal(t, http.StatusBadRequest, status, body)
+				require.Equal(t, "access_denied", body["error"])
+			})
 		})
 	}
 }
