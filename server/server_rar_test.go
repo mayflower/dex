@@ -429,6 +429,19 @@ func TestRARConsent(t *testing.T) {
 	ui, err := e.server.storage.GetUserIdentity(t.Context(), mockUserID, "mock")
 	require.NoError(t, err)
 	require.Equal(t, []string{"tasks.write"}, ui.ResourceConsents[tasksAppID][taskAPI])
+
+	// Identity scopes approved with details add to the remembered identity
+	// consent and never replace it (rar.md).
+	require.NoError(t, e.server.storage.UpdateUserIdentity(t.Context(), mockUserID, "mock", func(old storage.UserIdentity) (storage.UserIdentity, error) {
+		old.Consents[tasksAppID] = []string{"openid", "email", "profile"}
+		return old, nil
+	}))
+	page, _ = e.authorizeDetails(t, c, e.conf, []string{"openid"}, detailsParam(t, taskDetail("task-9", "read")))
+	require.Equal(t, "/approval", page.Request.URL.Path)
+	approve(t, c, page)
+	ui, err = e.server.storage.GetUserIdentity(t.Context(), mockUserID, "mock")
+	require.NoError(t, err)
+	require.ElementsMatch(t, []string{"openid", "email", "profile"}, ui.Consents[tasksAppID])
 }
 
 // TestRARAuthorizationRejections: unknown types, malformed or excessive

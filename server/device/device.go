@@ -703,10 +703,8 @@ func (h *Handler) completeDeviceAuthorization(w http.ResponseWriter, r *http.Req
 	// request started for this device code (its PKCE challenge derives from
 	// the device code's approval verifier). Otherwise a code minted for one
 	// client or request could be recorded against another client's device
-	// code. The redirect is matched on its parsed path suffix, mirroring how
-	// the auth flow recognizes the device callback.
-	redirectURL, err := url.Parse(authCode.RedirectURI)
-	validRedirect := err == nil && strings.HasSuffix(redirectURL.Path, oauth2.DeviceCallbackURI)
+	// code.
+	validRedirect := h.IssuerURL.IsDeviceCallback(authCode.RedirectURI)
 	challenge, cerr := oauth2.CalculateCodeChallenge(binding.ApprovalVerifier, oauth2.PKCEMethodS256)
 	if authCode.ClientID != binding.ClientID || authCode.ClientSource != binding.ClientSource || !validRedirect ||
 		authCode.Resource != binding.Resource || !sameScopes(authCode.Scopes, binding.Scopes) || len(authCode.AuthorizationDetails) > 0 ||

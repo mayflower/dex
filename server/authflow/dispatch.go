@@ -169,12 +169,12 @@ func (h *Handler) stepUpMFA(_ context.Context, _ storage.AuthRequest) bool {
 func (h *Handler) consentSatisfied(ctx context.Context, authReq *storage.AuthRequest) bool {
 	if authReq.ClientSource == "" {
 		// A registered client: consent is keyed by its ID; no lookup needed.
-		return consent.Satisfied(ctx, h.Storage, h.SkipApproval, authReq, clientlookup.Client{Client: storage.Client{ID: authReq.ClientID}})
+		return consent.Satisfied(ctx, h.Storage, h.IssuerURL, h.SkipApproval, authReq, clientlookup.Client{Client: storage.Client{ID: authReq.ClientID}})
 	}
 	client, err := h.clients().Get(ctx, authReq.ClientID)
 	if err != nil || clientlookup.Binding(client.Provenance, client.Public) != authReq.ClientSource {
 		h.Logger.WarnContext(ctx, "failed to resolve client for consent", "client_id", authReq.ClientID, "err", err)
 		return false
 	}
-	return consent.Satisfied(ctx, h.Storage, h.SkipApproval, authReq, client)
+	return consent.Satisfied(ctx, h.Storage, h.IssuerURL, h.SkipApproval, authReq, client)
 }

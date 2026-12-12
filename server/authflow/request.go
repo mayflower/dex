@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"math"
 	"net/http"
-	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -246,7 +245,7 @@ func (h *Handler) parseAuthorizationRequest(r *http.Request) (*storage.AuthReque
 			return nil, "", newredirectedAuthErr(oauth2.InvalidAuthorizationDetails, "authorization_details must be sent once.")
 		case resource == "":
 			return nil, "", newredirectedAuthErr(oauth2.InvalidAuthorizationDetails, "authorization_details requires a resource indicator.")
-		case isDeviceCallback(redirectURI):
+		case h.IssuerURL.IsDeviceCallback(redirectURI):
 			return nil, "", newredirectedAuthErr(oauth2.InvalidAuthorizationDetails, "authorization_details is not supported for the device flow.")
 		case q.Get("authorization_details") == "":
 			return nil, "", newredirectedAuthErr(oauth2.InvalidAuthorizationDetails, "authorization_details is empty.")
@@ -277,7 +276,7 @@ func (h *Handler) parseAuthorizationRequest(r *http.Request) (*storage.AuthReque
 	// The device flow's own authorization request carries an S256 challenge
 	// Dex generated (see the device package), whatever methods are offered
 	// to clients.
-	deviceCallback := redirectURI == h.IssuerURL.AbsPath(oauth2.DeviceCallbackURI)
+	deviceCallback := h.IssuerURL.IsDeviceCallback(redirectURI)
 	internalChallenge := deviceCallback && codeChallengeMethod == oauth2.PKCEMethodS256
 	if codeChallenge != "" && !internalChallenge && !slices.Contains(h.PKCE.CodeChallengeMethodsSupported, codeChallengeMethod) {
 		return nil, "", newredirectedAuthErr(oauth2.InvalidRequest, "Unsupported PKCE challenge method (%q).", codeChallengeMethod)
@@ -561,12 +560,4 @@ func (h *Handler) lookupClient(ctx context.Context, clientID string, notFoundSta
 		h.Logger.ErrorContext(ctx, "failed to get client", "client_id", clientID, "err", err)
 		return c, newDisplayedErr(http.StatusInternalServerError, "Database error.")
 	}
-}
-
-// isDeviceCallback recognizes a redirect to the device callback the way the
-// device handler does: by the suffix of its parsed path, so a client that
-// registered the callback in another form is recognized as well.
-func isDeviceCallback(redirectURI string) bool {
-	u, err := url.Parse(redirectURI)
-	return err == nil && strings.HasSuffix(u.Path, oauth2.DeviceCallbackURI)
 }

@@ -115,8 +115,8 @@ func (h *Handler) buildApprovedURL(authReq storage.AuthRequest) string {
 // asked to confirm that they started it on a device in their possession, so
 // a link or code sent by someone else cannot approve that person's device
 // without the user's knowledge.
-func Satisfied(ctx context.Context, store storage.Storage, skipApproval bool, authReq *storage.AuthRequest, client clientlookup.Client) bool {
-	if authReq.ForceApprovalPrompt || len(authReq.AuthorizationDetails) > 0 || IsDevice(authReq.RedirectURI) {
+func Satisfied(ctx context.Context, store storage.Storage, issuer oauth2.IssuerURL, skipApproval bool, authReq *storage.AuthRequest, client clientlookup.Client) bool {
+	if authReq.ForceApprovalPrompt || len(authReq.AuthorizationDetails) > 0 || issuer.IsDeviceCallback(authReq.RedirectURI) {
 		return false
 	}
 	metadata := client.Provenance.StoredSource() != ""
@@ -134,14 +134,6 @@ func Satisfied(ctx context.Context, store storage.Storage, skipApproval bool, au
 		return false
 	}
 	return covered(ui, client, authReq.Resource, authReq.Scopes)
-}
-
-// IsDevice reports whether an authorization request is the one Dex starts
-// for the device flow: its redirect is the device callback, recognized by
-// its path as the auth flow does.
-func IsDevice(redirectURI string) bool {
-	u, err := url.Parse(redirectURI)
-	return err == nil && strings.HasSuffix(u.Path, oauth2.DeviceCallbackURI)
 }
 
 // Held reports whether the user's consent to client for resource ("" for
@@ -275,7 +267,7 @@ func (h *Handler) handleApproval(w http.ResponseWriter, r *http.Request) {
 				api.Details = append(api.Details, templates.ApprovalDetail{Type: d.Type, Actions: d.Actions, Identifier: d.Identifier})
 			}
 		}
-		if err := h.Templates.Approval(r, w, authReq.ID, authReq.Claims.Username, client.Name, scopes, api, metadataClient, IsDevice(authReq.RedirectURI)); err != nil {
+		if err := h.Templates.Approval(r, w, authReq.ID, authReq.Claims.Username, client.Name, scopes, api, metadataClient, h.IssuerURL.IsDeviceCallback(authReq.RedirectURI)); err != nil {
 			h.Logger.ErrorContext(ctx, "server template error", "err", err)
 		}
 	case http.MethodPost:
@@ -343,7 +335,7 @@ func (h *Handler) handleApproval(w http.ResponseWriter, r *http.Request) {
 					return old, nil
 				}
 				identity, resourceScopes := resources.ConsentScopes(authReq.Scopes)
-				if len(identity) > 0 {
+				if len(identity) > 0 && len(authReq.AuthorizationDetails) == 0 {
 					old.Consents[key] = identity
 				}
 				if old.ResourceConsents == nil {
@@ -354,8 +346,13 @@ func (h *Handler) handleApproval(w http.ResponseWriter, r *http.Request) {
 				}
 				if len(authReq.AuthorizationDetails) > 0 {
 					// The details are approved for this request only; the
-					// scopes approved with them add to the remembered
-					// consent instead of replacing it.
+					// scopes approved with them, identity and resource, add
+					// to the remembered consent instead of replacing it.
+					for _, s := range identity {
+						if !slices.Contains(old.Consents[key], s) {
+							old.Consents[key] = append(old.Consents[key], s)
+						}
+					}
 					for _, s := range resourceScopes {
 						if !slices.Contains(old.ResourceConsents[key][authReq.Resource], s) {
 							old.ResourceConsents[key][authReq.Resource] = append(old.ResourceConsents[key][authReq.Resource], s)

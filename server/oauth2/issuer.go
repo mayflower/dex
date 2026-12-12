@@ -20,6 +20,14 @@ func (i IssuerURL) AbsPath(items ...string) string {
 	return path.Join(append([]string{i.Path}, items...)...)
 }
 
+// IsDeviceCallback reports whether redirectURI is the device flow's own
+// callback, as the device handler starts its authorization request with:
+// the bare path or the path below the issuer. A client's redirect URI that
+// merely ends in the same path is not.
+func (i IssuerURL) IsDeviceCallback(redirectURI string) bool {
+	return redirectURI == DeviceCallbackURI || redirectURI == i.AbsPath(DeviceCallbackURI)
+}
+
 // AbsURL returns the absolute issuer URL with the given items joined onto its
 // path.
 func (i IssuerURL) AbsURL(items ...string) string {
