@@ -23,6 +23,8 @@ import (
 	"strconv"
 	"strings"
 
+	"golang.org/x/net/publicsuffix"
+
 	"github.com/dexidp/dex/server/clientauth"
 	"github.com/dexidp/dex/server/clientlookup"
 	"github.com/dexidp/dex/storage"
@@ -181,6 +183,11 @@ func (p Policy) allowed(clientID string) bool {
 	if err != nil {
 		return false
 	}
+	// A domain entry names a host's https service, not every port on it: a
+	// client ID on another port needs an AllowedClients entry.
+	if port := u.Port(); port != "" && port != "443" {
+		return false
+	}
 	host := strings.ToLower(u.Hostname())
 	for _, d := range p.AllowedDomains {
 		if HostMatches(d, host) {
@@ -202,8 +209,9 @@ func HostMatches(pattern, host string) bool {
 }
 
 // ValidateDomainPattern checks an AllowedDomains entry: a host name, or
-// "*." followed by a host name with at least two labels, so a pattern
-// never covers a whole top-level domain.
+// "*." followed by a host name that is not a public suffix (such as "com",
+// "co.uk" or "github.io"), so a pattern never covers the sites of
+// unrelated owners.
 func ValidateDomainPattern(pattern string) error {
 	name, wildcard := strings.CutPrefix(pattern, "*.")
 	if name == "" || strings.ContainsAny(name, "*/:@?# ") {
@@ -215,8 +223,13 @@ func ValidateDomainPattern(pattern string) error {
 			return fmt.Errorf("%q has an empty label", pattern)
 		}
 	}
-	if wildcard && len(labels) < 2 {
-		return fmt.Errorf("%q would cover a whole top-level domain", pattern)
+	if wildcard {
+		if len(labels) < 2 {
+			return fmt.Errorf("%q would cover a whole top-level domain", pattern)
+		}
+		if suffix, _ := publicsuffix.PublicSuffix(strings.ToLower(name)); suffix == strings.ToLower(name) {
+			return fmt.Errorf("%q would cover every site under the public suffix %q", pattern, suffix)
+		}
 	}
 	return nil
 }

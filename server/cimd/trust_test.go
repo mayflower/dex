@@ -27,10 +27,10 @@ func TestHostMatches(t *testing.T) {
 }
 
 func TestValidateDomainPattern(t *testing.T) {
-	for _, ok := range []string{"claude.ai", "*.example.com", "localhost"} {
+	for _, ok := range []string{"claude.ai", "*.example.com", "*.example.co.uk", "*.mayflower.github.io", "localhost"} {
 		require.NoError(t, ValidateDomainPattern(ok), ok)
 	}
-	for _, bad := range []string{"", "*", "*.", "*.com", "https://claude.ai", "claude.ai/x", "a..b", "*.*.example.com", "claude.ai:443", "user@claude.ai"} {
+	for _, bad := range []string{"", "*", "*.", "*.com", "*.co.uk", "*.github.io", "*.vercel.app", "https://claude.ai", "claude.ai/x", "a..b", "*.*.example.com", "claude.ai:443", "user@claude.ai"} {
 		require.Error(t, ValidateDomainPattern(bad), bad)
 	}
 }
@@ -62,9 +62,19 @@ func TestTrustPolicy(t *testing.T) {
 	r.Policy.AllowedDomains = []string{"*.example.com"}
 	_, err = r.Resolve(ctx, f.url("/other"))
 	requireTerminal(t, err, ReasonNotAllowed)
+	// A domain entry admits the host's default https port only; the fixture
+	// listens on another port, so it needs an AllowedClients entry.
 	r.Policy.AllowedDomains = []string{"*.example.com", hostOf(t, f.url("/other"))}
 	_, err = r.Resolve(ctx, f.url("/other"))
+	requireTerminal(t, err, ReasonNotAllowed)
+	r.Policy.AllowedClients = []string{f.url("/other")}
+	_, err = r.Resolve(ctx, f.url("/other"))
 	require.NoError(t, err)
+
+	p := Policy{AllowedDomains: []string{"example.com"}}
+	require.True(t, p.allowed("https://example.com/c.json"))
+	require.True(t, p.allowed("https://example.com:443/c.json"))
+	require.False(t, p.allowed("https://example.com:8443/c.json"), "another port is another service")
 }
 
 func hostOf(t *testing.T, raw string) string {

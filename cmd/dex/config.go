@@ -568,8 +568,9 @@ type ClientIDMetadataDocuments struct {
 	// private_key_jwt; every other metadata client must be public (PKCE only).
 	ConfidentialClients []string `json:"confidentialClients"`
 	// AllowedClients are client ID URLs that may be used; AllowedDomains are
-	// host names ("claude.ai") or patterns ("*.example.com") whose client ID
-	// URLs may be used. A client ID outside both is refused like an unknown
+	// host names ("claude.ai") or patterns ("*.example.com", not over a
+	// public suffix) whose client ID URLs on the default https port may be
+	// used. A client ID outside both is refused like an unknown
 	// client, without a fetch. Both empty: every https client ID.
 	AllowedClients []string `json:"allowedClients"`
 	AllowedDomains []string `json:"allowedDomains"`

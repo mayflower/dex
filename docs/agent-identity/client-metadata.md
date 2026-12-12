@@ -55,8 +55,11 @@ of:
 - `allowedClients`: exact client ID URLs, compared byte for byte;
 - `allowedDomains`: host names (`claude.ai`) or patterns (`*.example.com`,
   every host below `example.com` but not `example.com` itself), compared
-  without case against the client ID URL's host. A pattern must have at
-  least two labels after `*.`.
+  without case against the client ID URL's host. A pattern may not end in a
+  public suffix (`*.com`, `*.co.uk`, `*.github.io`, `*.vercel.app`): that
+  would admit the sites of every customer of a registry or hosting
+  provider. A domain entry covers the default https port only; a client ID
+  URL with another port needs an `allowedClients` entry.
 
 A client ID matching neither is refused like an unknown client
 (`metadata_client_not_allowed`), before its document is fetched. The policy
