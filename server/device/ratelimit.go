@@ -42,10 +42,11 @@ var (
 )
 
 // bucket is a token bucket: tokens is the number of attempts still allowed
-// at last.
+// at last, under limit.
 type bucket struct {
 	tokens float64
 	last   time.Time
+	limit  limit
 }
 
 func (b *bucket) refill(now time.Time, l limit) {
@@ -84,7 +85,7 @@ type attemptLimiter struct {
 func newAttemptLimiter(now func() time.Time) *attemptLimiter {
 	return &attemptLimiter{
 		now:     now,
-		global:  bucket{tokens: float64(limitGlobal.burst), last: now()},
+		global:  bucket{tokens: float64(limitGlobal.burst), last: now(), limit: limitGlobal},
 		clients: make(map[string]*bucket),
 	}
 }
@@ -96,13 +97,20 @@ func (l *attemptLimiter) take(keys attemptKeys) (bool, time.Duration) {
 	defer l.mu.Unlock()
 	now := l.now()
 	l.global.refill(now, limitGlobal)
+	// Prune before any bucket of this entry is taken, so pruning never
+	// forgets a bucket this entry is about to spend from.
+	for _, k := range keys {
+		if _, ok := l.clients[k.key]; !ok {
+			l.prune(now)
+			break
+		}
+	}
 	buckets := make([]*bucket, len(keys))
 	recent := false
 	for i, k := range keys {
 		b, ok := l.clients[k.key]
 		if !ok {
-			l.prune(now)
-			b = &bucket{tokens: float64(k.limit.burst), last: now}
+			b = &bucket{tokens: float64(k.limit.burst), last: now, limit: k.limit}
 			l.clients[k.key] = b
 		}
 		b.refill(now, k.limit)
@@ -138,16 +146,16 @@ func (l *attemptLimiter) giveBack(keys attemptKeys) {
 	}
 }
 
-// prune forgets client keys whose allowance is full again. The number of
-// keys with a spent allowance is bounded by the total limit.
+// prune forgets client keys whose allowance is full again under their own
+// limit, so a forgotten key starts again where it would have been anyway.
+// The number of keys with a spent allowance is bounded by the total limit.
 func (l *attemptLimiter) prune(now time.Time) {
 	if len(l.clients) < pruneAbove {
 		return
 	}
 	for k, b := range l.clients {
-		// The largest refill period: a key full under it is full under any.
-		b.refill(now, limit{burst: limitIPv648.burst, every: limitClient.every})
-		if b.tokens >= float64(limitClient.burst) {
+		b.refill(now, b.limit)
+		if b.tokens >= float64(b.limit.burst) {
 			delete(l.clients, k)
 		}
 	}

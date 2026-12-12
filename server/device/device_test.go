@@ -197,6 +197,24 @@ func TestAttemptLimiter(t *testing.T) {
 		l.giveBack(addr)
 	}
 	require.LessOrEqual(t, len(l.clients), pruneAbove)
+
+	// Pruning forgets a key only when it is full under its own limit: a /48
+	// that spent most of its larger allowance keeps it spent, although it
+	// holds more attempts than a /64's burst.
+	l = newAttemptLimiter(func() time.Time { return clock })
+	spent := attemptKeys{{key: "2001:db8:2::/48", limit: limitIPv648}}
+	for range limitIPv648.burst - limitClient.burst {
+		ok, _ := l.take(spent)
+		require.True(t, ok)
+	}
+	for i := range 2 * pruneAbove {
+		addr := v4(fmt.Sprintf("10.2.%d.%d", i/256, i%256))
+		ok, _ := l.take(addr)
+		require.True(t, ok)
+		l.giveBack(addr)
+	}
+	require.Contains(t, l.clients, "2001:db8:2::/48", "a partly spent /48 is not forgotten")
+	require.InDelta(t, float64(limitClient.burst), l.clients["2001:db8:2::/48"].tokens, 0.001)
 }
 
 func TestClientAttemptKeys(t *testing.T) {
