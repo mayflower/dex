@@ -564,3 +564,36 @@ func TestDevicePKCEConfigs(t *testing.T) {
 		})
 	}
 }
+
+// TestDeviceApprovalCodeReplay: the approval code the browser carries to the
+// device callback is no authorization code. Replaying it at the
+// authorization code grant is refused and does not revoke the refresh token
+// the device got (RFC 6749 §4.1.2 applies to codes redeemed at that grant).
+func TestDeviceApprovalCodeReplay(t *testing.T) {
+	httpServer, s := newTestServer(t, func(c *Config) { c.Now = time.Now })
+	defer httpServer.Close()
+	ctx := t.Context()
+	issuer, hc := s.issuerURL.String(), httpServer.Client()
+	require.NoError(t, s.storage.CreateClient(ctx, storage.Client{ID: "pub", Public: true, RedirectURIs: []string{dexoauth2.DeviceCallbackURI}}))
+	pub := url.Values{"client_id": {"pub"}}
+
+	code := startDevice(t, hc, issuer, url.Values{"client_id": {"pub"}, "scope": {"openid offline_access"}})
+	success := approveDeviceFully(t, hc.Transport, issuer, code.UserCode, "mock")
+	deviceSuccess(t, success)
+	approval := success.Request.URL.Query().Get("code")
+	require.NotEmpty(t, approval, "the device callback carries the approval code")
+	status, body := pollDevice(t, hc, issuer, code.DeviceCode, pub)
+	require.Equal(t, http.StatusOK, status, body)
+	refresh, _ := body["refresh_token"].(string)
+	require.NotEmpty(t, refresh)
+
+	status, body = postForm(t, hc, issuer+"/token", url.Values{
+		"grant_type": {dexoauth2.GrantTypeAuthorizationCode}, "client_id": {"pub"},
+		"code": {approval}, "redirect_uri": {issuer + dexoauth2.DeviceCallbackURI},
+	})
+	require.Equal(t, http.StatusBadRequest, status, body)
+	require.Equal(t, dexoauth2.InvalidGrant, body["error"])
+
+	status, body = postForm(t, hc, issuer+"/token", url.Values{"grant_type": {dexoauth2.GrantTypeRefreshToken}, "client_id": {"pub"}, "refresh_token": {refresh}})
+	require.Equal(t, http.StatusOK, status, "the device's refresh token survives the replay: %v", body)
+}

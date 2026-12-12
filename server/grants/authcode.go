@@ -82,7 +82,7 @@ func (g *authorizationCode) Authorize(ctx context.Context, req *Request, client 
 			return nil, &oauth2.Error{Type: oauth2.ServerError, Status: http.StatusInternalServerError}
 		}
 		if err != nil {
-			g.revokeReplayed(ctx, req.Code, client)
+			g.revokeReplayed(ctx, req, client)
 		}
 		return nil, &oauth2.Error{Type: oauth2.InvalidGrant, Description: "Invalid or expired code parameter.", Status: http.StatusBadRequest}
 	}
@@ -116,8 +116,8 @@ func (g *authorizationCode) Authorize(ctx context.Context, req *Request, client 
 // does a replay after the code could have expired: by then the code has
 // leaked into places (logs, browser history) where replaying it should not
 // end the user's grant.
-func (g *authorizationCode) revokeReplayed(ctx context.Context, code string, client storage.Client) {
-	id := tokens.RefreshIDForCode(code)
+func (g *authorizationCode) revokeReplayed(ctx context.Context, req *Request, client storage.Client) {
+	id := tokens.RefreshIDForCode(req.Code)
 	rt, err := g.storage.GetRefresh(ctx, id)
 	if err != nil {
 		if !errors.Is(err, storage.ErrNotFound) {
@@ -125,7 +125,7 @@ func (g *authorizationCode) revokeReplayed(ctx context.Context, code string, cli
 		}
 		return
 	}
-	if rt.ClientID != client.ID || g.now().After(rt.CreatedAt.Add(tokens.AuthCodeLifetime)) {
+	if rt.ClientID != client.ID || rt.ClientSource != req.ClientAuth.Binding() || g.now().After(rt.CreatedAt.Add(tokens.AuthCodeLifetime)) {
 		return
 	}
 	if _, err := g.issuer.Refresh.RevokeToken(ctx, id); err != nil && !errors.Is(err, storage.ErrNotFound) {
@@ -184,7 +184,7 @@ func redeemCode(ctx context.Context, d codeDeps, grantType string, req *Request,
 		d.logger.ErrorContext(ctx, "failed to issue tokens", "err", err)
 		return nil, &oauth2.Error{Type: oauth2.ServerError, Status: http.StatusInternalServerError}
 	}
-	if ts.RefreshToken, err = commitAuthCode(ctx, d, authCode, auth, withRefresh); err != nil {
+	if ts.RefreshToken, err = commitAuthCode(ctx, d, grantType, authCode, auth, withRefresh); err != nil {
 		return nil, err
 	}
 	audit.RecordIssuance(ctx, audit.Principal{Subject: auth.Claims.UserID, Connector: auth.ConnectorID}, auth.Scopes)
@@ -245,7 +245,7 @@ func redeemResource(ctx context.Context, d codeDeps, grantType string, req *Requ
 	}
 	auth.Scopes = identity
 	return issueResourceTokens(ctx, d.logger, d.issuer, auth, target, authCode.ID, func() (string, error) {
-		return commitAuthCode(ctx, d, authCode, refreshAuth, withRefresh)
+		return commitAuthCode(ctx, d, grantType, authCode, refreshAuth, withRefresh)
 	})
 }
 
@@ -331,7 +331,7 @@ func prepareAuthCode(ctx context.Context, d codeDeps, authCode storage.AuthCode,
 // created after it; its ID is derived from the code, so a later replay of the
 // code can revoke it. A failure to create it leaves the code spent, which is the
 // right trade: replay safety over a retry on a rare storage outage.
-func commitAuthCode(ctx context.Context, d codeDeps, authCode storage.AuthCode, auth tokens.Authorization, withRefresh bool) (string, error) {
+func commitAuthCode(ctx context.Context, d codeDeps, grantType string, authCode storage.AuthCode, auth tokens.Authorization, withRefresh bool) (string, error) {
 	if err := d.storage.DeleteAuthCode(ctx, authCode.ID); err != nil {
 		if err == storage.ErrNotFound {
 			return "", &oauth2.Error{Type: oauth2.InvalidGrant, Description: "Invalid or expired code parameter.", Status: http.StatusBadRequest}
@@ -342,7 +342,12 @@ func commitAuthCode(ctx context.Context, d codeDeps, authCode storage.AuthCode, 
 	if !withRefresh {
 		return "", nil
 	}
-	auth.RefreshID = tokens.RefreshIDForCode(authCode.ID)
+	// Only a code redeemed at this grant derives its refresh token's ID: a
+	// device approval code passes through the browser, and its replay at the
+	// authorization code grant must not find and revoke the device's token.
+	if grantType == oauth2.GrantTypeAuthorizationCode {
+		auth.RefreshID = tokens.RefreshIDForCode(authCode.ID)
+	}
 	refreshToken, err := d.issuer.Refresh.Create(ctx, auth)
 	if err != nil {
 		d.logger.ErrorContext(ctx, "failed to create refresh token", "err", err)
