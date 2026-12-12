@@ -10,6 +10,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"html"
 	"io"
 	"net/http"
 	"net/url"
@@ -72,13 +73,26 @@ func consentAndAuthorize(t *testing.T, c *http.Client, authURL string) (*url.URL
 	require.NoError(t, err)
 	require.Equal(t, http.StatusOK, resp.StatusCode, string(page))
 	require.True(t, strings.HasSuffix(resp.Request.URL.Path, "/approval"), "the approval page is shown, got %s", resp.Request.URL)
-	approve, err := c.PostForm(resp.Request.URL.String(), url.Values{"req": {resp.Request.URL.Query().Get("req")}, "approval": {"approve"}})
+	approve, err := c.PostForm(resp.Request.URL.String(), approvalForm(resp.Request.URL, string(page), "approve"))
 	require.NoError(t, err)
 	approve.Body.Close()
 	require.Equal(t, http.StatusSeeOther, approve.StatusCode)
 	loc, err := url.Parse(approve.Header.Get("Location"))
 	require.NoError(t, err)
 	return loc, string(page)
+}
+
+var clientVersionInput = regexp.MustCompile(`name="client_version" value="([^"]*)"`)
+
+// approvalForm is what the approval page at pageURL posts for decision,
+// including the metadata document version the page showed, as a browser
+// submitting the default template does.
+func approvalForm(pageURL *url.URL, page, decision string) url.Values {
+	form := url.Values{"req": {pageURL.Query().Get("req")}, "approval": {decision}}
+	if m := clientVersionInput.FindStringSubmatch(page); m != nil {
+		form.Set("client_version", html.UnescapeString(m[1]))
+	}
+	return form
 }
 
 // metadataAuthURL is an authorization request with S256 PKCE.
@@ -885,8 +899,8 @@ func TestCIMDAuthenticationDowngrade(t *testing.T) {
 }
 
 // TestCIMDConsentPinnedToShownVersion: the approval records consent only for
-// the document version the page showed (CIMD draft-03 §10.5), and the
-// response goes only to a redirect URI the current document lists.
+// the document version the page showed (CIMD draft-03 §10.5); a form that
+// does not name the version is refused.
 func TestCIMDConsentPinnedToShownVersion(t *testing.T) {
 	f := newCIMDFixture(t)
 	e := newInteropEnv(t, func(c *Config) {
@@ -934,11 +948,22 @@ func TestCIMDConsentPinnedToShownVersion(t *testing.T) {
 	require.NoError(t, err)
 	require.NotEqual(t, page.Path, loc.Path, "on to the authorization response")
 
-	// The document drops the request's redirect URI while the page is shown.
+	// A form that does not name the version (an approval template that
+	// predates the field) is refused, not recorded for an unknown version.
 	page, _ = showPage()
-	f.serveJSON(t, "/pinned.json", cimdDoc(f.URL+"/pinned.json", map[string]any{"redirect_uris": []string{second}}))
 	resp = approve(page, "")
 	require.Equal(t, http.StatusBadRequest, resp.StatusCode)
+
+	// The document drops the request's redirect URI while the page is shown:
+	// its version changed, so the page is shown again, and the request no
+	// longer passes /auth.
+	page, shown = showPage()
+	f.serveJSON(t, "/pinned.json", cimdDoc(f.URL+"/pinned.json", map[string]any{"redirect_uris": []string{second}}))
+	resp = approve(page, shown)
+	require.Equal(t, http.StatusSeeOther, resp.StatusCode)
+	loc, err = resp.Location()
+	require.NoError(t, err)
+	require.Equal(t, page.Path, loc.Path, "back to the approval page")
 }
 
 // TestCIMDLogoutRedirect: a metadata client's post_logout_redirect_uris are

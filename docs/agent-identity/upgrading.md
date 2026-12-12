@@ -304,7 +304,8 @@ If you run an earlier build of this fork, these changes also apply:
   `503 temporarily_unavailable` with `Retry-After: 30`, not `invalid_grant`
   ([assertion-trust.md](assertion-trust.md#key-sets)).
 - Client ID Metadata Document URLs are limited to 384 characters. The
-  approval form posts `client_version`
+  approval form posts `client_version`; a custom approval template without
+  it can no longer approve metadata clients
   ([client-metadata.md](client-metadata.md#consent)).
 - A `user_client` authorization control for a workload principal is refused
   by the API ([lifecycle.md](lifecycle.md#authorization-controls)).

@@ -307,7 +307,17 @@ func (h *Handler) handleApproval(w http.ResponseWriter, r *http.Request) {
 			// the document changed since (another replica's cache, or a new
 			// version), show the page again rather than record consent for
 			// a version the user did not see (CIMD draft-03 §10.5).
-			if shown := r.PostFormValue("client_version"); shown != "" && shown != client.Provenance.ConsentDigest {
+			// A form without the version (an approval template that predates
+			// it) cannot tell which version the user saw: refuse it rather
+			// than record consent for an unknown version, and rather than
+			// show the same page again in a loop.
+			shown := r.PostFormValue("client_version")
+			if shown == "" {
+				h.Logger.ErrorContext(ctx, "approval form without client_version for a metadata client; the approval template lacks the field (see templates.md)", "client_id", authReq.ClientID)
+				h.renderError(r, w, http.StatusBadRequest, "The approval page is outdated. Please contact the administrator.")
+				return
+			}
+			if shown != client.Provenance.ConsentDigest {
 				h.Logger.InfoContext(ctx, "client metadata changed while the approval page was shown", "client_id", authReq.ClientID)
 				http.Redirect(w, r, r.URL.String(), http.StatusSeeOther)
 				return

@@ -73,8 +73,8 @@ A page without these fields lets users approve what they cannot see.
   authorization profile requires
   ([client-metadata.md](client-metadata.md#consent)).
 - **`client_version`.** Without the hidden field, Dex cannot tell whether the
-  document changed while the page was shown. Consent is then recorded for
-  the current document version, and only the redirect URI check applies.
+  document changed while the page was shown, so it refuses the approval of a
+  metadata client with an error page. Registered clients are not affected.
 
 Keep the deny form posting `approval=rejected`. Dex then redirects
 `access_denied` to the client.

@@ -18,6 +18,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"math/big"
 	"net/http"
 	"net/http/httptest"
@@ -223,8 +224,12 @@ func TestInteropMCPSDK(t *testing.T) {
 				if err != nil {
 					return nil, err
 				}
+				page, err := io.ReadAll(resp.Body)
 				resp.Body.Close()
-				approve, err := c.PostForm(resp.Request.URL.String(), url.Values{"req": {resp.Request.URL.Query().Get("req")}, "approval": {"approve"}})
+				if err != nil {
+					return nil, err
+				}
+				approve, err := c.PostForm(resp.Request.URL.String(), approvalForm(resp.Request.URL, string(page), "approve"))
 				if err != nil {
 					return nil, err
 				}

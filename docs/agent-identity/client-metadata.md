@@ -190,8 +190,9 @@ another replica with another cached copy), the page is shown again for the
 current version, so consent is never recorded for a version the user did
 not see. The response then goes only to a redirect URI the current document
 still lists; otherwise the approval ends with an error page. A custom theme
-should keep the `client_version` field in its approval form: without it,
-only the redirect URI check applies.
+must keep the `client_version` field in its approval form: an approval of a
+metadata client without it is refused with an error page, and Dex logs
+`approval form without client_version`.
 
 The document's `scope` is display and consent data only: it does not limit
 the scopes the client may request. The scopes a metadata client receives
