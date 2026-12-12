@@ -197,6 +197,7 @@ func TestAuthenticate(t *testing.T) {
 		{ID: "confidential-no-secret"},
 		{ID: "public", Public: true},
 		{ID: "public-with-secret", Public: true, Secret: "psecret"},
+		{ID: "public-none", Public: true, Authentication: &storage.ClientAuthentication{Methods: []string{"none"}}},
 	} {
 		require.NoError(t, s.CreateClient(ctx, c))
 	}
@@ -222,6 +223,7 @@ func TestAuthenticate(t *testing.T) {
 		{name: "public on confidential-only operation", creds: Credentials{ClientID: "public", Method: MethodNone}, req: Required, wantErr: oauth2.InvalidClient},
 		{name: "public with Basic and an empty password is identified", creds: Credentials{ClientID: "public", Secret: "", Method: MethodSecretBasic}, req: PublicAllowed, wantAuth: false, wantMethod: MethodNone},
 		{name: "public with Basic and an empty password on confidential-only operation", creds: Credentials{ClientID: "public", Secret: "", Method: MethodSecretBasic}, req: Required, wantErr: oauth2.InvalidClient},
+		{name: "public with policy none and Basic with an empty password is identified", creds: Credentials{ClientID: "public-none", Secret: "", Method: MethodSecretBasic}, req: PublicAllowed, wantAuth: false, wantMethod: MethodNone},
 		{name: "public with a secret and Basic with an empty password", creds: Credentials{ClientID: "public-with-secret", Secret: "", Method: MethodSecretBasic}, req: PublicAllowed, wantErr: oauth2.InvalidClient},
 		{name: "public presenting a secret it does not have", creds: Credentials{ClientID: "public", Secret: "x", Method: MethodSecretPost}, req: PublicAllowed, wantErr: oauth2.InvalidClient},
 		{name: "public with matching secret is only identified", creds: Credentials{ClientID: "public-with-secret", Secret: "psecret", Method: MethodSecretBasic}, req: PublicAllowed, wantAuth: false},

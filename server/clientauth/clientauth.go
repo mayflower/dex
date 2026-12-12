@@ -305,6 +305,15 @@ func (a *Authenticator) lookup(ctx context.Context, clientID string) (clientlook
 func (a *Authenticator) authenticate(ctx context.Context, resolved clientlookup.Client, creds Credentials, req Requirement) (Result, *oauth2.Error) {
 	client := resolved.Client
 
+	// Basic with an empty password names a public client, as clients send it
+	// whose library always uses the header (golang.org/x/oauth2 with
+	// AuthStyleInHeader and no secret). Dex accepted it before; it proves
+	// nothing, like client_id alone, so it counts as method none, also for a
+	// policy listing none (every public metadata client has one).
+	if creds.Method == MethodSecretBasic && creds.Secret == "" && client.Secret == "" && client.Public {
+		creds.Method = MethodNone
+	}
+
 	// A client with an explicit authentication policy uses only the methods
 	// it lists: a credential of another kind fails, with no fallback. Public
 	// clients without a policy keep the tolerant default below.
@@ -321,13 +330,6 @@ func (a *Authenticator) authenticate(ctx context.Context, resolved clientlookup.
 		}
 		return a.authenticateAssertion(ctx, client, keys, creds.Assertion)
 	case MethodSecretBasic, MethodSecretPost:
-		if creds.Method == MethodSecretBasic && creds.Secret == "" && client.Secret == "" && client.Public {
-			// Basic with an empty password names a public client, as
-			// clients send it whose library always uses the header
-			// (golang.org/x/oauth2 with AuthStyleInHeader and no secret).
-			// Dex accepted it before; it proves nothing, like client_id.
-			return a.identifyPublic(ctx, client, MethodNone, req)
-		}
 		if client.Secret == "" {
 			a.Logger.InfoContext(ctx, "client_secret presented for a client without a registered secret", "client_id", client.ID)
 			return Result{}, invalidClient()
