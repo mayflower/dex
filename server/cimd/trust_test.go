@@ -21,16 +21,21 @@ func TestHostMatches(t *testing.T) {
 		{"*.example.com", "example.com", false},
 		{"*.example.com", "badexample.com", false},
 		{"*.example.com", "example.com.evil.net", false},
+		// A public suffix below the pattern: the host is another owner's.
+		{"*.amazonaws.com", "evil-bucket.s3.amazonaws.com", false},
+		{"*.amazonaws.com", "s3.amazonaws.com", false},
+		{"*.amazonaws.com", "agents.amazonaws.com", true},
+		{"*.mayflower.github.io", "docs.mayflower.github.io", true},
 	} {
 		require.Equal(t, tc.want, HostMatches(tc.pattern, tc.host), "%s ~ %s", tc.pattern, tc.host)
 	}
 }
 
 func TestValidateDomainPattern(t *testing.T) {
-	for _, ok := range []string{"claude.ai", "*.example.com", "*.example.co.uk", "*.mayflower.github.io", "localhost"} {
+	for _, ok := range []string{"claude.ai", "*.example.com", "*.example.co.uk", "*.mayflower.github.io", "xn--bcher-kva.de", "localhost"} {
 		require.NoError(t, ValidateDomainPattern(ok), ok)
 	}
-	for _, bad := range []string{"", "*", "*.", "*.com", "*.co.uk", "*.github.io", "*.vercel.app", "https://claude.ai", "claude.ai/x", "a..b", "*.*.example.com", "claude.ai:443", "user@claude.ai"} {
+	for _, bad := range []string{"", "*", "*.", "*.com", "*.co.uk", "*.github.io", "*.vercel.app", "https://claude.ai", "claude.ai/x", "a..b", "*.*.example.com", "claude.ai:443", "user@claude.ai", "bücher.de", "*.bücher.de"} {
 		require.Error(t, ValidateDomainPattern(bad), bad)
 	}
 }
@@ -72,9 +77,9 @@ func TestTrustPolicy(t *testing.T) {
 	require.NoError(t, err)
 
 	p := Policy{AllowedDomains: []string{"example.com"}}
-	require.True(t, p.allowed("https://example.com/c.json"))
-	require.True(t, p.allowed("https://example.com:443/c.json"))
-	require.False(t, p.allowed("https://example.com:8443/c.json"), "another port is another service")
+	require.True(t, p.Allows("https://example.com/c.json"))
+	require.True(t, p.Allows("https://example.com:443/c.json"))
+	require.False(t, p.Allows("https://example.com:8443/c.json"), "another port is another service")
 }
 
 func hostOf(t *testing.T, raw string) string {

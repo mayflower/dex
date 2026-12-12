@@ -58,8 +58,15 @@ of:
   without case against the client ID URL's host. A pattern may not end in a
   public suffix (`*.com`, `*.co.uk`, `*.github.io`, `*.vercel.app`): that
   would admit the sites of every customer of a registry or hosting
-  provider. A domain entry covers the default https port only; a client ID
-  URL with another port needs an `allowedClients` entry.
+  provider. Below a pattern, a host under a deeper public suffix does not
+  match: `*.amazonaws.com` admits `agents.amazonaws.com` but not
+  `bucket.s3.amazonaws.com`, which belongs to an S3 customer. Write
+  internationalized names in punycode (`xn--bcher-kva.de`). A domain entry
+  covers the default https port only; a client ID URL with another port
+  needs an `allowedClients` entry.
+
+Every `confidentialClients` entry must also pass `allowedClients` or
+`allowedDomains`; Dex refuses to start otherwise.
 
 A client ID matching neither is refused like an unknown client
 (`metadata_client_not_allowed`), before its document is fetched. The policy

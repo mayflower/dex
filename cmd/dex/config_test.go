@@ -1216,6 +1216,15 @@ func TestClientIDMetadataDocumentsConfig(t *testing.T) {
 		"empty connector": {
 			ClientIDMetadataDocuments{Enabled: true, AllowedConnectors: []string{""}}, "allowedConnectors",
 		},
+		"confidential client outside the trust policy": {
+			ClientIDMetadataDocuments{Enabled: true, ConfidentialClients: []string{"https://agent.example.org/c.json"}, AllowedDomains: []string{"claude.ai"}}, "not allowed by allowedClients or allowedDomains",
+		},
+		"confidential client inside the trust policy": {
+			ClientIDMetadataDocuments{Enabled: true, ConfidentialClients: []string{"https://agent.example.org/c.json"}, AllowedDomains: []string{"agent.example.org"}}, "",
+		},
+		"allowed domain not punycode": {
+			ClientIDMetadataDocuments{Enabled: true, AllowedDomains: []string{"bücher.de"}}, "punycode",
+		},
 		"policy while disabled": {
 			ClientIDMetadataDocuments{AllowedDomains: []string{"claude.ai"}}, "enabled is false",
 		},

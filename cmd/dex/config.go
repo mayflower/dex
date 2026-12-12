@@ -608,6 +608,12 @@ func (m ClientIDMetadataDocuments) validate() error {
 			return fmt.Errorf("oauth2.clientIDMetadataDocuments.allowedDomains: %v", err)
 		}
 	}
+	trust := cimd.Policy{AllowedClients: m.AllowedClients, AllowedDomains: m.AllowedDomains}
+	for _, id := range m.ConfidentialClients {
+		if !trust.Allows(id) {
+			return fmt.Errorf("oauth2.clientIDMetadataDocuments.confidentialClients: %q is not allowed by allowedClients or allowedDomains", id)
+		}
+	}
 	for _, c := range m.AllowedConnectors {
 		if c == "" {
 			return errors.New("oauth2.clientIDMetadataDocuments.allowedConnectors: empty connector ID")

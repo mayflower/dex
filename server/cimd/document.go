@@ -22,6 +22,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode"
 
 	"golang.org/x/net/publicsuffix"
 
@@ -172,7 +173,7 @@ type Policy struct {
 }
 
 // allowed reports whether the trust policy admits clientID.
-func (p Policy) allowed(clientID string) bool {
+func (p Policy) Allows(clientID string) bool {
 	if len(p.AllowedClients) == 0 && len(p.AllowedDomains) == 0 {
 		return true
 	}
@@ -198,14 +199,22 @@ func (p Policy) allowed(clientID string) bool {
 }
 
 // HostMatches reports whether host matches pattern: the same host name, or
-// for "*.example.com" any host below example.com (not example.com itself).
-// Matching ignores case. host carries no port.
+// for "*.example.com" any host below example.com (not example.com itself)
+// whose registrable domain is not below example.com. A host under a public
+// suffix within the pattern (evil.s3.amazonaws.com for "*.amazonaws.com")
+// belongs to another owner and does not match. Matching ignores case. host
+// carries no port.
 func HostMatches(pattern, host string) bool {
 	pattern, host = strings.ToLower(pattern), strings.ToLower(host)
-	if suffix, ok := strings.CutPrefix(pattern, "*."); ok {
-		return strings.HasSuffix(host, "."+suffix)
+	name, ok := strings.CutPrefix(pattern, "*.")
+	if !ok {
+		return host == pattern
 	}
-	return host == pattern
+	if !strings.HasSuffix(host, "."+name) {
+		return false
+	}
+	suffix, _ := publicsuffix.PublicSuffix(host)
+	return suffix != name && !strings.HasSuffix(suffix, "."+name)
 }
 
 // ValidateDomainPattern checks an AllowedDomains entry: a host name, or
@@ -216,6 +225,12 @@ func ValidateDomainPattern(pattern string) error {
 	name, wildcard := strings.CutPrefix(pattern, "*.")
 	if name == "" || strings.ContainsAny(name, "*/:@?# ") {
 		return fmt.Errorf("%q is not a host name or *.host pattern", pattern)
+	}
+	for _, r := range name {
+		if r > unicode.MaxASCII {
+			// Client ID URLs carry ASCII hosts only (ValidateIdentifier).
+			return fmt.Errorf("%q is not ASCII: write an internationalized domain name in punycode (xn--...)", pattern)
+		}
 	}
 	labels := strings.Split(name, ".")
 	for _, l := range labels {

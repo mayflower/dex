@@ -196,7 +196,7 @@ func (r *Resolver) Resolve(ctx context.Context, clientID string) (clientlookup.C
 	}
 	// The trust policy is checked before anything is fetched: a client ID
 	// outside it costs no request to its host.
-	if !r.Policy.allowed(clientID) {
+	if !r.Policy.Allows(clientID) {
 		return clientlookup.Client{}, terminal(ReasonNotAllowed, errors.New("client ID is not allowed by the metadata client policy"))
 	}
 	if clientID == r.Issuer {
