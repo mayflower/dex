@@ -108,6 +108,10 @@ func (s *Server) Discovery() *discovery.Handler { return s.discovery }
 // care — whether a session ended by logout or by an operator's hand.
 func (s *Server) Backchannel() *backchannel.Notifier { return s.backchannel }
 
+// Assertions is the assertion trust store, nil when none is configured. The
+// gRPC API checks authorization controls against it.
+func (s *Server) Assertions() *assertion.Store { return s.assertions }
+
 // Audit is the server's audit emitter. The gRPC API records its changes with
 // it too.
 func (s *Server) Audit() *audit.Emitter { return s.audit }

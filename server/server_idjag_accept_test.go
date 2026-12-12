@@ -16,7 +16,11 @@ import (
 	jose "github.com/go-jose/go-jose/v4"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
+	"github.com/dexidp/dex/api/v2"
+	"github.com/dexidp/dex/server/apiserver"
 	"github.com/dexidp/dex/server/assertion"
 	"github.com/dexidp/dex/server/lifecycle"
 	"github.com/dexidp/dex/server/oauth2"
@@ -660,4 +664,24 @@ func TestAuditIDJAGAcceptance(t *testing.T) {
 	require.NotContains(t, log.raw(), raw, "assertions are never logged")
 	require.NotContains(t, log.raw(), at)
 	require.NotContains(t, log.raw(), "agent-secret")
+}
+
+// TestControlPrincipalKindBoundIssuer: an issuer whose trust entry binds
+// human principals to a connector resolves them to that connector's users,
+// so a principal_kind control for it would never match and is refused; an
+// unbound issuer's is accepted.
+func TestControlPrincipalKindBoundIssuer(t *testing.T) {
+	e := newIDJAGAcceptEnv(t)
+	a := apiserver.NewAPI(e.server.storage, e.server.logger, "test", nil, nil, nil, apiserver.WithAssertionTrust(e.server.Assertions()))
+	update := func(issuer string) error {
+		_, err := a.UpdateAuthorizationControl(t.Context(), &api.UpdateAuthorizationControlReq{
+			Target: &api.AuthorizationTarget{Scope: storage.ControlPrincipal, PrincipalKind: string(assertion.KindHuman), Issuer: issuer, Subject: "alice"},
+			Action: api.AuthorizationAction_AUTHORIZATION_ACTION_DISABLE, Reason: "test",
+		})
+		return err
+	}
+	err := update(corpIdP)
+	require.Equal(t, codes.InvalidArgument, status.Code(err), "%v", err)
+	require.ErrorContains(t, err, `connector_id "mock"`)
+	require.NoError(t, update(enterpriseIdP))
 }

@@ -86,7 +86,7 @@ func (d dexAPI) CreateClient(ctx context.Context, req *api.CreateClientReq) (*ap
 		if err == storage.ErrAlreadyExists {
 			return &api.CreateClientResp{AlreadyExists: true}, nil
 		}
-		d.logger.Error("failed to create client", "err", err)
+		d.logger.ErrorContext(ctx, "failed to create client", "err", err)
 		return nil, fmt.Errorf("create client: %v", err)
 	}
 
@@ -171,7 +171,7 @@ func (d dexAPI) UpdateClient(ctx context.Context, req *api.UpdateClientReq) (*ap
 		if errors.As(err, &invalid) {
 			return nil, status.Error(codes.InvalidArgument, invalid.err.Error())
 		}
-		d.logger.Error("failed to update the client", "err", err)
+		d.logger.ErrorContext(ctx, "failed to update the client", "err", err)
 		return nil, fmt.Errorf("update client: %v", err)
 	}
 	return &api.UpdateClientResp{}, nil
@@ -191,7 +191,7 @@ func (d dexAPI) DeleteClient(ctx context.Context, req *api.DeleteClientReq) (*ap
 	}
 	revoke := func(lc *lifecycle.Checker) error {
 		if _, err := lc.Apply(ctx, target, lifecycle.Revoke, "client deleted"); err != nil {
-			d.logger.Error("failed to revoke the deleted client's authorizations", "err", err)
+			d.logger.ErrorContext(ctx, "failed to revoke the deleted client's authorizations", "err", err)
 			return fmt.Errorf("delete client: %v", err)
 		}
 		return nil
@@ -205,13 +205,13 @@ func (d dexAPI) DeleteClient(ctx context.Context, req *api.DeleteClientReq) (*ap
 			return nil, err
 		}
 	case !errors.Is(err, storage.ErrNotFound):
-		d.logger.Error("failed to get client", "err", err)
+		d.logger.ErrorContext(ctx, "failed to get client", "err", err)
 		return nil, fmt.Errorf("delete client: %v", err)
 	}
 
 	if err := d.s.DeleteClient(ctx, req.Id); err != nil {
 		if !errors.Is(err, storage.ErrNotFound) {
-			d.logger.Error("failed to delete client", "err", err)
+			d.logger.ErrorContext(ctx, "failed to delete client", "err", err)
 			return nil, fmt.Errorf("delete client: %v", err)
 		}
 		// A retry after a revocation that failed post-deletion completes it.
@@ -231,7 +231,7 @@ func (d dexAPI) DeleteClient(ctx context.Context, req *api.DeleteClientReq) (*ap
 func (d dexAPI) ListClients(ctx context.Context, req *api.ListClientReq) (*api.ListClientResp, error) {
 	clientList, err := d.s.ListClients(ctx)
 	if err != nil {
-		d.logger.Error("failed to list clients", "err", err)
+		d.logger.ErrorContext(ctx, "failed to list clients", "err", err)
 		return nil, fmt.Errorf("list clients: %v", err)
 	}
 

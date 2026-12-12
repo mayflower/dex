@@ -85,7 +85,10 @@ An unbound assertion principal can be named by its trust context instead of
 its synthetic namespace: set `principal_kind` (`human` or `workload`),
 `issuer` and optionally `tenant`. Dex derives the namespace the same way
 principal resolution does, so the request can only name that tenant's
-principal:
+principal. For an issuer whose trust entry binds human principals to a
+connector (`identityBinding.mode: connector`), the API refuses
+`principal_kind: human`: those principals are the connector's users, so
+name them with `connector_id` and the bound subject.
 
 ```json
 {"target": {"scope": "principal", "principal_kind": "workload",

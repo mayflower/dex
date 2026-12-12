@@ -190,6 +190,30 @@ func keysHTTPClient() *http.Client {
 	return &http.Client{Transport: http.DefaultTransport.(*http.Transport).Clone()}
 }
 
+// BoundConnector reports the connector a trust entry for issuer and tenant
+// ("" for an entry without a tenant constraint) binds human principals to.
+// Principals of such an entry are resolved to that connector, not to the
+// synthetic namespace of PrincipalNamespace.
+func (s *Store) BoundConnector(issuer, tenant string) (string, bool) {
+	if s == nil {
+		return "", false
+	}
+	for r, entries := range s.routes {
+		if r.issuer != issuer {
+			continue
+		}
+		for _, e := range entries {
+			if e.Binding == nil || e.Binding.Mode != BindingConnector {
+				continue
+			}
+			if (e.Tenant == nil && tenant == "") || (e.Tenant != nil && e.Tenant.Value == tenant) {
+				return e.Binding.ConnectorID, true
+			}
+		}
+	}
+	return "", false
+}
+
 type route struct {
 	issuer  string
 	profile Profile

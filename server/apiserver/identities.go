@@ -53,7 +53,7 @@ func (d dexAPI) GetUserIdentity(ctx context.Context, req *api.GetUserIdentityReq
 		if errors.Is(err, storage.ErrNotFound) {
 			return nil, storage.ErrNotFound
 		}
-		d.logger.Error("api: failed to get user identity", "err", err)
+		d.logger.ErrorContext(ctx, "api: failed to get user identity", "err", err)
 		return nil, fmt.Errorf("get user identity: %v", err)
 	}
 
@@ -69,7 +69,7 @@ func (d dexAPI) ListUserIdentities(ctx context.Context, req *api.ListUserIdentit
 
 	identityList, err := d.s.ListUserIdentities(ctx)
 	if err != nil {
-		d.logger.Error("api: failed to list user identities", "err", err)
+		d.logger.ErrorContext(ctx, "api: failed to list user identities", "err", err)
 		return nil, fmt.Errorf("list user identities: %v", err)
 	}
 
@@ -102,7 +102,7 @@ func (d dexAPI) DeleteUserIdentity(ctx context.Context, req *api.DeleteUserIdent
 		if errors.Is(err, storage.ErrNotFound) {
 			return &api.DeleteUserIdentityResp{NotFound: true}, nil
 		}
-		d.logger.Error("api: failed to get user identity during purge", "err", err)
+		d.logger.ErrorContext(ctx, "api: failed to get user identity during purge", "err", err)
 		return nil, fmt.Errorf("delete user identity: %v", err)
 	}
 
@@ -124,7 +124,7 @@ func (d dexAPI) DeleteUserIdentity(ctx context.Context, req *api.DeleteUserIdent
 
 	// Cascade: delete offline sessions.
 	if err := d.s.DeleteOfflineSessions(ctx, req.UserId, req.ConnectorId); err != nil && !errors.Is(err, storage.ErrNotFound) {
-		d.logger.Error("api: failed to delete offline sessions during identity purge", "err", err)
+		d.logger.ErrorContext(ctx, "api: failed to delete offline sessions during identity purge", "err", err)
 		return nil, fmt.Errorf("purge offline sessions: %v", err)
 	}
 
@@ -132,7 +132,7 @@ func (d dexAPI) DeleteUserIdentity(ctx context.Context, req *api.DeleteUserIdent
 	// non-password connectors).
 	if email := identity.Claims.Email; email != "" {
 		if err := d.s.DeletePassword(ctx, email); err != nil && !errors.Is(err, storage.ErrNotFound) {
-			d.logger.Error("api: failed to delete password during identity purge", "err", err)
+			d.logger.ErrorContext(ctx, "api: failed to delete password during identity purge", "err", err)
 			return nil, fmt.Errorf("purge password: %v", err)
 		}
 	}
@@ -142,10 +142,10 @@ func (d dexAPI) DeleteUserIdentity(ctx context.Context, req *api.DeleteUserIdent
 		if errors.Is(err, storage.ErrNotFound) {
 			return &api.DeleteUserIdentityResp{NotFound: true}, nil
 		}
-		d.logger.Error("api: failed to delete user identity", "err", err)
+		d.logger.ErrorContext(ctx, "api: failed to delete user identity", "err", err)
 		return nil, fmt.Errorf("delete user identity: %v", err)
 	}
 
-	d.logger.Info("api: purged user identity", "user_id", req.UserId, "connector_id", req.ConnectorId)
+	d.logger.InfoContext(ctx, "api: purged user identity", "user_id", req.UserId, "connector_id", req.ConnectorId)
 	return &api.DeleteUserIdentityResp{}, nil
 }

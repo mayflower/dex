@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/dexidp/dex/api/v2"
+	"github.com/dexidp/dex/server/assertion"
 	"github.com/dexidp/dex/server/backchannel"
 	"github.com/dexidp/dex/server/connectors"
 	"github.com/dexidp/dex/server/discovery"
@@ -24,9 +25,18 @@ const apiVersion = 4
 // connector CRUD, the discovery handler to serve the same document as HTTP, and
 // the back-channel notifier to tell relying parties about the sessions it ends —
 // rather than the whole Server.
-func NewAPI(s storage.Storage, logger *slog.Logger, version string, conns *connectors.Cache, disc *discovery.Handler, bc *backchannel.Notifier) api.DexServer {
+// Option configures the API.
+type Option func(*dexAPI)
+
+// WithAssertionTrust lets the API check authorization controls against the
+// assertion trust configuration.
+func WithAssertionTrust(s *assertion.Store) Option {
+	return func(d *dexAPI) { d.assertions = s }
+}
+
+func NewAPI(s storage.Storage, logger *slog.Logger, version string, conns *connectors.Cache, disc *discovery.Handler, bc *backchannel.Notifier, opts ...Option) api.DexServer {
 	apiLogger := logger.With("component", "api")
-	return dexAPI{
+	d := dexAPI{
 		s:           s,
 		logger:      apiLogger,
 		version:     version,
@@ -35,6 +45,10 @@ func NewAPI(s storage.Storage, logger *slog.Logger, version string, conns *conne
 		backchannel: bc,
 		refresh:     tokens.NewRefreshStore(s, time.Now, apiLogger),
 	}
+	for _, o := range opts {
+		o(&d)
+	}
+	return d
 }
 
 type dexAPI struct {
@@ -47,6 +61,8 @@ type dexAPI struct {
 	discovery   *discovery.Handler
 	backchannel *backchannel.Notifier
 	refresh     *tokens.RefreshStore
+	// assertions is the assertion trust store, nil when none is configured.
+	assertions *assertion.Store
 }
 
 func (d dexAPI) GetVersion(ctx context.Context, req *api.VersionReq) (*api.VersionResp, error) {

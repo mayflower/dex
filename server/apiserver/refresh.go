@@ -11,7 +11,7 @@ import (
 func (d dexAPI) ListRefresh(ctx context.Context, req *api.ListRefreshReq) (*api.ListRefreshResp, error) {
 	id := new(internal.IDTokenSubject)
 	if err := internal.Unmarshal(req.UserId, id); err != nil {
-		d.logger.Error("failed to unmarshal ID Token subject", "err", err)
+		d.logger.ErrorContext(ctx, "failed to unmarshal ID Token subject", "err", err)
 		return nil, err
 	}
 
@@ -22,7 +22,7 @@ func (d dexAPI) ListRefresh(ctx context.Context, req *api.ListRefreshReq) (*api.
 			// An empty list should be returned instead of an error.
 			return &api.ListRefreshResp{}, nil
 		}
-		d.logger.Error("failed to list refresh tokens here", "err", err)
+		d.logger.ErrorContext(ctx, "failed to list refresh tokens here", "err", err)
 		return nil, err
 	}
 
@@ -46,7 +46,7 @@ func (d dexAPI) ListRefresh(ctx context.Context, req *api.ListRefreshReq) (*api.
 func (d dexAPI) RevokeRefresh(ctx context.Context, req *api.RevokeRefreshReq) (*api.RevokeRefreshResp, error) {
 	id := new(internal.IDTokenSubject)
 	if err := internal.Unmarshal(req.UserId, id); err != nil {
-		d.logger.Error("failed to unmarshal ID Token subject", "err", err)
+		d.logger.ErrorContext(ctx, "failed to unmarshal ID Token subject", "err", err)
 		return nil, err
 	}
 
@@ -57,7 +57,7 @@ func (d dexAPI) RevokeRefresh(ctx context.Context, req *api.RevokeRefreshReq) (*
 	updater := func(old storage.OfflineSessions) (storage.OfflineSessions, error) {
 		refreshRef := old.Refresh[req.ClientId]
 		if refreshRef == nil || refreshRef.ID == "" {
-			d.logger.Error("refresh token issued to client not found for deletion", "client_id", req.ClientId, "user_id", id.UserId)
+			d.logger.ErrorContext(ctx, "refresh token issued to client not found for deletion", "client_id", req.ClientId, "user_id", id.UserId)
 			notFound = true
 			return old, storage.ErrNotFound
 		}
@@ -74,7 +74,7 @@ func (d dexAPI) RevokeRefresh(ctx context.Context, req *api.RevokeRefreshReq) (*
 		if err == storage.ErrNotFound {
 			return &api.RevokeRefreshResp{NotFound: true}, nil
 		}
-		d.logger.Error("failed to update offline session object", "err", err)
+		d.logger.ErrorContext(ctx, "failed to update offline session object", "err", err)
 		return nil, err
 	}
 
@@ -87,7 +87,7 @@ func (d dexAPI) RevokeRefresh(ctx context.Context, req *api.RevokeRefreshReq) (*
 	// TODO(ericchiang): we don't have any good recourse if this call fails.
 	// Consider garbage collection of refresh tokens with no associated ref.
 	if err := d.s.DeleteRefresh(ctx, refreshID); err != nil {
-		d.logger.Error("failed to delete refresh token", "err", err)
+		d.logger.ErrorContext(ctx, "failed to delete refresh token", "err", err)
 		return nil, err
 	}
 

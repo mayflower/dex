@@ -711,7 +711,7 @@ func runServe(options serveOptions) error {
 
 		grpcOptions = append(grpcOptions, grpc.ChainUnaryInterceptor(apiserver.AuditInterceptor(serv.Audit())))
 		grpcSrv := grpc.NewServer(grpcOptions...)
-		api.RegisterDexServer(grpcSrv, apiserver.NewAPI(serverConfig.Storage, logger, version, serv.Connectors(), serv.Discovery(), serv.Backchannel()))
+		api.RegisterDexServer(grpcSrv, apiserver.NewAPI(serverConfig.Storage, logger, version, serv.Connectors(), serv.Discovery(), serv.Backchannel(), apiserver.WithAssertionTrust(serv.Assertions())))
 
 		grpcMetrics.InitializeMetrics(grpcSrv)
 		if c.GRPC.Reflection {

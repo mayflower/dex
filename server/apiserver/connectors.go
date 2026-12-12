@@ -64,7 +64,7 @@ func (d dexAPI) CreateConnector(ctx context.Context, req *api.CreateConnectorReq
 		if err == storage.ErrAlreadyExists {
 			return &api.CreateConnectorResp{AlreadyExists: true}, nil
 		}
-		d.logger.Error("api: failed to create connector", "err", err)
+		d.logger.ErrorContext(ctx, "api: failed to create connector", "err", err)
 		return nil, fmt.Errorf("create connector: %v", err)
 	}
 
@@ -133,7 +133,7 @@ func (d dexAPI) UpdateConnector(ctx context.Context, req *api.UpdateConnectorReq
 		if err == storage.ErrNotFound {
 			return &api.UpdateConnectorResp{NotFound: true}, nil
 		}
-		d.logger.Error("api: failed to update connector", "err", err)
+		d.logger.ErrorContext(ctx, "api: failed to update connector", "err", err)
 		return nil, fmt.Errorf("update connector: %v", err)
 	}
 
@@ -154,7 +154,7 @@ func (d dexAPI) DeleteConnector(ctx context.Context, req *api.DeleteConnectorReq
 		if err == storage.ErrNotFound {
 			return &api.DeleteConnectorResp{NotFound: true}, nil
 		}
-		d.logger.Error("api: failed to delete connector", "err", err)
+		d.logger.ErrorContext(ctx, "api: failed to delete connector", "err", err)
 		return nil, fmt.Errorf("delete connector: %v", err)
 	}
 
@@ -168,7 +168,7 @@ func (d dexAPI) ListConnectors(ctx context.Context, req *api.ListConnectorReq) (
 
 	connectorList, err := d.s.ListConnectors(ctx)
 	if err != nil {
-		d.logger.Error("api: failed to list connectors", "err", err)
+		d.logger.ErrorContext(ctx, "api: failed to list connectors", "err", err)
 		return nil, fmt.Errorf("list connectors: %v", err)
 	}
 

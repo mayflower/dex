@@ -85,11 +85,11 @@ func (d dexAPI) ResetMFA(ctx context.Context, req *api.ResetMFAReq) (*api.ResetM
 		if errors.Is(err, storage.ErrNotFound) {
 			return &api.ResetMFAResp{NotFound: true}, nil
 		}
-		d.logger.Error("api: failed to reset MFA", "err", err)
+		d.logger.ErrorContext(ctx, "api: failed to reset MFA", "err", err)
 		return nil, fmt.Errorf("reset MFA: %v", err)
 	}
 
-	d.logger.Info("api: reset MFA", "user_id", req.UserId, "connector_id", req.ConnectorId)
+	d.logger.InfoContext(ctx, "api: reset MFA", "user_id", req.UserId, "connector_id", req.ConnectorId)
 	return &api.ResetMFAResp{}, nil
 }
 
@@ -110,7 +110,7 @@ func (d dexAPI) ListMFADevices(ctx context.Context, req *api.ListMFADevicesReq) 
 		if errors.Is(err, storage.ErrNotFound) {
 			return nil, storage.ErrNotFound
 		}
-		d.logger.Error("api: failed to get user identity for MFA devices", "err", err)
+		d.logger.ErrorContext(ctx, "api: failed to get user identity for MFA devices", "err", err)
 		return nil, fmt.Errorf("list MFA devices: %v", err)
 	}
 
@@ -151,11 +151,11 @@ func (d dexAPI) DeleteWebAuthnCredential(ctx context.Context, req *api.DeleteWeb
 		if errors.Is(err, errIdentityUnchanged) || errors.Is(err, storage.ErrNotFound) {
 			return &api.DeleteWebAuthnCredentialResp{NotFound: true}, nil
 		}
-		d.logger.Error("api: failed to delete WebAuthn credential", "err", err)
+		d.logger.ErrorContext(ctx, "api: failed to delete WebAuthn credential", "err", err)
 		return nil, fmt.Errorf("delete WebAuthn credential: %v", err)
 	}
 
-	d.logger.Info("api: deleted WebAuthn credential", "user_id", req.UserId, "connector_id", req.ConnectorId)
+	d.logger.InfoContext(ctx, "api: deleted WebAuthn credential", "user_id", req.UserId, "connector_id", req.ConnectorId)
 	return &api.DeleteWebAuthnCredentialResp{}, nil
 }
 
@@ -186,10 +186,10 @@ func (d dexAPI) DeleteMFASecret(ctx context.Context, req *api.DeleteMFASecretReq
 		if errors.Is(err, errIdentityUnchanged) || errors.Is(err, storage.ErrNotFound) {
 			return &api.DeleteMFASecretResp{NotFound: true}, nil
 		}
-		d.logger.Error("api: failed to delete MFA secret", "err", err)
+		d.logger.ErrorContext(ctx, "api: failed to delete MFA secret", "err", err)
 		return nil, fmt.Errorf("delete MFA secret: %v", err)
 	}
 
-	d.logger.Info("api: deleted MFA secret", "user_id", req.UserId, "connector_id", req.ConnectorId)
+	d.logger.InfoContext(ctx, "api: deleted MFA secret", "user_id", req.UserId, "connector_id", req.ConnectorId)
 	return &api.DeleteMFASecretResp{}, nil
 }

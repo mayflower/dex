@@ -54,7 +54,7 @@ func (d dexAPI) GetAuthSession(ctx context.Context, req *api.GetAuthSessionReq) 
 		if errors.Is(err, storage.ErrNotFound) {
 			return nil, storage.ErrNotFound
 		}
-		d.logger.Error("api: failed to get auth session", "err", err)
+		d.logger.ErrorContext(ctx, "api: failed to get auth session", "err", err)
 		return nil, fmt.Errorf("get auth session: %v", err)
 	}
 
@@ -70,7 +70,7 @@ func (d dexAPI) ListAuthSessions(ctx context.Context, req *api.ListAuthSessionsR
 
 	sessionList, err := d.s.ListAuthSessions(ctx)
 	if err != nil {
-		d.logger.Error("api: failed to list auth sessions", "err", err)
+		d.logger.ErrorContext(ctx, "api: failed to list auth sessions", "err", err)
 		return nil, fmt.Errorf("list auth sessions: %v", err)
 	}
 
@@ -104,7 +104,7 @@ func (d dexAPI) DeleteAuthSession(ctx context.Context, req *api.DeleteAuthSessio
 		if errors.Is(err, storage.ErrNotFound) {
 			return &api.DeleteAuthSessionResp{NotFound: true}, nil
 		}
-		d.logger.Error("api: failed to get auth session", "err", err)
+		d.logger.ErrorContext(ctx, "api: failed to get auth session", "err", err)
 		return nil, fmt.Errorf("get auth session: %v", err)
 	}
 
@@ -121,18 +121,18 @@ func (d dexAPI) DeleteAuthSession(ctx context.Context, req *api.DeleteAuthSessio
 		if errors.Is(err, storage.ErrNotFound) {
 			return &api.DeleteAuthSessionResp{NotFound: true}, nil
 		}
-		d.logger.Error("api: failed to delete auth session", "err", err)
+		d.logger.ErrorContext(ctx, "api: failed to delete auth session", "err", err)
 		return nil, fmt.Errorf("delete auth session: %v", err)
 	}
 
-	d.logger.Info("api: deleted auth session", "session_id", req.Id, "user_id", session.UserID)
+	d.logger.InfoContext(ctx, "api: deleted auth session", "session_id", req.Id, "user_id", session.UserID)
 	return &api.DeleteAuthSessionResp{}, nil
 }
 
 func (d dexAPI) terminateSessions(ctx context.Context, match func(storage.AuthSession) bool) (int64, error) {
 	sessionList, err := d.s.ListAuthSessions(ctx)
 	if err != nil {
-		d.logger.Error("api: failed to list auth sessions", "err", err)
+		d.logger.ErrorContext(ctx, "api: failed to list auth sessions", "err", err)
 		return 0, fmt.Errorf("list auth sessions: %v", err)
 	}
 
@@ -148,7 +148,7 @@ func (d dexAPI) terminateSessions(ctx context.Context, match func(storage.AuthSe
 		d.revokeUserRefreshTokens(ctx, s.UserID, s.ConnectorID)
 
 		if err := d.s.DeleteAuthSession(ctx, s.ID); err != nil {
-			d.logger.Error("api: failed to delete auth session during batch terminate",
+			d.logger.ErrorContext(ctx, "api: failed to delete auth session during batch terminate",
 				"session_id", s.ID, "user_id", s.UserID, "err", err)
 			continue
 		}
@@ -173,7 +173,7 @@ func (d dexAPI) TerminateSessionsByConnector(ctx context.Context, req *api.Termi
 		return nil, err
 	}
 
-	d.logger.Info("api: terminated sessions by connector", "connector_id", req.ConnectorId, "count", terminated)
+	d.logger.InfoContext(ctx, "api: terminated sessions by connector", "connector_id", req.ConnectorId, "count", terminated)
 	return &api.TerminateSessionsByConnectorResp{SessionsTerminated: terminated}, nil
 }
 
@@ -193,7 +193,7 @@ func (d dexAPI) TerminateSessionsByUser(ctx context.Context, req *api.TerminateS
 		return nil, err
 	}
 
-	d.logger.Info("api: terminated sessions by user", "user_id", req.UserId, "count", terminated)
+	d.logger.InfoContext(ctx, "api: terminated sessions by user", "user_id", req.UserId, "count", terminated)
 	return &api.TerminateSessionsByUserResp{SessionsTerminated: terminated}, nil
 }
 
@@ -237,10 +237,10 @@ func (d dexAPI) RevokeConsent(ctx context.Context, req *api.RevokeConsentReq) (*
 		if errors.Is(err, errIdentityUnchanged) || errors.Is(err, storage.ErrNotFound) {
 			return &api.RevokeConsentResp{NotFound: true}, nil
 		}
-		d.logger.Error("api: failed to revoke consent", "err", err)
+		d.logger.ErrorContext(ctx, "api: failed to revoke consent", "err", err)
 		return nil, fmt.Errorf("revoke consent: %v", err)
 	}
 
-	d.logger.Info("api: revoked consent", "user_id", req.UserId, "connector_id", req.ConnectorId, "client_id", req.ClientId)
+	d.logger.InfoContext(ctx, "api: revoked consent", "user_id", req.UserId, "connector_id", req.ConnectorId, "client_id", req.ClientId)
 	return &api.RevokeConsentResp{}, nil
 }

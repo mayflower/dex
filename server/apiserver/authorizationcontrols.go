@@ -20,7 +20,7 @@ func (d dexAPI) lifecycle() *lifecycle.Checker {
 	return &lifecycle.Checker{Storage: d.s, Logger: d.logger, Settle: lifecycle.DefaultSettle}
 }
 
-func fromAPITarget(t *api.AuthorizationTarget) (storage.AuthorizationTarget, error) {
+func fromAPITarget(t *api.AuthorizationTarget, trust *assertion.Store) (storage.AuthorizationTarget, error) {
 	if t == nil {
 		return storage.AuthorizationTarget{}, status.Error(codes.InvalidArgument, "target is required")
 	}
@@ -47,6 +47,14 @@ func fromAPITarget(t *api.AuthorizationTarget) (storage.AuthorizationTarget, err
 		if kind == assertion.KindWorkload && target.Scope == storage.ControlUserClient {
 			return storage.AuthorizationTarget{}, status.Error(codes.InvalidArgument, "a workload principal has no client: use a principal target")
 		}
+		// A trust entry that binds human principals to a connector resolves
+		// them to that connector's users, so a control in the synthetic
+		// namespace would never match: refuse it instead of accepting it.
+		if kind == assertion.KindHuman {
+			if conn, ok := trust.BoundConnector(target.Issuer, target.Tenant); ok {
+				return storage.AuthorizationTarget{}, status.Errorf(codes.InvalidArgument, "issuer %q binds human principals to connector %q: use connector_id %q with the bound subject instead of principal_kind", target.Issuer, conn, conn)
+			}
+		}
 		// The trust context names the principal's namespace; the stored
 		// target is the principal tuple every issuance path checks.
 		target.ConnectorID = assertion.PrincipalNamespace(kind, target.Issuer, target.Tenant)
@@ -72,7 +80,7 @@ func toAPIControl(c storage.AuthorizationControl) *api.AuthorizationControl {
 }
 
 func (d dexAPI) UpdateAuthorizationControl(ctx context.Context, req *api.UpdateAuthorizationControlReq) (*api.UpdateAuthorizationControlResp, error) {
-	target, err := fromAPITarget(req.Target)
+	target, err := fromAPITarget(req.Target, d.assertions)
 	if err != nil {
 		return nil, err
 	}
@@ -94,17 +102,17 @@ func (d dexAPI) UpdateAuthorizationControl(ctx context.Context, req *api.UpdateA
 	}
 	ctl, err := d.lifecycle().Apply(ctx, target, action, req.Reason)
 	if err != nil {
-		d.logger.Error("failed to update authorization control", "err", err)
+		d.logger.ErrorContext(ctx, "failed to update authorization control", "err", err)
 		return nil, status.Error(codes.Internal, "update authorization control failed")
 	}
-	d.logger.Info("authorization control updated", "scope", target.Scope, "action", req.Action.String(), "disabled", ctl.Disabled)
+	d.logger.InfoContext(ctx, "authorization control updated", "scope", target.Scope, "action", req.Action.String(), "disabled", ctl.Disabled)
 	return &api.UpdateAuthorizationControlResp{Control: toAPIControl(ctl)}, nil
 }
 
 func (d dexAPI) ListAuthorizationControls(ctx context.Context, req *api.ListAuthorizationControlsReq) (*api.ListAuthorizationControlsResp, error) {
 	controls, err := d.s.ListAuthorizationControls(ctx)
 	if err != nil {
-		d.logger.Error("failed to list authorization controls", "err", err)
+		d.logger.ErrorContext(ctx, "failed to list authorization controls", "err", err)
 		return nil, status.Error(codes.Internal, "list authorization controls failed")
 	}
 	out := make([]*api.AuthorizationControl, 0, len(controls))
