@@ -482,7 +482,8 @@ func (h *Handler) verifyUserCode(w http.ResponseWriter, r *http.Request) {
 	// §5.1). Once the limit is reached no code is looked up, so a valid one
 	// cannot be told from an invalid one either.
 	client := clientAttemptKeys(r)
-	if ok, wait := h.attempts().take(client); !ok {
+	taken, ok, wait := h.attempts().take(client)
+	if !ok {
 		h.Logger.InfoContext(ctx, "user code entry rate limited", "client", client)
 		w.Header().Set("Retry-After", strconv.Itoa(int(wait/time.Second)+1))
 		h.renderError(r, w, http.StatusTooManyRequests, "Too many invalid codes were entered. Wait a minute, then try again.")
@@ -491,7 +492,7 @@ func (h *Handler) verifyUserCode(w http.ResponseWriter, r *http.Request) {
 
 	deviceRequest, challenge, browserSecret, ferr := h.startApproval(ctx, userCode)
 	if ferr != errInvalidUserCode {
-		h.attempts().giveBack(client)
+		h.attempts().giveBack(taken)
 	}
 	switch {
 	case ferr == errInvalidUserCode:

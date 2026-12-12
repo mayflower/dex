@@ -16,7 +16,9 @@ import (
 // client address and in total. The limits are kept in memory per replica.
 const (
 	// pruneAbove is the number of tracked client keys above which keys
-	// whose allowance is full again are forgotten.
+	// whose allowance is full again are forgotten. After a prune the next
+	// one waits until the number of keys has doubled, so many keys with a
+	// spent allowance do not make every new key scan them all.
 	pruneAbove = 4096
 )
 
@@ -80,6 +82,13 @@ type attemptLimiter struct {
 	mu      sync.Mutex
 	global  bucket
 	clients map[string]*bucket
+	pruneAt int
+}
+
+// attempt is what take took for one entry, for giveBack.
+type attempt struct {
+	keys   attemptKeys
+	global float64
 }
 
 func newAttemptLimiter(now func() time.Time) *attemptLimiter {
@@ -87,12 +96,13 @@ func newAttemptLimiter(now func() time.Time) *attemptLimiter {
 		now:     now,
 		global:  bucket{tokens: float64(limitGlobal.burst), last: now(), limit: limitGlobal},
 		clients: make(map[string]*bucket),
+		pruneAt: pruneAbove,
 	}
 }
 
 // take takes one attempt for every key of a client. When one is exhausted
 // it returns false and how long until an attempt is allowed again.
-func (l *attemptLimiter) take(keys attemptKeys) (bool, time.Duration) {
+func (l *attemptLimiter) take(keys attemptKeys) (attempt, bool, time.Duration) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := l.now()
@@ -115,7 +125,7 @@ func (l *attemptLimiter) take(keys attemptKeys) (bool, time.Duration) {
 		}
 		b.refill(now, k.limit)
 		if b.tokens < 1 {
-			return false, b.wait(k.limit)
+			return attempt{}, false, b.wait(k.limit)
 		}
 		if b.tokens < float64(k.limit.burst) {
 			recent = true
@@ -124,22 +134,25 @@ func (l *attemptLimiter) take(keys attemptKeys) (bool, time.Duration) {
 	}
 	if recent {
 		if l.global.tokens < 1 {
-			return false, l.global.wait(limitGlobal)
+			return attempt{}, false, l.global.wait(limitGlobal)
 		}
 	}
 	for _, b := range buckets {
 		b.tokens--
 	}
-	l.global.tokens = max(l.global.tokens-1, 0)
-	return true, 0
+	// A first entry passes an exhausted total, which then takes only what
+	// is left: the total never goes below zero.
+	charged := min(l.global.tokens, 1)
+	l.global.tokens -= charged
+	return attempt{keys: keys, global: charged}, true, 0
 }
 
-// giveBack returns an attempt take took for an entry that was no guess.
-func (l *attemptLimiter) giveBack(keys attemptKeys) {
+// giveBack returns what take took for an entry that was no guess.
+func (l *attemptLimiter) giveBack(a attempt) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	l.global.tokens = min(l.global.tokens+1, float64(limitGlobal.burst))
-	for _, k := range keys {
+	l.global.tokens = min(l.global.tokens+a.global, float64(limitGlobal.burst))
+	for _, k := range a.keys {
 		if b, ok := l.clients[k.key]; ok {
 			b.tokens = min(b.tokens+1, float64(k.limit.burst))
 		}
@@ -148,9 +161,11 @@ func (l *attemptLimiter) giveBack(keys attemptKeys) {
 
 // prune forgets client keys whose allowance is full again under their own
 // limit, so a forgotten key starts again where it would have been anyway.
-// The number of keys with a spent allowance is bounded by the total limit.
+// Keys with a spent allowance stay until they are full again (at most a
+// minute); their number grows with the addresses a client can use, since a
+// first entry is not held by the total.
 func (l *attemptLimiter) prune(now time.Time) {
-	if len(l.clients) < pruneAbove {
+	if len(l.clients) < l.pruneAt {
 		return
 	}
 	for k, b := range l.clients {
@@ -159,6 +174,7 @@ func (l *attemptLimiter) prune(now time.Time) {
 			delete(l.clients, k)
 		}
 	}
+	l.pruneAt = max(pruneAbove, 2*len(l.clients))
 }
 
 // clientAttemptKeys are the keys attempts of a request count against: the

@@ -129,48 +129,48 @@ func TestAttemptLimiter(t *testing.T) {
 	v4 := func(a string) attemptKeys { return attemptKeys{{key: a, limit: limitClient}} }
 
 	for range limitClient.burst {
-		ok, _ := l.take(v4("192.0.2.1"))
+		_, ok, _ := l.take(v4("192.0.2.1"))
 		require.True(t, ok)
 	}
-	ok, wait := l.take(v4("192.0.2.1"))
+	_, ok, wait := l.take(v4("192.0.2.1"))
 	require.False(t, ok)
 	require.Equal(t, limitClient.every, wait)
 	// Another address has its own allowance.
-	ok, _ = l.take(v4("192.0.2.2"))
+	a, ok, _ := l.take(v4("192.0.2.2"))
 	require.True(t, ok)
-	l.giveBack(v4("192.0.2.2"))
+	l.giveBack(a)
 
 	// One attempt is allowed again after the refill interval.
 	clock = clock.Add(limitClient.every)
-	ok, _ = l.take(v4("192.0.2.1"))
+	_, ok, _ = l.take(v4("192.0.2.1"))
 	require.True(t, ok)
-	ok, _ = l.take(v4("192.0.2.1"))
+	_, ok, _ = l.take(v4("192.0.2.1"))
 	require.False(t, ok)
 
 	// An entry given back does not count.
 	clock = clock.Add(limitClient.every)
 	for range 3 * limitClient.burst {
-		ok, _ := l.take(v4("192.0.2.1"))
+		a, ok, _ := l.take(v4("192.0.2.1"))
 		require.True(t, ok)
-		l.giveBack(v4("192.0.2.1"))
+		l.giveBack(a)
 	}
 
 	// The total is limited across addresses that entered invalid codes,
 	// but whoever exhausts it does not lock out a first entry.
 	l = newAttemptLimiter(func() time.Time { return clock })
-	ok, _ = l.take(v4("198.51.100.1"))
+	_, ok, _ = l.take(v4("198.51.100.1"))
 	require.True(t, ok)
 	for i := range limitGlobal.burst - 1 {
-		ok, _ := l.take(v4(fmt.Sprintf("10.0.%d.%d", i/256, i%256)))
+		_, ok, _ := l.take(v4(fmt.Sprintf("10.0.%d.%d", i/256, i%256)))
 		require.True(t, ok)
 	}
-	ok, wait = l.take(v4("198.51.100.1"))
+	_, ok, wait = l.take(v4("198.51.100.1"))
 	require.False(t, ok, "an address with a recent invalid entry is held by the total")
 	require.Equal(t, limitGlobal.every, wait)
-	ok, _ = l.take(v4("198.51.100.2"))
+	_, ok, _ = l.take(v4("198.51.100.2"))
 	require.True(t, ok, "a first entry is not held by the total")
 	clock = clock.Add(limitGlobal.every)
-	ok, _ = l.take(v4("198.51.100.1"))
+	_, ok, _ = l.take(v4("198.51.100.1"))
 	require.True(t, ok)
 
 	// Switching /64s within one IPv6 site does not multiply its allowance.
@@ -180,7 +180,7 @@ func TestAttemptLimiter(t *testing.T) {
 		r := httptest.NewRequest(http.MethodPost, "/device/auth/verify_code", nil)
 		r.RemoteAddr = fmt.Sprintf("[2001:db8:1:%x::1]:1234", i)
 		for range limitClient.burst {
-			if ok, _ := l.take(clientAttemptKeys(r)); ok {
+			if _, ok, _ := l.take(clientAttemptKeys(r)); ok {
 				entries++
 			}
 		}
@@ -192,9 +192,9 @@ func TestAttemptLimiter(t *testing.T) {
 	clock = clock.Add(time.Hour)
 	for i := range 2 * pruneAbove {
 		addr := v4(fmt.Sprintf("10.1.%d.%d", i/256, i%256))
-		ok, _ := l.take(addr)
+		a, ok, _ := l.take(addr)
 		require.True(t, ok)
-		l.giveBack(addr)
+		l.giveBack(a)
 	}
 	require.LessOrEqual(t, len(l.clients), pruneAbove)
 
@@ -204,17 +204,36 @@ func TestAttemptLimiter(t *testing.T) {
 	l = newAttemptLimiter(func() time.Time { return clock })
 	spent := attemptKeys{{key: "2001:db8:2::/48", limit: limitIPv648}}
 	for range limitIPv648.burst - limitClient.burst {
-		ok, _ := l.take(spent)
+		_, ok, _ := l.take(spent)
 		require.True(t, ok)
 	}
 	for i := range 2 * pruneAbove {
 		addr := v4(fmt.Sprintf("10.2.%d.%d", i/256, i%256))
-		ok, _ := l.take(addr)
+		a, ok, _ := l.take(addr)
 		require.True(t, ok)
-		l.giveBack(addr)
+		l.giveBack(a)
 	}
 	require.Contains(t, l.clients, "2001:db8:2::/48", "a partly spent /48 is not forgotten")
 	require.InDelta(t, float64(limitClient.burst), l.clients["2001:db8:2::/48"].tokens, 0.001)
+
+	// Keys with a spent allowance are not scanned again for every new key:
+	// the next prune waits until their number has doubled.
+	l = newAttemptLimiter(func() time.Time { return clock })
+	for i := range pruneAbove + 1 {
+		_, ok, _ := l.take(v4(fmt.Sprintf("10.3.%d.%d", i/256, i%256)))
+		require.True(t, ok)
+	}
+	require.Len(t, l.clients, pruneAbove+1, "spent keys are kept")
+	require.Equal(t, 2*pruneAbove, l.pruneAt)
+
+	// giveBack returns only what take took from an exhausted total.
+	l = newAttemptLimiter(func() time.Time { return clock })
+	l.global.tokens = 0.25
+	a, ok, _ = l.take(v4("203.0.113.1"))
+	require.True(t, ok, "a first entry is not held by the total")
+	require.Zero(t, l.global.tokens)
+	l.giveBack(a)
+	require.InDelta(t, 0.25, l.global.tokens, 0.001)
 }
 
 func TestClientAttemptKeys(t *testing.T) {

@@ -144,7 +144,11 @@ answers `429` with `Retry-After` and looks up no code, valid or not.
 
 The total limit holds only clients that entered an invalid code recently
 (whose own allowance is not full): someone who exhausts it cannot lock out
-a user entering their first code.
+a user entering their first code. So it does not bound an attacker who
+sends each guess from a fresh address: one guess per address passes the
+total. Against attackers with many addresses (an IPv4 botnet, many IPv6
+/48s), the user code's entropy and its lifetime (`expiry.deviceRequests`)
+are the bound.
 
 The limits are kept in memory by each replica: with N replicas behind a load
 balancer the effective limits are up to N times higher. They are not
